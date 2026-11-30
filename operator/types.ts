@@ -1,0 +1,82 @@
+// 운영자 API 응답 타입(서버 server/*.ts 응답 구조와 같게 유지)
+import type { ExperimentConfig } from '../shared/exampleData.ts';
+import type { Candidate, ResponseParams } from '../shared/pointsModel.ts';
+import type { DiscountRule, Policy, Sequence } from '../shared/pricing.ts';
+import type { Assumption, SourceRecord } from '../shared/sources.ts';
+
+export type Status = 'setup' | 'running' | 'intermission' | 'completed';
+
+export type ExperimentSummary = { id: number; name: string; kind: 'pilot' | 'main'; status: Status; period: number; day: number; created_at: string; active: boolean; participants: number };
+
+export type ExperimentRow = {
+  id: number; name: string; kind: 'pilot' | 'main'; status: Status; period: number; day: number; day_open: number; start_date: string;
+  config_hash: string | null; random_seed: string | null; created_at: string; started_at: string | null; completed_at: string | null;
+};
+
+export type Mart = { id: number; code: string; name: string; group_code: string; sequence: Sequence };
+export type ProductRow = {
+  id: number; sku: string; name: string; label: string; department: string; price: number; cost: number; disposal_cost: number;
+  perishable: number; price_source: string; cost_source: string; size: string;
+};
+export type LotPlan = { id: number; product_id: number; arrival_day: number; quantity: number; expiry_day: number };
+export type MissionRow = { id: number; template: string; product_id: number; quantity: number; use_day: number };
+export type ParticipantRow = { id: number; code: string; pin: string; mart_id: number | null; mart_code: string | null; template: string | null };
+export type Calibration = { id: number; sourceExperimentId: number; createdAt: string; params: Partial<ResponseParams>; diagnostics: Record<string, unknown> };
+
+export type Detail = {
+  experiment: ExperimentRow;
+  config: ExperimentConfig;
+  response: { params: ResponseParams; source: string; label: string };
+  marts: Mart[];
+  products: ProductRow[];
+  lotPlans: LotPlan[];
+  discountRules: DiscountRule[];
+  missions: MissionRow[];
+  participants: ParticipantRow[];
+  locked: boolean;
+  active: boolean;
+  calibrations: Calibration[];
+};
+
+export type DashboardLot = { id: number; productId: number; sku: string; status: string; arrivalDay: number; expiryDay: number; received: number; onHand: number; available: number; discountRate: number; pointRate: number };
+export type Dashboard = {
+  experiment: ExperimentRow;
+  config: ExperimentConfig;
+  date: string | null;
+  products: { id: number; sku: string; name: string; price: number; perishable: number }[];
+  marts: (Mart & {
+    participants: number; visitsToday: number; buyersToday: number; cartsOpen: number; waste: number; pointBudget: number;
+    totals: { net: number; discount: number; issued: number; used: number; orders: number };
+    lots: DashboardLot[];
+  })[];
+};
+
+export type LotPlanDetail = {
+  lotId: number; productId: number; sku: string; name: string; price: number; cost: number; disposalCost: number; quantity: number;
+  remainingDays: number; expiryDay: number; baseDailySales: number; expectedWaste: number; atRisk: boolean; candidates: Candidate[];
+  bestRate: number; chosenRate: number; budgetLimited: boolean; reason: string;
+};
+export type PointPlan = {
+  id: number; mart_id: number; period: number; day: number; created_at: string; remaining_budget: number; expected_issued: number;
+  detail: {
+    source: string; label: string; params: ResponseParams; cap: number; step: number; pointBudget: number; issuedSoFar: number;
+    demand: { productId: number; sku: string; name: string; prior: number; observed: number; forecast: number }[];
+    plans: LotPlanDetail[];
+  };
+};
+
+export type Cell = Record<string, number | string | boolean | null> & { mart: string; group: string; sequence: string; period: number; policy: Policy; complete: boolean; participants: number };
+export type Crossover = { key: string; label: string; unit: string; effect: number | null; periodEffect: number | null; se?: number | null; ci?: [number, number] | null; nA?: number; nB?: number; complete?: boolean };
+export type Results = {
+  experiment: { id: number; name: string; kind: string; status: Status; period: number; day: number; settingsHash: string | null };
+  definitions: Record<string, string>;
+  cells: Cell[];
+  byPolicy: (Record<string, number | string | null> & { policy: Policy; name: string; cells: number })[];
+  groups: (Record<string, number | string | null> & { group: string; period: number; sequence: string; policy: Policy })[];
+  crossover: { participant: Crossover[]; mart: Crossover[] };
+  participants: Record<string, number | string | null>[];
+  limitations: string[];
+};
+
+export type EventRow = { seq: number; experiment_id: number; mart_id: number | null; period: number | null; day: number | null; at: string; actor: string; type: string; payload: string; hash: string };
+export type Sources = { checkedOn: string; sources: SourceRecord[]; assumptions: Assumption[] };

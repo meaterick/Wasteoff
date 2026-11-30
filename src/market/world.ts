@@ -1,18 +1,20 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import atlasUrl from '../assets/package-labels.webp';
-import { departments, items, type Destination, type Item } from '../catalog';
+import { departments, type Destination, type Item } from '../catalog';
 import { makeAvatar } from './avatar';
 import { counter, fixtures, room } from './layout';
-import { canvasMap, labelMap, priceMap, repeatedSurface, signMap } from './textures';
+import { canvasMap, labelMap, priceMap, repeatedSurface, signMap, type ShelfTag } from './textures';
 
 export type Target = { type: 'item'; sku: string } | { type: 'area'; id: Destination };
+export type OtherShopper = { id: number; x: number; z: number; yaw: number };
 type P = [number, number, number];
 type Stocked = { meshes: THREE.InstancedMesh[]; shown: number };
 const floorWidth = room.right - room.left;
 const floorDepth = room.front - room.rear;
+const MAX_OTHERS = 16;
 
-export function buildWorld(scene: THREE.Scene, onTexturesReady: () => void) {
+export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: () => void) {
   const resources = new Set<{ dispose(): void }>();
   const keep = <T extends { dispose(): void }>(resource: T): T => { resources.add(resource); return resource; };
   const coat = (color: string, options: THREE.MeshStandardMaterialParameters = {}) =>
@@ -33,6 +35,7 @@ export function buildWorld(scene: THREE.Scene, onTexturesReady: () => void) {
   }));
   const targets: THREE.Mesh[] = [];
   const stocks = new Map<string, Stocked>();
+  const tags = new Map<string, { item: Item; materials: THREE.MeshBasicMaterial[]; key: string; map: THREE.Texture }>();
   const hitMat = flat({ visible: false });
 
   function put(geometry: THREE.BufferGeometry, material: THREE.Material, position: P, parent: THREE.Object3D = scene) {
@@ -107,8 +110,8 @@ export function buildWorld(scene: THREE.Scene, onTexturesReady: () => void) {
 
   box(floorWidth, .14, .07, pine, [0, 2.64, room.rear + .115]);
   box(floorWidth, .067, .07, lateShelf, [0, 2.53, room.rear + .116]);
-  sign('WASTEOFF MART', '캠퍼스점  ·  24 HOURS', 4.35, .65, [-2.87, 2.94, room.rear + .124], scene, '#e8ede1', '#214a3a');
-  sign('COLD DRINKS', '냉장 음료', 3.30, .63, [3.62, 2.94, room.rear + .124], scene, '#e8ede1', '#214a3a');
+  sign('WASTEOFF MART', '가상 실험 매장  ·  FRESH DAILY', 4.35, .65, [-2.87, 2.94, room.rear + .124], scene, '#e8ede1', '#214a3a');
+  sign('DAIRY & DRINKS', '우유·음료', 3.30, .63, [3.62, 2.94, room.rear + .124], scene, '#e8ede1', '#214a3a');
 
   // Front glazing, framed doorway and illuminated fascia.
   const door = new THREE.Group();
@@ -244,6 +247,7 @@ export function buildWorld(scene: THREE.Scene, onTexturesReady: () => void) {
     g.position.set(layout.x, 0, layout.z);
     scene.add(g);
     const merch = items.filter(item => item.department === department.id);
+    if (!merch.length) continue;
     const freezer = department.id === 'freezer';
     const cool = department.id === 'drinks' || department.id === 'fresh' || department.id === 'rescue';
     const late = department.id === 'rescue';
@@ -300,11 +304,18 @@ export function buildWorld(scene: THREE.Scene, onTexturesReady: () => void) {
         }
       }
       stock(item, g, placements, item.form !== 'tray' && item.form !== 'roll' && item.form !== 'bar');
-      for (const y of levels) panel(.267, .098, flat({ map: keep(priceMap(item)) }), [center, y - .015, d / 2 - .004], g);
+      const priceMaterials: THREE.MeshBasicMaterial[] = [];
+      const firstMap = keep(priceMap(item));
+      for (const y of levels) {
+        const material = flat({ map: firstMap });
+        priceMaterials.push(material);
+        panel(.267, .098, material, [center, y - .015, d / 2 - .004], g);
+      }
+      tags.set(item.sku, { item, materials: priceMaterials, key: '', map: firstMap });
       fixtureTarget(bayWidth - .085, freezer ? .33 : height - .30, .10,
         freezer ? .91 : height / 2 - .025, d / 2 + .013, { type: 'item', sku: item.sku }, g, center);
     });
-    if (department.id === 'snacks' || department.id === 'noodles') {
+    if ((department.id === 'snacks' || department.id === 'noodles') && merch[0]) {
       const featured = merch[0];
       const endZ = layout.z + layout.depth / 2;
       box(.786, 1.06, .044, shelfWhite, [layout.x, .80, endZ + .023], scene, .021);
@@ -324,16 +335,18 @@ export function buildWorld(scene: THREE.Scene, onTexturesReady: () => void) {
   }
 
   const notices = [
-    { sku: 'ramen', x: room.left + .054, z: 1.31, rotation: Math.PI / 2, title: 'HOT MEAL', subtitle: '따뜻한 간편식' },
-    { sku: 'lime', x: room.right - .054, z: -1.52, rotation: -Math.PI / 2, title: 'COLD & FRESH', subtitle: '냉장 음료 코너' },
+    { department: 'noodles', x: room.left + .054, z: 1.31, rotation: Math.PI / 2, title: 'HOT MEAL', subtitle: '라면·즉석식품' },
+    { department: 'drinks', x: room.right - .054, z: -1.52, rotation: -Math.PI / 2, title: 'COLD & FRESH', subtitle: '우유·음료 코너' },
   ];
   for (const notice of notices) {
+    const product = items.find(item => item.department === notice.department && item.art >= 0)
+      ?? items.find(item => item.department === notice.department);
+    if (!product) continue;
     const group = new THREE.Group();
     group.position.set(notice.x, 2.33, notice.z);
     group.rotation.y = notice.rotation;
     scene.add(group);
     box(.87, .99, .031, black, [0, 0, -.025], group, .013, false);
-    const product = items.find(item => item.sku === notice.sku)!;
     panel(.80, .75, coat('#ffffff', { map: mapFor(product) }), [0, .097, 0], group);
     sign(notice.title, notice.subtitle, .80, .198, [0, -.371, .002], group, '#e5e9d8', '#254538');
   }
@@ -371,7 +384,7 @@ export function buildWorld(scene: THREE.Scene, onTexturesReady: () => void) {
   box(.15, .018, .098, walls, [-1.22, 1.342, .153], till, .004, false);
   fixtureTarget(counter.width, 1.70, counter.depth + .035, .86, 0, { type: 'area', id: 'register' }, till);
 
-  const clerk = makeAvatar(keep, true);
+  const clerk = makeAvatar(keep, 'clerk');
   clerk.object.position.set(4.87, 0, 4.93);
   scene.add(clerk.object);
 
@@ -405,14 +418,56 @@ export function buildWorld(scene: THREE.Scene, onTexturesReady: () => void) {
     ctx.fillStyle = ink;
     ctx.fillRect(0, 0, 64, 64);
   }));
-  const playerShadow = horizontal(.88, .85, flat({ map: shadow, transparent: true, depthWrite: false }), [0, .008, 0]);
+  const shadowMaterial = flat({ map: shadow, transparent: true, depthWrite: false });
+  const playerShadow = horizontal(.88, .85, shadowMaterial, [0, .008, 0]);
   const player = makeAvatar(keep);
   scene.add(player.object);
+  const others = Array.from({ length: MAX_OTHERS }, (_, index) => {
+    const avatar = makeAvatar(keep, 'other', index);
+    avatar.object.visible = false;
+    scene.add(avatar.object);
+    const mark = horizontal(.8, .78, shadowMaterial, [0, .007, 0]);
+    mark.visible = false;
+    return { avatar, mark, phase: 0, last: { x: 0, z: 0 } };
+  });
 
   return {
     player,
     playerShadow,
     targets,
+    /** 다른 참가자의 위치(같은 마트)를 표시합니다. */
+    setOthers(list: OtherShopper[], dt: number) {
+      others.forEach((slot, index) => {
+        const other = list[index];
+        slot.avatar.object.visible = !!other;
+        slot.mark.visible = !!other;
+        if (!other) return;
+        const moved = Math.hypot(other.x - slot.last.x, other.z - slot.last.z) > .01;
+        slot.phase += moved ? dt * 8 : 0;
+        slot.last = { x: other.x, z: other.z };
+        slot.avatar.object.position.set(other.x, 0, other.z);
+        slot.avatar.object.rotation.y = -other.yaw;
+        slot.avatar.pose(slot.phase, moved ? 1 : 0, false);
+        slot.mark.position.set(other.x, .007, other.z);
+      });
+    },
+    /** 가격표에 오늘의 임박 할인·적립 표시를 붙입니다. */
+    setTags(next: Record<string, ShelfTag | undefined>) {
+      for (const [sku, entry] of tags) {
+        const tag = next[sku];
+        const key = tag ? `${tag.kind}:${tag.rate}` : '';
+        if (key === entry.key) continue;
+        entry.key = key;
+        const map = keep(priceMap(entry.item, tag));
+        for (const material of entry.materials) {
+          material.map = map;
+          material.needsUpdate = true;
+        }
+        resources.delete(entry.map);
+        entry.map.dispose();
+        entry.map = map;
+      }
+    },
     setDoor(open: number) {
       sliding.forEach((pane, index) => { pane.position.x = (index ? 1 : -1) * (.535 + 1.014 * open); });
     },

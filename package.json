@@ -14,7 +14,6 @@
     "simulate": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/simulate.ts"
   },
   "dependencies": {
-    "idb": "^8.0.4",
     "lucide-react": "^1.77.0",
     "pretendard": "^1.3.9",
     "react": "^18.3.1",

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { getItem } from '../catalog';
-import type { Destination } from '../catalog';
+import type { Destination, Item } from '../catalog';
 import { cameraClear, colliders, destinations, fixtures, room, walk, type Pose } from './layout';
-import { buildWorld, type Target } from './world';
+import type { ShelfTag } from './textures';
+import { buildWorld, type OtherShopper, type Target } from './world';
 
 export type CameraMode = 'first' | 'third';
 export type Movement = 'forward' | 'back' | 'left' | 'right';
@@ -20,6 +20,8 @@ const interactables = Object.entries(fixtures).map(([id, fixture]) => ({
 type Options = {
   canvas: HTMLCanvasElement;
   viewport: HTMLElement;
+  items: Item[];
+  onPose?: (pose: Pose) => void;
   onAim: (target: Target | null) => void;
   onInspect: (target: Target) => void;
   onMode: () => void;
@@ -31,7 +33,7 @@ function targetId(target: Target | null) {
   return target.type === 'item' ? target.sku : target.id;
 }
 
-export function mountWorld({ canvas, viewport, onAim, onInspect, onMode, onLost }: Options) {
+export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, onMode, onLost }: Options) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.55));
   renderer.shadowMap.enabled = true;
@@ -59,7 +61,9 @@ export function mountWorld({ canvas, viewport, onAim, onInspect, onMode, onLost 
   scene.add(fill);
 
   let dirty = true;
-  const world = buildWorld(scene, () => { dirty = true; });
+  const world = buildWorld(scene, items, () => { dirty = true; });
+  let others: (OtherShopper & { shownX: number; shownZ: number; shownYaw: number })[] = [];
+  let lastPose = { x: NaN, z: NaN, yaw: NaN, at: 0 };
   const camera = new THREE.PerspectiveCamera(61, 1, .055, 47);
   const position: Pose = { ...destinations.entrance };
   const ray = new THREE.Raycaster();
@@ -194,8 +198,24 @@ export function mountWorld({ canvas, viewport, onAim, onInspect, onMode, onLost 
       : doorOpen + (openTarget - doorOpen) * (1 - Math.exp(-8 * dt));
     const doorMoving = nextDoor !== doorOpen;
     doorOpen = nextDoor;
-    if (!dirty && !walking && !movingLast && !doorMoving) return;
+    let othersMoving = false;
+    for (const other of others) {
+      const blend = 1 - Math.exp(-10 * dt);
+      const dx = other.x - other.shownX;
+      const dz = other.z - other.shownZ;
+      if (Math.abs(dx) + Math.abs(dz) > .002) othersMoving = true;
+      other.shownX += dx * blend;
+      other.shownZ += dz * blend;
+      other.shownYaw += (other.yaw - other.shownYaw) * blend;
+    }
+    if (onPose && time - lastPose.at > 250
+      && (Math.abs(position.x - lastPose.x) > .02 || Math.abs(position.z - lastPose.z) > .02 || Math.abs(position.yaw - lastPose.yaw) > .05)) {
+      lastPose = { x: position.x, z: position.z, yaw: position.yaw, at: time };
+      onPose({ ...position });
+    }
+    if (!dirty && !walking && !movingLast && !doorMoving && !othersMoving) return;
     movingLast = Boolean(walking);
+    world.setOthers(others.map(other => ({ id: other.id, x: other.shownX, z: other.shownZ, yaw: other.shownYaw })), dt);
     dirty = false;
     world.setDoor(doorOpen);
     projectCamera();
@@ -310,6 +330,18 @@ export function mountWorld({ canvas, viewport, onAim, onInspect, onMode, onLost 
       world.setStock(next);
       dirty = true;
     },
+    setTags(next: Record<string, ShelfTag | undefined>) {
+      world.setTags(next);
+      dirty = true;
+    },
+    setOthers(next: OtherShopper[]) {
+      const previous = new Map(others.map(other => [other.id, other]));
+      others = next.map(other => {
+        const known = previous.get(other.id);
+        return { ...other, shownX: known?.shownX ?? other.x, shownZ: known?.shownZ ?? other.z, shownYaw: known?.shownYaw ?? other.yaw };
+      });
+      dirty = true;
+    },
     move(direction: Movement, held: boolean) {
       if (held) touch.add(direction);
       else touch.delete(direction);
@@ -342,9 +374,9 @@ export function mountWorld({ canvas, viewport, onAim, onInspect, onMode, onLost 
   };
 }
 
-export function aimLabel(target: Target | null) {
+export function aimLabel(target: Target | null, items: Item[]) {
   if (!target) return '';
-  if (target.type === 'item') return getItem(target.sku)?.name ?? '';
+  if (target.type === 'item') return items.find(item => item.sku === target.sku)?.name ?? '';
   if (target.id === 'register') return '계산대';
   return '';
 }

@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
-export function makeAvatar(keep: <T extends { dispose(): void }>(resource: T) => T, clerk = false) {
+const otherCoats = ['#8a5b46', '#6f5d8e', '#3f7b80', '#9a7a3d', '#7b4f6a', '#4f6b3d', '#8c6c58', '#5a6e96'];
+
+export function makeAvatar(keep: <T extends { dispose(): void }>(resource: T) => T, variant: 'player' | 'clerk' | 'other' = 'player', index = 0) {
   const group = new THREE.Group();
   const material = (color: string) => keep(new THREE.MeshStandardMaterial({ color, roughness: 0.78 }));
-  const coat = material(clerk ? '#526547' : '#53667e');
-  const cuff = material(clerk ? '#263d2b' : '#28394a');
+  const clerk = variant === 'clerk';
+  const coatColor = variant === 'other' ? otherCoats[index % otherCoats.length] : clerk ? '#526547' : '#53667e';
+  const coat = material(coatColor);
+  const cuff = material(clerk ? '#263d2b' : variant === 'other' ? '#2b2f33' : '#28394a');
   const trousers = material('#323a40');
   const shoes = material('#293635');
   const sole = material('#d6d8cd');

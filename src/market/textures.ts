@@ -29,22 +29,27 @@ export function signMap(title: string, subtitle: string, back: string, ink: stri
   });
 }
 
-export function priceMap(item: Item) {
+export type ShelfTag = { kind: 'discount' | 'points'; rate: number };
+
+/** 진열대 가격표. 임박 로트에 혜택이 있으면 노란(할인) 또는 초록(적립) 띠를 붙입니다. */
+export function priceMap(item: Item, tag?: ShelfTag) {
   return canvasMap(384, 150, ctx => {
-    ctx.fillStyle = item.rescue ? '#f8e7b2' : '#f1f1e9';
+    ctx.fillStyle = tag ? (tag.kind === 'discount' ? '#f8e7b2' : '#dff1c9') : '#f1f1e9';
     ctx.fillRect(0, 0, 384, 150);
     ctx.fillStyle = '#29362c';
     ctx.fillRect(0, 0, 7, 150);
-    ctx.font = '700 36px "Noto Sans KR", sans-serif';
-    ctx.fillText(item.name, 19, 48, 337);
-    ctx.font = '850 55px system-ui, sans-serif';
-    ctx.fillText(item.price.toLocaleString('ko-KR'), 19, 118);
-    if (item.offer) {
-      ctx.fillStyle = '#3c6348';
-      ctx.fillRect(258, 68, 107, 57);
+    ctx.font = '700 34px "Noto Sans KR", sans-serif';
+    ctx.fillText(item.name, 19, 46, 345);
+    ctx.font = '850 52px system-ui, sans-serif';
+    ctx.fillText(item.price.toLocaleString('ko-KR'), 19, 116, 190);
+    if (tag) {
+      ctx.fillStyle = tag.kind === 'discount' ? '#b5541f' : '#2f6b3a';
+      ctx.fillRect(214, 66, 158, 62);
       ctx.fillStyle = '#fffdef';
-      ctx.font = '800 40px system-ui, sans-serif';
-      ctx.fillText(item.offer, 273, 111);
+      ctx.font = '800 25px "Noto Sans KR", sans-serif';
+      ctx.fillText(tag.kind === 'discount' ? '임박 할인' : '임박 적립', 226, 92, 136);
+      ctx.font = '850 27px system-ui, sans-serif';
+      ctx.fillText(`최대 ${Math.round(tag.rate * 100)}%`, 226, 120, 136);
     }
   });
 }

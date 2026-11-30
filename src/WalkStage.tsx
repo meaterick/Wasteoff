@@ -2,12 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Box, Camera, ChevronRight, Crosshair, Hand, Keyboard, Mouse, Store as StoreIcon, UserRound,
 } from 'lucide-react';
-import { departments, type Destination } from './catalog';
+import { departments, type Destination, type Item } from './catalog';
+import type { Pose } from './market/layout';
+import type { ShelfTag } from './market/textures';
 import { aimLabel, mountWorld, type CameraMode, type Movement } from './market/view';
-import type { Target } from './market/world';
+import type { OtherShopper, Target } from './market/world';
 
 export type Navigation = { destination: Destination; sequence: number };
 type Props = {
+  items: Item[];
+  tags: Record<string, ShelfTag | undefined>;
+  others: OtherShopper[];
+  onPose: (pose: Pose) => void;
+  storeName: string;
   mode: CameraMode;
   onMode: (mode: CameraMode) => void;
   onInspect: (target: Target) => void;
@@ -24,17 +31,19 @@ const pad = [
   { id: 'right', label: '오른쪽으로 이동', Icon: ArrowRight },
 ] as const;
 
-export default function WalkStage({ mode, onMode, onInspect, inventory, carrying, clock, paused, navigation }: Props) {
+export default function WalkStage({ items, tags, others, onPose, storeName, mode, onMode, onInspect, inventory, carrying, clock, paused, navigation }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const world = useRef<ReturnType<typeof mountWorld>>();
   const inspect = useRef(onInspect);
+  const pose = useRef(onPose);
   const toggle = useRef(() => onMode(mode === 'first' ? 'third' : 'first'));
   const [aim, setAim] = useState<Target | null>(null);
   const [failed, setFailed] = useState(false);
   const [help, setHelp] = useState(false);
 
   useEffect(() => { inspect.current = onInspect; }, [onInspect]);
+  useEffect(() => { pose.current = onPose; }, [onPose]);
   useEffect(() => { toggle.current = () => onMode(mode === 'first' ? 'third' : 'first'); }, [mode, onMode]);
   useEffect(() => {
     function lost() {
@@ -44,7 +53,7 @@ export default function WalkStage({ mode, onMode, onInspect, inventory, carrying
     }
     try {
       world.current = mountWorld({
-        canvas: canvas.current!, viewport: viewport.current!, onAim: setAim,
+        canvas: canvas.current!, viewport: viewport.current!, items, onPose: next => pose.current(next), onAim: setAim,
         onInspect: target => inspect.current(target), onMode: () => toggle.current(), onLost: lost,
       });
     } catch {
@@ -54,16 +63,19 @@ export default function WalkStage({ mode, onMode, onInspect, inventory, carrying
       world.current?.dispose();
       world.current = undefined;
     };
+  // 상품 구성은 실험마다 고정이라 처음 받은 목록으로 매장을 한 번 짓습니다.
   }, []);
 
   useEffect(() => { world.current?.changeCamera(mode); }, [mode]);
+  useEffect(() => { world.current?.setTags(tags); }, [tags]);
+  useEffect(() => { world.current?.setOthers(others); }, [others]);
   useEffect(() => { world.current?.setInventory(inventory, carrying); }, [inventory, carrying]);
   useEffect(() => { world.current?.setPaused(paused || help); }, [paused, help]);
   useEffect(() => {
     if (navigation) world.current?.go(navigation.destination);
   }, [navigation]);
 
-  const targetName = aimLabel(aim) || (aim?.type === 'area' ? departments.find(zone => zone.id === aim.id)?.name : undefined);
+  const targetName = aimLabel(aim, items) || (aim?.type === 'area' ? departments.find(zone => zone.id === aim.id)?.name : undefined);
   function press(direction: Movement, held: boolean) {
     world.current?.move(direction, held);
   }
@@ -75,7 +87,7 @@ export default function WalkStage({ mode, onMode, onInspect, inventory, carrying
       <div className="scene-head">
         <div className="scene-location">
           <span className="location-icon"><StoreIcon size={18} aria-hidden="true" /></span>
-          <span><strong>캠퍼스점</strong><small>{clock} · 24시간 영업</small></span>
+          <span><strong>{storeName}</strong><small>{clock}</small></span>
         </div>
         <div className="camera-group" role="group" aria-label="카메라 시점">
           <button type="button" aria-pressed={mode === 'first'} disabled={failed}
