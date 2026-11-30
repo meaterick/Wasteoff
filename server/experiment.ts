@@ -6,7 +6,7 @@ import {
 } from '../shared/exampleData.ts';
 import { planPoints, type LotInput } from '../shared/pointsModel.ts';
 import { discountRate, policyFor, remainingDays, type DiscountRule } from '../shared/pricing.ts';
-import type { Store } from './db.ts';
+import type { Store } from './store.ts';
 import { appendEvent } from './events.ts';
 import {
   HttpError, configOf, discountRulesOf, loadExperiment, martsOf, productsOf, responseOf,

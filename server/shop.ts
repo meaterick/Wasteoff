@@ -1,7 +1,7 @@
 // 참가자 화면: 입장(방문), 진열 재고, 장바구니 확보, 가상 결제, 포인트, 구매 내역
 import { evaluateMissions } from '../shared/missions.ts';
 import { checkoutTotals, policyFor, remainingDays, salePrice, type PricedLine } from '../shared/pricing.ts';
-import type { Store } from './db.ts';
+import type { Store } from './store.ts';
 import { appendEvent } from './events.ts';
 import {
   HttpError, configOf, loadExperiment, productsOf, virtualDate,

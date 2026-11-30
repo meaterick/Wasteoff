@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Store } from './db.ts';
+import type { Store } from './store.ts';
 
 export type EventInput = {
   experimentId?: number | null;
