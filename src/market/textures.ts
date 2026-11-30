@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { itemBundle, type Item } from '../catalog';
+import type { Item } from '../catalog';
 
 export function canvasMap(width: number, height: number, paint: (ctx: CanvasRenderingContext2D) => void) {
   const canvas = document.createElement('canvas');
@@ -29,23 +29,33 @@ export function signMap(title: string, subtitle: string, back: string, ink: stri
   });
 }
 
-export function priceMap(item: Item) {
+export type ShelfTag = { kind: 'discount' | 'points'; rate: number };
+
+/**
+ * 진열대 가격표. 임박 로트에 혜택이 있으면 띠를 붙입니다.
+ * 할인과 적립은 같은 색·같은 크기로 그려, 두 정책의 시각적 강도 차이가 구매에 섞이지 않게 합니다.
+ */
+export function priceMap(item: Item, tag?: ShelfTag) {
   return canvasMap(384, 150, ctx => {
-    ctx.fillStyle = item.rescue ? '#f8e7b2' : '#f1f1e9';
+    ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, 384, 150);
-    ctx.fillStyle = '#29362c';
-    ctx.fillRect(0, 0, 7, 150);
-    ctx.font = '700 36px "Noto Sans KR", sans-serif';
-    ctx.fillText(item.name, 19, 48, 337);
-    ctx.font = '850 55px system-ui, sans-serif';
-    ctx.fillText(item.price.toLocaleString('ko-KR'), 19, 118);
-    const offer = item.offer ?? (itemBundle(item.sku) ? 'SET' : '');
-    if (offer) {
-      ctx.fillStyle = '#3c6348';
-      ctx.fillRect(258, 68, 107, 57);
-      ctx.fillStyle = '#fffdef';
-      ctx.font = '800 40px system-ui, sans-serif';
-      ctx.fillText(offer, 273, 111);
+    ctx.fillStyle = '#1a73e8';
+    ctx.fillRect(0, 0, 6, 150);
+    ctx.fillStyle = '#202124';
+    ctx.font = '600 34px "Pretendard Variable", "Noto Sans KR", sans-serif';
+    ctx.fillText(item.name, 20, 46, 344);
+    ctx.font = '700 52px "Pretendard Variable", system-ui, sans-serif';
+    ctx.fillText(item.price.toLocaleString('ko-KR'), 20, 116, 186);
+    if (tag) {
+      ctx.fillStyle = '#1a73e8';
+      ctx.beginPath();
+      ctx.roundRect(212, 66, 160, 62, 10);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 25px "Pretendard Variable", "Noto Sans KR", sans-serif';
+      ctx.fillText(tag.kind === 'discount' ? '임박 할인' : '임박 적립', 226, 92, 134);
+      ctx.font = '700 27px "Pretendard Variable", system-ui, sans-serif';
+      ctx.fillText(`최대 ${Math.round(tag.rate * 100)}%`, 226, 120, 134);
     }
   });
 }
