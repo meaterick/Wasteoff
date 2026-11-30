@@ -16,6 +16,7 @@ const app = createApp({
   staticDir: resolve(root, 'dist'),
   seedExample: process.env.WASTEOFF_SEED !== '0',
   log: message => console.error(message),
+  trustProxy: process.env.TRUST_PROXY === '1',
 });
 
 app.server.listen(port, host, () => {

@@ -25,6 +25,8 @@ export type AppOptions = {
   staticDir?: string;
   seedExample?: boolean;
   log?: (message: string) => void;
+  /** Cloudflare Tunnel 등 프록시 뒤에서 실행할 때 true: 접속자 IP와 HTTPS 여부를 프록시 헤더에서 읽습니다. */
+  trustProxy?: boolean;
 };
 
 type Session = { role: 'participant' | 'operator'; participantId: number | null };
@@ -187,8 +189,19 @@ export function createApp(options: AppOptions) {
       else entry.count++;
     }
   }
+  function clientIp(request: Request) {
+    if (options.trustProxy) {
+      const forwarded = request.req.headers['cf-connecting-ip'] ?? request.req.headers['x-forwarded-for'];
+      const value = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+      if (value) return value.split(',')[0].trim();
+    }
+    return request.req.socket.remoteAddress ?? 'unknown';
+  }
+  function secure(request: Request) {
+    return !!options.trustProxy && String(request.req.headers['x-forwarded-proto'] ?? '').includes('https');
+  }
   function throttleKeys(request: Request, subject: string) {
-    const ip = request.req.socket.remoteAddress ?? 'unknown';
+    const ip = clientIp(request);
     return [`${ip}|${subject}`, `${ip}|*`];
   }
 
@@ -212,13 +225,13 @@ export function createApp(options: AppOptions) {
     }
     const token = createSession('participant', found.id);
     appendEvent(store, { experimentId, actor: `participant:${found.code}`, type: 'login', payload: {} });
-    sendJson(request.res, 200, participantState(store, found.id), { 'set-cookie': cookie(PARTICIPANT_COOKIE, token, SESSION_HOURS * 3600) });
+    sendJson(request.res, 200, participantState(store, found.id), { 'set-cookie': cookie(PARTICIPANT_COOKIE, token, SESSION_HOURS * 3600, secure(request)) });
     return undefined;
   });
   router.add('POST', '/api/logout', request => {
     const token = request.cookies[PARTICIPANT_COOKIE];
     if (token) store.run('DELETE FROM sessions WHERE token_hash = ?', hashToken(token));
-    sendJson(request.res, 200, { ok: true }, { 'set-cookie': cookie(PARTICIPANT_COOKIE, '', 0) });
+    sendJson(request.res, 200, { ok: true }, { 'set-cookie': cookie(PARTICIPANT_COOKIE, '', 0, secure(request)) });
     return undefined;
   });
   router.add('GET', '/api/session', request => {
@@ -274,13 +287,13 @@ export function createApp(options: AppOptions) {
     }
     const token = createSession('operator', null);
     appendEvent(store, { experimentId: activeExperimentId(store) ?? null, actor: 'operator', type: 'operator_login', payload: {} });
-    sendJson(request.res, 200, { ok: true }, { 'set-cookie': cookie(OPERATOR_COOKIE, token, SESSION_HOURS * 3600) });
+    sendJson(request.res, 200, { ok: true }, { 'set-cookie': cookie(OPERATOR_COOKIE, token, SESSION_HOURS * 3600, secure(request)) });
     return undefined;
   });
   router.add('POST', '/api/operator/logout', request => {
     const token = request.cookies[OPERATOR_COOKIE];
     if (token) store.run('DELETE FROM sessions WHERE token_hash = ?', hashToken(token));
-    sendJson(request.res, 200, { ok: true }, { 'set-cookie': cookie(OPERATOR_COOKIE, '', 0) });
+    sendJson(request.res, 200, { ok: true }, { 'set-cookie': cookie(OPERATOR_COOKIE, '', 0, secure(request)) });
     return undefined;
   });
   router.add('GET', '/api/operator/session', request => {
