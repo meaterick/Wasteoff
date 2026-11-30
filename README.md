@@ -51,6 +51,32 @@ OPERATOR_PASSWORD=원하는비밀번호 npm start
 
 예비 실험을 먼저 하려면 '새 실험'에서 종류를 '예비 실험'으로 만들어 같은 방법으로 진행한 뒤, '예비 보정' 탭에서 반응 모수를 추정하고 본 실험 '설정'에서 그 보정값을 고릅니다.
 
+## 외부 공개: Cloudflare Tunnel
+
+참가자가 다른 기기·네트워크에서 접속하게 하려면 서버를 한 대(연구실 PC, 노트북, 작은 VM)에서 실행하고 Cloudflare Tunnel로 HTTPS 주소를 붙입니다. 데이터는 그 컴퓨터의 `data/wasteoff.sqlite`에만 저장됩니다. GitHub Pages는 정적 파일만 제공해 이 서버를 대신할 수 없습니다.
+
+### 운영자가 할 일
+
+1. 서버로 쓸 컴퓨터에 Node.js 22.6 이상과 `cloudflared`를 설치합니다(macOS `brew install cloudflared`, Windows `winget install --id Cloudflare.cloudflared`, Linux는 Cloudflare 문서의 패키지).
+2. 저장소를 받고 `npm ci`를 실행합니다.
+3. 운영자 비밀번호를 정해 프록시 모드로 서버를 켭니다.
+
+```bash
+OPERATOR_PASSWORD=긴비밀번호 TRUST_PROXY=1 npm start
+```
+
+4. 다른 터미널에서 터널을 엽니다. 출력되는 `https://….trycloudflare.com` 주소가 참가자 접속 주소입니다(운영자 화면은 주소 뒤에 `/operator`).
+
+```bash
+npm run tunnel
+```
+
+5. 실험 동안 두 터미널과 컴퓨터를 켜 둡니다(절전 끄기). 끝나면 운영자 화면에서 CSV를 내려받고 `data/` 폴더를 백업합니다.
+
+빠른 터널 주소는 실행할 때마다 바뀝니다. 고정 주소가 필요하면 Cloudflare 계정에 도메인을 연결하고 `cloudflared tunnel login` → `cloudflared tunnel create wasteoff` → `cloudflared tunnel route dns wasteoff 원하는.도메인` → `cloudflared tunnel run --url http://127.0.0.1:8787 wasteoff` 순서로 이름 있는 터널을 씁니다. 운영자 화면 접근을 더 막으려면 Cloudflare Zero Trust Access로 `/operator` 경로에 이메일 인증을 걸 수 있습니다.
+
+`TRUST_PROXY=1`이면 로그인 시도 제한이 Cloudflare가 넘겨 준 실제 접속자 IP 기준으로 동작하고 세션 쿠키에 Secure가 붙습니다. 터널 없이 직접 공개할 때는 이 값을 켜지 마세요(헤더 위조 방지).
+
 ## 실험 설계
 
 | 항목 | 구현 |
