@@ -31,25 +31,31 @@ export function signMap(title: string, subtitle: string, back: string, ink: stri
 
 export type ShelfTag = { kind: 'discount' | 'points'; rate: number };
 
-/** 진열대 가격표. 임박 로트에 혜택이 있으면 노란(할인) 또는 초록(적립) 띠를 붙입니다. */
+/**
+ * 진열대 가격표. 임박 로트에 혜택이 있으면 띠를 붙입니다.
+ * 할인과 적립은 같은 색·같은 크기로 그려, 두 정책의 시각적 강도 차이가 구매에 섞이지 않게 합니다.
+ */
 export function priceMap(item: Item, tag?: ShelfTag) {
   return canvasMap(384, 150, ctx => {
-    ctx.fillStyle = tag ? (tag.kind === 'discount' ? '#f8e7b2' : '#dff1c9') : '#f1f1e9';
+    ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, 384, 150);
-    ctx.fillStyle = '#29362c';
-    ctx.fillRect(0, 0, 7, 150);
-    ctx.font = '700 34px "Noto Sans KR", sans-serif';
-    ctx.fillText(item.name, 19, 46, 345);
-    ctx.font = '850 52px system-ui, sans-serif';
-    ctx.fillText(item.price.toLocaleString('ko-KR'), 19, 116, 190);
+    ctx.fillStyle = '#1a73e8';
+    ctx.fillRect(0, 0, 6, 150);
+    ctx.fillStyle = '#202124';
+    ctx.font = '600 34px "Pretendard Variable", "Noto Sans KR", sans-serif';
+    ctx.fillText(item.name, 20, 46, 344);
+    ctx.font = '700 52px "Pretendard Variable", system-ui, sans-serif';
+    ctx.fillText(item.price.toLocaleString('ko-KR'), 20, 116, 186);
     if (tag) {
-      ctx.fillStyle = tag.kind === 'discount' ? '#b5541f' : '#2f6b3a';
-      ctx.fillRect(214, 66, 158, 62);
-      ctx.fillStyle = '#fffdef';
-      ctx.font = '800 25px "Noto Sans KR", sans-serif';
-      ctx.fillText(tag.kind === 'discount' ? '임박 할인' : '임박 적립', 226, 92, 136);
-      ctx.font = '850 27px system-ui, sans-serif';
-      ctx.fillText(`최대 ${Math.round(tag.rate * 100)}%`, 226, 120, 136);
+      ctx.fillStyle = '#1a73e8';
+      ctx.beginPath();
+      ctx.roundRect(212, 66, 160, 62, 10);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 25px "Pretendard Variable", "Noto Sans KR", sans-serif';
+      ctx.fillText(tag.kind === 'discount' ? '임박 할인' : '임박 적립', 226, 92, 134);
+      ctx.font = '700 27px "Pretendard Variable", system-ui, sans-serif';
+      ctx.fillText(`최대 ${Math.round(tag.rate * 100)}%`, 226, 120, 134);
     }
   });
 }

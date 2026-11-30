@@ -1,8 +1,18 @@
 import { useEffect, useState } from 'react';
-import { Download, ListTree, ShieldCheck } from 'lucide-react';
+import { CircleDollarSign, Coins, Download, KeyRound, ListTree, Settings2, ShieldCheck, ShoppingCart, SkipForward, Trash2, type LucideIcon } from 'lucide-react';
 import { api } from '../../src/api';
 import type { EventRow } from '../types';
-import { Card } from '../ui';
+import { Banner, Card, FilterField } from '../ui';
+
+function iconFor(type: string): LucideIcon {
+  if (type.startsWith('settings') || type.startsWith('participant') || type === 'experiment_created' || type === 'calibration_created') return Settings2;
+  if (type === 'purchase' || type.startsWith('cart')) return ShoppingCart;
+  if (type.startsWith('points')) return Coins;
+  if (type === 'waste') return Trash2;
+  if (type.includes('login') || type === 'experiment_activated') return KeyRound;
+  if (type === 'point_plan') return CircleDollarSign;
+  return SkipForward;
+}
 
 const typeLabel: Record<string, string> = {
   experiment_created: '실험 생성', settings_changed: '설정 변경', participants_added: '참가자 추가', participant_removed: '참가자 삭제',
@@ -38,41 +48,50 @@ function summary(event: EventRow) {
 export function LogPanel({ id, tick }: { id: number; tick: number }) {
   const [events, setEvents] = useState<EventRow[]>();
   const [type, setType] = useState('');
+  const [query, setQuery] = useState('');
   const [verify, setVerify] = useState<{ ok: boolean; count: number; brokenAt: number | null }>();
   useEffect(() => {
     let active = true;
     api<EventRow[]>('GET', `/api/operator/experiments/${id}/events?limit=300${type ? `&type=${type}` : ''}`).then(result => { if (active) setEvents(result); });
     return () => { active = false; };
   }, [id, tick, type]);
+  const text = query.trim();
+  const rows = (events ?? []).filter(event => !text || event.actor.includes(text) || summary(event).includes(text) || (typeLabel[event.type] ?? event.type).includes(text));
 
   return (
-    <div className="op-stack">
-      <Card title="실험 기록" icon={<ListTree size={18} aria-hidden="true" />}
-        actions={<span className="op-inline-form">
-          <select value={type} onChange={event => setType(event.target.value)} aria-label="기록 종류">
-            <option value="">전체</option>
+    <div className="stack">
+      {verify && (verify.ok
+        ? <Banner tone="success"><p>전체 {verify.count}건의 해시 체인이 이어져 있어요. 기록이 수정되지 않았어요.</p></Banner>
+        : <Banner tone="error"><p>#{verify.brokenAt} 기록에서 해시가 맞지 않아요(수정 의심).</p></Banner>)}
+      <Card title="기록 탐색" icon={ListTree} flush sub="설정 변경(전·후 값), 구매, 적립, 사용, 폐기, 배정, 날짜 진행을 시간순으로 남겨요. 각 기록은 앞 기록의 해시를 포함해요. 최근 300건."
+        actions={<>
+          <select className="input select-compact" value={type} onChange={event => setType(event.target.value)} aria-label="기록 종류">
+            <option value="">모든 종류</option>
             {Object.entries(typeLabel).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
-          <button type="button" className="button button-secondary" onClick={() => void api<typeof verify>('GET', '/api/operator/events/verify').then(setVerify)}><ShieldCheck size={15} /> 해시 체인 검증</button>
-          <a className="button button-secondary" href={`/api/operator/experiments/${id}/export/events.csv`} download><Download size={15} /> CSV</a>
-        </span>}>
-        <p className="op-hint">설정 변경(전·후 값), 구매, 적립, 사용, 폐기, 배정, 날짜 진행을 시간순으로 남겨요. 각 기록은 앞 기록의 해시를 포함해 사후 수정 여부를 검증할 수 있어요. 최근 300건을 보여요.</p>
-        {verify && <p className={verify.ok ? 'op-ok' : 'auth-error'} role="status">{verify.ok ? `전체 ${verify.count}건의 해시 체인이 이어져 있어요.` : `#${verify.brokenAt} 기록에서 해시가 맞지 않아요(수정 의심).`}</p>}
-        {!events ? <p className="loading-copy">불러오는 중…</p> : (
-          <div className="table-scroll op-log">
-            <table className="op-table op-table--compact">
-              <thead><tr><th scope="col">#</th><th scope="col">시각</th><th scope="col">주체</th><th scope="col">종류</th><th scope="col">기간·일</th><th scope="col">내용</th></tr></thead>
+          <FilterField value={query} onChange={setQuery} placeholder="주체·내용으로 필터" />
+          <button type="button" className="btn btn-outline" onClick={() => void api<typeof verify>('GET', '/api/operator/events/verify').then(setVerify)}><ShieldCheck /> 해시 체인 검증</button>
+          <a className="btn btn-outline" href={`/api/operator/experiments/${id}/export/events.csv`} download><Download /> CSV</a>
+        </>}>
+        {!events ? <p className="loading">불러오는 중…</p> : (
+          <div className="table-wrap log-table">
+            <table className="table table--compact">
+              <thead><tr><th scope="col">#</th><th scope="col">시각</th><th scope="col">종류</th><th scope="col">주체</th><th scope="col">기간-일</th><th scope="col">내용</th></tr></thead>
               <tbody>
-                {events.map(event => (
-                  <tr key={event.seq}>
-                    <td>{event.seq}</td>
-                    <td>{new Date(event.at).toLocaleTimeString('ko-KR')}</td>
-                    <td>{event.actor.replace('participant:', '')}</td>
-                    <td>{typeLabel[event.type] ?? event.type}</td>
-                    <td>{event.period ? `${event.period}-${event.day ?? '-'}` : ''}</td>
-                    <td className="op-payload" title={event.payload}>{summary(event)}</td>
-                  </tr>
-                ))}
+                {rows.map(event => {
+                  const Icon = iconFor(event.type);
+                  return (
+                    <tr key={event.seq}>
+                      <td className="tabular muted">{event.seq}</td>
+                      <td className="tabular">{new Date(event.at).toLocaleTimeString('ko-KR')}</td>
+                      <td><span className="log-type"><Icon aria-hidden="true" />{typeLabel[event.type] ?? event.type}</span></td>
+                      <td className="tabular">{event.actor.replace('participant:', '')}</td>
+                      <td className="tabular">{event.period ? `${event.period}-${event.day ?? '-'}` : ''}</td>
+                      <td className="log-payload" title={event.payload}>{summary(event)}</td>
+                    </tr>
+                  );
+                })}
+                {rows.length === 0 && <tr><td colSpan={6} className="muted">조건에 맞는 기록이 없어요.</td></tr>}
               </tbody>
             </table>
           </div>
