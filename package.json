@@ -3,12 +3,15 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "1인칭과 3인칭으로 체험하는 Wasteoff 3D 편의점",
+  "description": "기존 할인과 폐기 임박 상품 포인트 적립을 비교하는 3D 가상 마트 실험 플랫폼",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev.mjs",
+    "server": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning server/index.ts",
+    "start": "npm run build && node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning server/index.ts",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test tests/*.test.mjs"
+    "test": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning --test tests/*.test.mjs",
+    "simulate": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/simulate.ts"
   },
   "dependencies": {
     "idb": "^8.0.4",
@@ -19,11 +22,15 @@
     "three": "^0.169.0"
   },
   "devDependencies": {
+    "@types/node": "^22.20.7",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@types/three": "^0.169.0",
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "^5.6.3",
     "vite": "^5.4.11"
+  },
+  "engines": {
+    "node": ">=22.6"
   }
 }
