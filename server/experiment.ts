@@ -546,3 +546,20 @@ export function startNextPeriod(store: Store, id: number, actor: string) {
     openPeriod(store, experiment, experiment.period + 1, actor);
   });
 }
+
+/** 운영자가 실험을 끝냅니다. 영업 중이면 평소처럼 마감(장바구니 비우기, 만료 로트 폐기)한 뒤 남은 재고를 기말 재고로 닫습니다. */
+export function endExperiment(store: Store, id: number, reason: string, actor: string) {
+  return store.transaction(() => {
+    const experiment = loadExperiment(store, id);
+    if (experiment.status !== 'running' && experiment.status !== 'intermission') throw new HttpError(409, '진행 중인 실험만 종료할 수 있어요.');
+    if (experiment.day_open) closeDay(store, experiment, actor);
+    store.run("UPDATE lots SET status = 'closed' WHERE status IN ('active', 'scheduled') AND mart_id IN (SELECT id FROM marts WHERE experiment_id = ?)", id);
+    store.run("UPDATE experiments SET status = 'completed', completed_at = ? WHERE id = ?", now(), id);
+    const config = configOf(experiment);
+    const early = experiment.status === 'running' && (experiment.period < 2 || experiment.day < config.daysPerPeriod);
+    appendEvent(store, {
+      experimentId: id, period: experiment.period, day: experiment.day, actor, type: early ? 'experiment_ended_early' : 'experiment_completed',
+      payload: { reason: String(reason ?? '').slice(0, 300), stoppedAt: { period: experiment.period, day: experiment.day } },
+    });
+  });
+}

@@ -44,6 +44,11 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
+      const session = await api<{ loggedIn: boolean }>('GET', '/api/session');
+      if (!session.loggedIn) {
+        setState(null);
+        return;
+      }
       const me = await api<ParticipantState>('GET', '/api/me');
       setState(me);
       if (me.mart && me.experiment.period > 0) setCatalog(await api<Catalog>('GET', '/api/catalog'));
@@ -99,9 +104,19 @@ export default function App() {
     }
   }, [catalog]);
 
+  const lastPose = useRef<{ x: number; z: number; yaw: number }>();
   const reportPose = useCallback((pose: { x: number; z: number; yaw: number }) => {
+    lastPose.current = pose;
     void fetch('/api/presence', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(pose) }).catch(() => undefined);
   }, []);
+
+  const inStore = !!state && state.experiment.status === 'running' && state.experiment.dayOpen && state.visitedToday;
+  useEffect(() => {
+    if (!inStore) return;
+    // 멈춰 있어도 다른 참가자 화면에서 사라지지 않도록 위치를 5초마다 다시 알립니다.
+    const timer = window.setInterval(() => { if (lastPose.current) reportPose(lastPose.current); }, 5000);
+    return () => window.clearInterval(timer);
+  }, [inStore, reportPose]);
 
   if (state === undefined) return <main className="login-screen" id="main"><p role="status" className="loading-copy">불러오는 중…</p></main>;
   if (state === null) return <LoginScreen onSignedIn={next => { setState(next); void refresh(); }} />;
@@ -223,11 +238,13 @@ export default function App() {
 
         {shopping && !inside && (
           <div className="home-grid">
-            <EntryCard state={state} busy={busy} onEnter={() => void enter()} />
             <div className="home-side">
+              <EntryCard state={state} busy={busy} onEnter={() => void enter()} />
               <PolicyNote state={state} />
-              <MissionList state={state} catalog={catalog} />
               {catalog && <TodayDeals catalog={catalog} />}
+            </div>
+            <div className="home-side">
+              <MissionList state={state} catalog={catalog} />
             </div>
           </div>
         )}

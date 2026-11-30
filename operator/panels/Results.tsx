@@ -53,7 +53,7 @@ function PolicyBars({ label, unit, values }: { label: string; unit: string; valu
             <span className="op-bar-name">{policyLabel[policy]}</span>
             <div className="op-bar-track" onPointerLeave={() => setHover(undefined)}>
               <span className="op-bar-zero" style={{ left: zero + '%' }} aria-hidden="true" />
-              {amount !== null && <span tabIndex={0} role="img" aria-label={`${policyLabel[policy]} ${label} ${text}`}
+              {amount !== null && amount !== 0 && <span tabIndex={0} role="img" aria-label={`${policyLabel[policy]} ${label} ${text}`}
                 className={`op-bar op-bar--${policy}${amount < 0 ? ' op-bar--negative' : ''}`}
                 style={{ left: left + '%', width: `max(${width}%, 2px)` }}
                 onPointerEnter={() => setHover(policy)} onFocus={() => setHover(policy)} onBlur={() => setHover(undefined)} />}
@@ -172,7 +172,7 @@ export function ResultsPanel({ id, tick }: { id: number; tick: number }) {
       </Card>
 
       <Card title="교차설계 추정(포인트 − 할인)" icon={<Scale size={18} aria-hidden="true" />}>
-        <p className="op-hint">효과 = ½[(할인→포인트 그룹의 2기간 − 1기간) − (포인트→할인 그룹의 2기간 − 1기간)], 기간 효과 = 두 그룹 차이의 평균. 순서와 기간 효과를 상쇄해 정책 차이만 남기는 계산이에요.</p>
+        <p className="op-hint">효과 = ½[(할인→포인트 그룹의 2기간 − 1기간) − (포인트→할인 그룹의 2기간 − 1기간)], 기간 효과 = 두 그룹 차이의 평균. 순서와 기간 효과를 상쇄해 정책 차이만 남기는 계산이에요.{data.crossover.mart.some(row => row.complete) ? '' : ' 두 그룹의 두 기간이 모두 끝나야 계산해요.'}</p>
         <div className="op-two">
           <div className="table-scroll">
             <table className="op-table op-table--compact">

@@ -88,7 +88,7 @@ function NewExperiment({ onClose, onCreated }: { onClose: () => void; onCreated:
   );
 }
 
-type Confirm = { title: string; body: string; action: () => Promise<unknown>; label: string };
+type Confirm = { title: string; body: string; action: (reason: string) => Promise<unknown>; label: string; withReason?: boolean };
 
 export default function OperatorApp() {
   const [loggedIn, setLoggedIn] = useState<boolean>();
@@ -98,6 +98,7 @@ export default function OperatorApp() {
   const [tab, setTab] = useState<Tab>('dashboard');
   const [creating, setCreating] = useState(false);
   const [confirm, setConfirm] = useState<Confirm>();
+  const [reason, setReason] = useState('');
   const [notice, setNotice] = useState('');
   const [tick, setTick] = useState(0);
   const timer = useRef<number>();
@@ -208,6 +209,11 @@ export default function OperatorApp() {
                 body: `오늘 영업을 마감해요: 담겨 있던 장바구니는 비우고, 오늘까지인 로트는 폐기로 기록해요.${experiment.day >= detail.config.daysPerPeriod ? ' 마지막 날이라 기간을 끝내요.' : ' 이어서 다음 날 입고를 받고 할인표 또는 포인트 적립률을 다시 계산해요.'}`,
                 action: () => api('POST', `${base}/advance`, {}),
               })}><SkipForward size={16} /> {experiment.day >= detail.config.daysPerPeriod ? '기간 마감' : '다음 날로'}</button>}
+              {(experiment.status === 'running' || experiment.status === 'intermission') && <button type="button" className="button button-secondary" onClick={() => { setReason(''); setConfirm({
+                title: '실험 종료', label: '종료하기', withReason: true,
+                body: '지금 실험을 끝내요. 영업 중이면 오늘 영업을 마감(장바구니 비우기, 오늘까지인 로트 폐기)하고 남은 재고를 기말 재고로 닫아요. 끝나지 않은 기간은 결과에 "진행 중 집계"로 표시돼요. 되돌릴 수 없어요.',
+                action: text => api('POST', `${base}/end`, { reason: text }),
+              }); }}>실험 종료</button>}
               {experiment.status === 'intermission' && <button type="button" className="button button-primary" onClick={() => setConfirm({
                 title: '2기간 시작', label: '2기간 시작',
                 body: '두 마트의 재고·예산·포인트를 기간 시작 조건으로 초기화하고, 혜택 방식을 바꿔 1일차를 열어요.',
@@ -241,9 +247,11 @@ export default function OperatorApp() {
       {confirm && <Modal title={confirm.title} onClose={() => setConfirm(undefined)}>
         <div className="op-form">
           <p className="op-hint">{confirm.body}</p>
+          {confirm.withReason && <label>종료 사유(기록에 남아요)<input value={reason} maxLength={300} onChange={event => setReason(event.target.value)} placeholder="예: 계획한 일정 완료, 기술 문제" /></label>}
           <div className="op-row-actions">
             <button type="button" className="button button-secondary" onClick={() => setConfirm(undefined)}>취소</button>
-            <button type="button" className="button button-primary" onClick={() => { const action = confirm.action; setConfirm(undefined); void act(action, confirm.title + ' 완료'); }}>{confirm.label}</button>
+            <button type="button" className="button button-primary" disabled={confirm.withReason && !reason.trim()}
+              onClick={() => { const action = confirm.action; const text = reason.trim(); setConfirm(undefined); void act(() => action(text), confirm.title + ' 완료'); }}>{confirm.label}</button>
           </div>
         </div>
       </Modal>}

@@ -97,9 +97,15 @@ function revisits(days: Map<number, Set<number>>, lastDay: number) {
   return { base, returned };
 }
 
+/** 기간마다 실제로 관측한 마지막 가상일. 진행 중인 기간은 오늘, 조기 종료한 기간은 종료한 날까지입니다. */
 function lastObservedDay(experiment: ExperimentRow, period: number, daysPerPeriod: number) {
-  if (experiment.period > period || experiment.status === 'completed' || experiment.status === 'intermission') return daysPerPeriod;
-  return experiment.period === period ? experiment.day : 0;
+  if (period < experiment.period) return daysPerPeriod;
+  return period === experiment.period ? experiment.day : 0;
+}
+
+function periodComplete(experiment: ExperimentRow, period: number, daysPerPeriod: number) {
+  const lastDay = lastObservedDay(experiment, period, daysPerPeriod);
+  return lastDay === daysPerPeriod && !(experiment.status === 'running' && period === experiment.period);
 }
 
 function participantMetrics(store: Store, mart: MartRow, period: number, lastDay: number, missions: MissionRow[]) {
@@ -191,7 +197,7 @@ function cellMetrics(store: Store, experiment: ExperimentRow, mart: MartRow, per
   const remaining = orders.issued - orders.used;
   const cell: CellMetrics = {
     martId: mart.id, mart: mart.code, group: mart.group_code, sequence: mart.sequence, period, policy: policyFor(mart.sequence, period),
-    complete: lastDay === daysPerPeriod && (experiment.period > period || experiment.status === 'completed' || experiment.status === 'intermission'),
+    complete: periodComplete(experiment, period, daysPerPeriod),
     participants: people.length, visits: visitRows.length, purchaseDays: purchaseRows.length, orders: orders.orders,
     listSales: orders.list, discountCost: orders.discount, netSales: orders.net, pointsUsed: orders.used, cashSales: orders.cash,
     pointsIssued: orders.issued, pointsNotIssued: orders.capped, pointsRemaining: remaining,
@@ -301,7 +307,7 @@ function martCrossover(cells: CellMetrics[]) {
     const a2 = get('DP', 2)[key];
     const b1 = get('PD', 1)[key];
     const b2 = get('PD', 2)[key];
-    const valid = [a1, a2, b1, b2].every(value => typeof value === 'number' && Number.isFinite(value));
+    const valid = complete && [a1, a2, b1, b2].every(value => typeof value === 'number' && Number.isFinite(value));
     return {
       key, label, unit, complete,
       effect: valid ? ((a2! - a1!) - (b2! - b1!)) / 2 : null,

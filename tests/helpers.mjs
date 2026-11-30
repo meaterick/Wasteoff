@@ -48,6 +48,44 @@ export async function startServer() {
     async catalog(who) {
       return ok(who, 'GET', '/api/catalog');
     },
+    /** 참가자 쿠키로 실시간 스트림(SSE)을 열고, 조건에 맞는 이벤트를 기다립니다. */
+    async listen(who) {
+      const controller = new AbortController();
+      const response = await fetch(base + '/api/stream', { headers: { cookie: jars.get(who) ?? '' }, signal: controller.signal });
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      const events = [];
+      let buffer = '';
+      const pump = (async () => {
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            let index;
+            while ((index = buffer.indexOf('\n\n')) >= 0) {
+              const block = buffer.slice(0, index);
+              buffer = buffer.slice(index + 2);
+              const event = /^event: (.+)$/m.exec(block)?.[1];
+              const data = /^data: (.+)$/m.exec(block)?.[1];
+              if (event && data) events.push({ event, data: JSON.parse(data) });
+            }
+          }
+        } catch { /* closed */ }
+      })();
+      return {
+        async next(predicate, timeout = 3000) {
+          const started = Date.now();
+          while (Date.now() - started < timeout) {
+            const index = events.findIndex(predicate);
+            if (index >= 0) return events.splice(index, 1)[0];
+            await new Promise(resolve => setTimeout(resolve, 20));
+          }
+          throw new Error('stream event timeout');
+        },
+        close() { controller.abort(); return pump; },
+      };
+    },
     close: () => app.close(),
   };
 }

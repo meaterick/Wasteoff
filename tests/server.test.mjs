@@ -237,8 +237,67 @@ test('participants and outsiders cannot use operator endpoints', async () => {
     assert.equal(anonymous.status, 401);
     const wrongPin = await server.request('guess', 'POST', '/api/login', { code: participant.code, pin: '00000' });
     assert.equal(wrongPin.status, 401);
+    for (let attempt = 0; attempt < 8; attempt++) await server.request('guess', 'POST', '/api/login', { code: participant.code, pin: '99999' });
+    const locked = await server.request('guess', 'POST', '/api/login', { code: participant.code, pin: participant.pin });
+    assert.equal(locked.status, 429, 'repeated wrong PINs for one code are throttled');
+    const others = await Promise.all((await server.detail()).participants.slice(1, 13).map(item => server.request(item.code, 'POST', '/api/login', { code: item.code, pin: item.pin })));
+    assert.ok(others.every(response => response.status === 200), 'many correct logins from one shared address still work');
     const form = await fetch(`${server.base}/api/operator/login`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'password=x' });
     assert.equal(form.status, 415);
+  } finally {
+    server.close();
+  }
+});
+
+test('shoppers in the same mart see each other\'s cart reservations and positions in real time', async () => {
+  const server = await startServer();
+  try {
+    const participants = await server.begin();
+    const sameMart = participants.filter(item => item.mart_code === 'A');
+    const first = await server.enter(sameMart[0]);
+    const second = await server.enter(sameMart[1]);
+    const outsider = await server.enter(participants.find(item => item.mart_code === 'B'));
+    const watch = await server.listen(second);
+    const watchOther = await server.listen(outsider);
+    await watch.next(event => event.event === 'stock');
+    await watchOther.next(event => event.event === 'stock');
+    const lot = lotOf(await server.catalog(first), 'tofu');
+    await server.ok(first, 'POST', '/api/cart', { lotId: lot.id, delta: 2 });
+    const update = await watch.next(event => event.event === 'stock' && event.data.lots[lot.id]?.available === lot.available - 2);
+    assert.equal(update.data.lots[lot.id].onHand, lot.onHand);
+    await assert.rejects(watchOther.next(event => event.event === 'stock' && event.data.lots[lot.id] !== undefined, 600));
+
+    await server.ok(first, 'POST', '/api/presence', { x: 1.5, z: 2, yaw: 0.4 });
+    const presence = await watch.next(event => event.event === 'presence' && event.data.some(avatar => avatar.x === 1.5));
+    assert.equal(presence.data.find(avatar => avatar.x === 1.5).z, 2);
+    await watch.close();
+    await watchOther.close();
+  } finally {
+    server.close();
+  }
+});
+
+test('the operator can end an experiment early and results mark the unfinished period', async () => {
+  const server = await startServer();
+  try {
+    const participant = (await server.begin())[0];
+    const who = await server.enter(participant);
+    const lot = lotOf(await server.catalog(who), 'ramen');
+    await server.ok(who, 'POST', '/api/cart', { lotId: lot.id, delta: 1 });
+    await server.advance();
+    const noReason = await server.request('operator', 'POST', `/api/operator/experiments/${server.id}/end`, { reason: '기술 점검' });
+    assert.equal(noReason.status, 200);
+    const detail = await server.detail();
+    assert.equal(detail.experiment.status, 'completed');
+    const results = await server.results();
+    assert.ok(results.cells.every(cell => cell.complete === false));
+    assert.ok(results.crossover.mart.every(row => row.effect === null));
+    const again = await server.request('operator', 'POST', `/api/operator/experiments/${server.id}/end`, { reason: 'x' });
+    assert.equal(again.status, 409);
+    const events = await server.ok('operator', 'GET', `/api/operator/experiments/${server.id}/events?type=experiment_ended_early`);
+    assert.equal(JSON.parse(events[0].payload).reason, '기술 점검');
+    const closed = await server.request(who, 'POST', '/api/visit', {});
+    assert.equal(closed.status, 409);
   } finally {
     server.close();
   }

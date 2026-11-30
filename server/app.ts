@@ -9,7 +9,7 @@ import { calibrate, listCalibrations } from './calibration.ts';
 import { Store } from './db.ts';
 import { appendEvent, verifyEvents } from './events.ts';
 import {
-  addParticipants, advanceDay, assignParticipants, createExampleExperiment, experimentDetail, removeParticipant, replaceDiscountRules,
+  addParticipants, advanceDay, assignParticipants, createExampleExperiment, endExperiment, experimentDetail, removeParticipant, replaceDiscountRules,
   replaceLotPlans, replaceMissions, scaleStock, startExperiment, startNextPeriod, updateConfig, updateProduct,
 } from './experiment.ts';
 import { Router, cookie, numberParam, parseCookies, readJson, sendJson, type Request } from './http.ts';
@@ -169,16 +169,27 @@ export function createApp(options: AppOptions) {
     return session.participantId;
   }
 
-  function throttle(request: Request) {
-    const key = request.req.socket.remoteAddress ?? 'unknown';
+  // 실패한 로그인만 셉니다. 실험실처럼 여러 참가자가 한 공용 IP를 쓰는 경우에도 정상 로그인은 막지 않고,
+  // 같은 코드에 대한 PIN 대입(5분에 8회 실패)과 한 IP의 대량 실패(5분에 60회)만 막습니다.
+  function blocked(keys: string[]) {
     const now = Date.now();
-    const entry = loginAttempts.get(key);
-    if (!entry || now - entry.since > 5 * 60_000) {
-      loginAttempts.set(key, { count: 1, since: now });
-      return;
+    return keys.some(key => {
+      const entry = loginAttempts.get(key);
+      if (!entry || now - entry.since > 5 * 60_000) return false;
+      return entry.count >= (key.endsWith('|*') ? 60 : 8);
+    });
+  }
+  function recordFailure(keys: string[]) {
+    const now = Date.now();
+    for (const key of keys) {
+      const entry = loginAttempts.get(key);
+      if (!entry || now - entry.since > 5 * 60_000) loginAttempts.set(key, { count: 1, since: now });
+      else entry.count++;
     }
-    entry.count++;
-    if (entry.count > 30) throw new HttpError(429, '로그인 시도가 너무 많아요. 잠시 후 다시 시도해 주세요.');
+  }
+  function throttleKeys(request: Request, subject: string) {
+    const ip = request.req.socket.remoteAddress ?? 'unknown';
+    return [`${ip}|${subject}`, `${ip}|*`];
   }
 
   // ---------- 공개 ----------
@@ -187,14 +198,18 @@ export function createApp(options: AppOptions) {
 
   // ---------- 참가자 ----------
   router.add('POST', '/api/login', request => {
-    throttle(request);
     const code = String(request.body.code ?? '').trim().toUpperCase();
     const pin = String(request.body.pin ?? '').trim();
+    const keys = throttleKeys(request, 'participant:' + code);
+    if (blocked(keys)) throw new HttpError(429, '로그인 시도가 너무 많아요. 5분 뒤에 다시 시도해 주세요.');
     const experimentId = activeExperimentId(store);
     if (!experimentId) throw new HttpError(409, '진행할 실험이 아직 정해지지 않았어요.');
     const found = store.get<ParticipantRow>('SELECT * FROM participants WHERE experiment_id = ? AND code = ?', experimentId, code);
     const ok = !!found && found.pin.length === pin.length && timingSafeEqual(Buffer.from(found.pin), Buffer.from(pin));
-    if (!found || !ok) throw new HttpError(401, '참가자 코드와 PIN을 확인해 주세요.');
+    if (!found || !ok) {
+      recordFailure(keys);
+      throw new HttpError(401, '참가자 코드와 PIN을 확인해 주세요.');
+    }
     const token = createSession('participant', found.id);
     appendEvent(store, { experimentId, actor: `participant:${found.code}`, type: 'login', payload: {} });
     sendJson(request.res, 200, participantState(store, found.id), { 'set-cookie': cookie(PARTICIPANT_COOKIE, token, SESSION_HOURS * 3600) });
@@ -205,6 +220,10 @@ export function createApp(options: AppOptions) {
     if (token) store.run('DELETE FROM sessions WHERE token_hash = ?', hashToken(token));
     sendJson(request.res, 200, { ok: true }, { 'set-cookie': cookie(PARTICIPANT_COOKIE, '', 0) });
     return undefined;
+  });
+  router.add('GET', '/api/session', request => {
+    const session = sessionFrom(request, PARTICIPANT_COOKIE);
+    return { loggedIn: session?.role === 'participant' && !!session.participantId };
   });
   router.add('GET', '/api/me', request => participantState(store, participant(request)));
   router.add('GET', '/api/catalog', request => catalogFor(store, participant(request)));
@@ -246,9 +265,13 @@ export function createApp(options: AppOptions) {
 
   // ---------- 운영자 ----------
   router.add('POST', '/api/operator/login', request => {
-    throttle(request);
+    const keys = throttleKeys(request, 'operator');
+    if (blocked(keys)) throw new HttpError(429, '로그인 시도가 너무 많아요. 5분 뒤에 다시 시도해 주세요.');
     const stored = store.meta('operator_hash');
-    if (!stored || !passwordMatches(String(request.body.password ?? ''), stored)) throw new HttpError(401, '운영자 비밀번호가 맞지 않아요.');
+    if (!stored || !passwordMatches(String(request.body.password ?? ''), stored)) {
+      recordFailure(keys);
+      throw new HttpError(401, '운영자 비밀번호가 맞지 않아요.');
+    }
     const token = createSession('operator', null);
     appendEvent(store, { experimentId: activeExperimentId(store) ?? null, actor: 'operator', type: 'operator_login', payload: {} });
     sendJson(request.res, 200, { ok: true }, { 'set-cookie': cookie(OPERATOR_COOKIE, token, SESSION_HOURS * 3600) });
@@ -319,6 +342,7 @@ export function createApp(options: AppOptions) {
   mutate('POST /api/operator/experiments/:id/start', id => ({ settingsHash: startExperiment(store, id, 'operator') }));
   mutate('POST /api/operator/experiments/:id/advance', id => advanceDay(store, id, 'operator'));
   mutate('POST /api/operator/experiments/:id/next-period', id => startNextPeriod(store, id, 'operator'));
+  mutate('POST /api/operator/experiments/:id/end', (id, request) => endExperiment(store, id, String(request.body.reason ?? ''), 'operator'));
 
   router.add('GET', '/api/operator/experiments/:id/dashboard', request => {
     operator(request);
