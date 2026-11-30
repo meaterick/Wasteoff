@@ -51,31 +51,39 @@ OPERATOR_PASSWORD=원하는비밀번호 npm start
 
 예비 실험을 먼저 하려면 '새 실험'에서 종류를 '예비 실험'으로 만들어 같은 방법으로 진행한 뒤, '예비 보정' 탭에서 반응 모수를 추정하고 본 실험 '설정'에서 그 보정값을 고릅니다.
 
-## 외부 공개: Cloudflare Tunnel
+## 외부 공개: Cloudflare만으로 배포(권장)
 
-참가자가 다른 기기·네트워크에서 접속하게 하려면 서버를 한 대(연구실 PC, 노트북, 작은 VM)에서 실행하고 Cloudflare Tunnel로 HTTPS 주소를 붙입니다. 데이터는 그 컴퓨터의 `data/wasteoff.sqlite`에만 저장됩니다. GitHub Pages는 정적 파일만 제공해 이 서버를 대신할 수 없습니다.
+서버 컴퓨터 없이 Cloudflare에서 전부 실행합니다. 화면(`dist`)은 Workers 정적 자산으로, API는 Worker가 받아 실험 전체를 맡는 Durable Object 하나로 보냅니다. Durable Object는 요청을 한 번에 하나씩 처리하고 내장 SQLite에 저장하므로, 공유 재고·동시 구매·결제 처리 방식이 Node 서버와 같습니다. 두 실행 환경은 같은 코어(`server/core.ts`)와 도메인 코드를 씁니다.
 
-### 운영자가 할 일
+### 운영자가 할 일(처음 한 번)
 
-1. 서버로 쓸 컴퓨터에 Node.js 22.6 이상과 `cloudflared`를 설치합니다(macOS `brew install cloudflared`, Windows `winget install --id Cloudflare.cloudflared`, Linux는 Cloudflare 문서의 패키지).
-2. 저장소를 받고 `npm ci`를 실행합니다.
-3. 운영자 비밀번호를 정해 프록시 모드로 서버를 켭니다.
-
-```bash
-OPERATOR_PASSWORD=긴비밀번호 TRUST_PROXY=1 npm start
-```
-
-4. 다른 터미널에서 터널을 엽니다. 출력되는 `https://….trycloudflare.com` 주소가 참가자 접속 주소입니다(운영자 화면은 주소 뒤에 `/operator`).
+1. Cloudflare 계정을 만듭니다(무료 플랜으로 시작 가능). Durable Objects의 SQLite 저장소는 무료 플랜에서도 쓸 수 있습니다.
+2. 이 저장소에서 로그인하고 운영자 비밀번호를 비밀값으로 넣습니다.
 
 ```bash
-npm run tunnel
+npx wrangler login
 ```
 
-5. 실험 동안 두 터미널과 컴퓨터를 켜 둡니다(절전 끄기). 끝나면 운영자 화면에서 CSV를 내려받고 `data/` 폴더를 백업합니다.
+```bash
+npx wrangler secret put OPERATOR_PASSWORD
+```
 
-빠른 터널 주소는 실행할 때마다 바뀝니다. 고정 주소가 필요하면 Cloudflare 계정에 도메인을 연결하고 `cloudflared tunnel login` → `cloudflared tunnel create wasteoff` → `cloudflared tunnel route dns wasteoff 원하는.도메인` → `cloudflared tunnel run --url http://127.0.0.1:8787 wasteoff` 순서로 이름 있는 터널을 씁니다. 운영자 화면 접근을 더 막으려면 Cloudflare Zero Trust Access로 `/operator` 경로에 이메일 인증을 걸 수 있습니다.
+3. 배포합니다. 끝나면 `https://wasteoff.<계정 하위 도메인>.workers.dev` 주소가 나옵니다. 운영자 화면은 주소 뒤에 `/operator`입니다.
 
-`TRUST_PROXY=1`이면 로그인 시도 제한이 Cloudflare가 넘겨 준 실제 접속자 IP 기준으로 동작하고 세션 쿠키에 Secure가 붙습니다. 터널 없이 직접 공개할 때는 이 값을 켜지 마세요(헤더 위조 방지).
+```bash
+npm run cf:deploy
+```
+
+4. (선택) GitHub에서 main에 합칠 때마다 자동 배포하려면 저장소 Settings → Secrets and variables → Actions에 `CLOUDFLARE_API_TOKEN`(Edit Cloudflare Workers 권한 토큰)과 `CLOUDFLARE_ACCOUNT_ID`를 넣습니다. 없으면 CI는 테스트·빌드만 합니다.
+5. (선택) 자기 도메인을 쓰려면 Cloudflare 대시보드의 Workers → wasteoff → Settings → Domains에서 연결합니다. `/operator`에 Cloudflare Zero Trust Access(이메일 인증)를 걸면 운영자 화면을 한 번 더 막을 수 있습니다.
+
+처음 배포하면 예시 실험(참가자 16명)이 자동으로 만들어집니다. 데이터는 Cloudflare의 Durable Object 저장소에 남고, 운영자 화면의 CSV 7종으로 내려받습니다.
+
+로컬에서 Cloudflare와 같은 런타임으로 확인하려면 `.dev.vars` 파일에 `OPERATOR_PASSWORD=...`를 적고 `npm run cf:dev`를 실행합니다(`http://127.0.0.1:8787`).
+
+### 다른 방법: 내 컴퓨터 + Cloudflare Tunnel
+
+서버 컴퓨터에서 `OPERATOR_PASSWORD=긴비밀번호 TRUST_PROXY=1 npm start`로 켜고 다른 터미널에서 `npm run tunnel`을 실행하면 `https://….trycloudflare.com` 주소가 생깁니다(cloudflared 설치 필요, 주소는 실행마다 바뀜). 데이터는 그 컴퓨터의 `data/wasteoff.sqlite`에 남습니다. `TRUST_PROXY=1`은 터널을 쓸 때만 켜세요.
 
 ## 실험 설계
 
@@ -213,7 +221,8 @@ npm run build
 
 | 경로 | 내용 |
 | --- | --- |
-| `server/` | HTTP API, SQLite 스키마, 실험 수명주기, 결제·장바구니, 분석·CSV, 예비 보정, 해시 기록 |
+| `server/` | 공용 API 코어(`core.ts`), Node 실행(`app.ts`), SQLite 스키마, 실험 수명주기, 결제·장바구니, 분석·CSV, 예비 보정, 해시 기록 |
+| `worker/` | Cloudflare Worker와 Durable Object 저장소 |
 | `shared/` | 포인트 모델, 가격·적립 규칙, 미션 판정, 예시 데이터, 자료 출처 기록 |
 | `src/` | 고객용 3D 마트(React, three.js) |
 | `operator/` | 점주·운영자 화면 |

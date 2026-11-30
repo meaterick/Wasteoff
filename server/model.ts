@@ -2,7 +2,7 @@
 import type { ExperimentConfig } from '../shared/exampleData.ts';
 import type { ResponseParams } from '../shared/pointsModel.ts';
 import type { DiscountRule, Sequence } from '../shared/pricing.ts';
-import type { Store } from './db.ts';
+import type { Store } from './store.ts';
 
 export class HttpError extends Error {
   status: number;

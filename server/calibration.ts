@@ -2,7 +2,7 @@
 // 초기 가정값과 나란히 저장하고, 본 실험 설정에서 어느 쪽을 쓸지 고릅니다(시작 후 고정).
 import type { ResponseParams } from '../shared/pointsModel.ts';
 import { policyFor } from '../shared/pricing.ts';
-import type { Store } from './db.ts';
+import type { Store } from './store.ts';
 import { appendEvent } from './events.ts';
 import { HttpError, configOf, loadExperiment, martsOf, type CalibrationRow } from './model.ts';
 

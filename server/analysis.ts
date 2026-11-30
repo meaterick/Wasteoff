@@ -1,7 +1,7 @@
 // 정책 비교 분석과 CSV 내보내기
 import { evaluateMissions } from '../shared/missions.ts';
 import { policyFor, policyName, type Policy } from '../shared/pricing.ts';
-import type { Store } from './db.ts';
+import type { Store } from './store.ts';
 import {
   configOf, loadExperiment, martsOf, productsOf, virtualDate,
   type ExperimentRow, type MartRow, type MissionRow, type ParticipantRow,
