@@ -3,7 +3,7 @@ import { evaluateMissions } from '../shared/missions.ts';
 import { policyFor, policyName, type Policy } from '../shared/pricing.ts';
 import type { Store } from './store.ts';
 import {
-  MART_SCOPE, configOf, loadExperiment, martsOf, productsOf, virtualDate,
+  MART_SCOPE, allMartsOf, configOf, periodsOf, loadExperiment, martsOf, productsOf, virtualDate,
   type ExperimentRow, type MartRow, type MissionRow, type ParticipantRow,
 } from './model.ts';
 
@@ -280,7 +280,8 @@ function crossover(people: ParticipantMetrics[]) {
       const first = values.get(1)?.[key];
       const second = values.get(2)?.[key];
       if (first === null || second === null || first === undefined || second === undefined) continue;
-      differences[sequence as 'DP' | 'PD'].push(second - first);
+      if (sequence !== 'DP' && sequence !== 'PD') continue;
+      differences[sequence].push(second - first);
     }
     const stats = (list: number[]) => {
       const n = list.length;
@@ -297,6 +298,41 @@ function crossover(people: ParticipantMetrics[]) {
       effect: Number.isFinite(effect) ? effect : null,
       periodEffect: Number.isFinite((a.mean + b.mean) / 2) ? (a.mean + b.mean) / 2 : null,
       se: Number.isFinite(se) ? se : null,
+      ci: Number.isFinite(se) && Number.isFinite(effect) ? [effect - 1.96 * se, effect + 1.96 * se] as [number, number] : null,
+    };
+  });
+}
+
+/**
+ * 동시 비교(그룹 A 할인 · 그룹 B 포인트를 같은 기간에): 참가자마다 기간 평균을 내고 포인트 그룹 평균 − 할인 그룹 평균.
+ * 신뢰구간은 두 그룹 분산을 따로 쓰는 Welch 근사(정규 1.96)입니다.
+ */
+function parallelComparison(people: ParticipantMetrics[]) {
+  const byParticipant = new Map<number, { policy: string; rows: ParticipantMetrics[] }>();
+  for (const row of people) {
+    if (!byParticipant.has(row.participantId)) byParticipant.set(row.participantId, { policy: row.policy, rows: [] });
+    byParticipant.get(row.participantId)!.rows.push(row);
+  }
+  return participantMetricKeys.map(({ key, label, unit }) => {
+    const groups: Record<string, number[]> = { discount: [], points: [] };
+    for (const { policy, rows } of byParticipant.values()) {
+      const values = rows.map(row => row[key]).filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+      if (values.length && groups[policy]) groups[policy].push(values.reduce((sum, value) => sum + value, 0) / values.length);
+    }
+    const stats = (list: number[]) => {
+      const n = list.length;
+      const mean = n ? list.reduce((sum, value) => sum + value, 0) / n : NaN;
+      const variance = n > 1 ? list.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (n - 1) : NaN;
+      return { n, mean, variance };
+    };
+    const d = stats(groups.discount);
+    const p = stats(groups.points);
+    const effect = p.mean - d.mean;
+    const se = Math.sqrt(p.variance / p.n + d.variance / d.n);
+    return {
+      key, label, unit, nDiscount: d.n, nPoints: p.n,
+      discount: Number.isFinite(d.mean) ? d.mean : null, points: Number.isFinite(p.mean) ? p.mean : null,
+      effect: Number.isFinite(effect) ? effect : null, se: Number.isFinite(se) ? se : null,
       ci: Number.isFinite(se) && Number.isFinite(effect) ? [effect - 1.96 * se, effect + 1.96 * se] as [number, number] : null,
     };
   });
@@ -331,10 +367,16 @@ function limitations(experiment: ExperimentRow, marts: MartRow[], cells: CellMet
   if ([...perGroup.values()].some(count => count < 2)) {
     notes.push('그룹마다 마트가 1개라 재고·폐기·손익은 마트 단위 관측 1개입니다. 이 값들의 차이는 통계적 검정 없이 기술적으로만 해석해야 합니다.');
   }
-  notes.push('같은 마트의 참가자는 재고를 공유해 서로의 구매에 영향을 줍니다. 참가자 단위 신뢰구간은 독립성을 가정하므로 실제보다 좁게 나올 수 있습니다.');
+  const config = configOf(experiment);
+  const design = config.design ?? 'crossover';
+  notes.push(config.mode === 'solo'
+    ? '개인 진행이라 참가자끼리 재고를 공유하지 않습니다. 대신 가상 구매자(가정한 반응 모수로 움직임)가 같은 재고를 사 가므로, 재고·폐기 값에는 그 가정이 섞여 있습니다.'
+    : '같은 마트의 참가자는 재고를 공유해 서로의 구매에 영향을 줍니다. 참가자 단위 신뢰구간은 독립성을 가정하므로 실제보다 좁게 나올 수 있습니다.');
   const sizes = [...participantsPerGroup.entries()].map(([group, set]) => `${group} ${set.size}명`).join(', ');
   if ([...participantsPerGroup.values()].some(set => set.size < 12)) notes.push(`그룹 인원(${sizes || '없음'})이 적어 효과 추정의 불확실성이 큽니다.`);
-  notes.push('할인→포인트, 포인트→할인 순서를 모두 두어 기간 효과를 분리하지만, 첫 기간 경험이 두 번째 기간 행동에 남는 이월 효과는 이 설계로 완전히 분리되지 않습니다.');
+  if (design === 'crossover') notes.push('할인→포인트, 포인트→할인 순서를 모두 두어 기간 효과를 분리하지만, 첫 기간 경험이 두 번째 기간 행동에 남는 이월 효과는 이 설계로 완전히 분리되지 않습니다.');
+  if (design === 'parallel') notes.push('동시 비교는 서로 다른 사람끼리 비교하므로, 사람 간 차이가 효과에 섞입니다. 같은 효과를 잡으려면 교차 비교보다 많은 인원이 필요합니다.');
+  if (design === 'discount' || design === 'points') notes.push(`${design === 'discount' ? '할인' : '포인트'} 방식만 진행했습니다. 비교 대상이 없어 효과 크기가 아니라 이 방식의 수준만 보여 줍니다. 다른 방식의 실험 결과와 비교할 때는 시기·참가자 차이를 함께 고려하세요.`);
   notes.push('가상 예산과 압축된 가상 7일이라 실제 지출·소비 속도와 다를 수 있습니다. 남은 예산이나 포인트가 실제 보상으로 이어지지 않습니다.');
   notes.push('포인트 기간은 로트별로 계산한 적립률을, 할인 기간은 고정 할인표를 씁니다. 차이에는 "포인트냐 할인이냐"와 "선택적 적용이냐 일괄 적용이냐"가 함께 들어 있습니다.');
   if (cells.some(cell => !cell.complete)) notes.push('아직 끝나지 않은 기간이 있어 일부 값은 진행 중 집계입니다.');
@@ -349,7 +391,8 @@ export function analyze(store: Store, experimentId: number) {
   const missions = store.all<MissionRow>('SELECT * FROM missions WHERE experiment_id = ?', experimentId);
   const cells: CellMetrics[] = [];
   const people: ParticipantMetrics[] = [];
-  const periods = experiment.status === 'setup' ? [] : config.mode === 'solo' ? [1, 2] : [1, 2].filter(period => period <= Math.max(1, experiment.period));
+  const all = [1, 2].slice(0, periodsOf(config));
+  const periods = experiment.status === 'setup' ? [] : config.mode === 'solo' ? all : all.filter(period => period <= Math.max(1, experiment.period));
   for (const mart of marts) {
     for (const period of periods) {
       const result = cellMetrics(store, experiment, mart, period, config.daysPerPeriod, missions);
@@ -379,7 +422,10 @@ export function analyze(store: Store, experimentId: number) {
     cells,
     byPolicy,
     groups,
+    design: config.design ?? 'crossover',
+    periods: periodsOf(config),
     crossover: { participant: crossover(people), mart: martCrossover(cells) },
+    parallel: (config.design ?? 'crossover') === 'parallel' ? parallelComparison(people) : null,
     participants: people,
     limitations: limitations(experiment, marts, cells, people),
   };
@@ -406,7 +452,7 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
   const experiment = loadExperiment(store, experimentId);
   const config = configOf(experiment);
   // 내보내기는 개인 마트(A-G01 등)까지 모두 씁니다.
-  const marts = store.all<MartRow>('SELECT * FROM marts WHERE experiment_id = ?', experimentId);
+  const marts = allMartsOf(store, experimentId);
   const martCode = new Map(marts.map(mart => [mart.id, mart.code]));
   const products = new Map(productsOf(store, experimentId).map(product => [product.id, product]));
   switch (name) {
@@ -418,6 +464,7 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
       for (const policy of result.byPolicy) rows.push({ level: '정책 합계', ...policy });
       for (const row of result.crossover.mart) rows.push({ level: '교차설계(마트 단위) 포인트−할인', metric: row.key, label: row.label, effect: row.effect, periodEffect: row.periodEffect });
       for (const row of result.crossover.participant) rows.push({ level: '교차설계(참가자 단위) 포인트−할인', metric: row.key, label: row.label, effect: row.effect, periodEffect: row.periodEffect, se: row.se, ciLow: row.ci?.[0], ciHigh: row.ci?.[1], nA: row.nA, nB: row.nB });
+      for (const row of result.parallel ?? []) rows.push({ level: '동시 비교(참가자 단위) 포인트−할인', metric: row.key, label: row.label, effect: row.effect, se: row.se, ciLow: row.ci?.[0], ciHigh: row.ci?.[1], nDiscount: row.nDiscount, nPoints: row.nPoints, discount: row.discount, points: row.points });
       result.limitations.forEach(note => rows.push({ level: '표본 한계', label: note }));
       return toCsv(rows.map(row => ({ experiment: experiment.name, settingsHash: experiment.config_hash, ...row })));
     }

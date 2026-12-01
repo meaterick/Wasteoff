@@ -1,7 +1,34 @@
 // 가격·할인·적립 계산 규칙. 서버 결제와 화면 미리보기가 같은 규칙을 씁니다.
 
 export type Policy = 'discount' | 'points';
-export type Sequence = 'DP' | 'PD';
+/** 기간별 혜택 순서. D=할인, P=포인트. 교차는 DP·PD, 동시 비교는 DD·PP, 한 방식만이면 모두 DD 또는 PP. */
+export type Sequence = 'DP' | 'PD' | 'DD' | 'PP';
+/** 운영자가 고르는 실험 설계 */
+export type Design = 'crossover' | 'parallel' | 'discount' | 'points';
+
+export const designName: Record<Design, string> = {
+  crossover: '교차 비교(할인↔포인트)',
+  parallel: '동시 비교(그룹 A 할인 · 그룹 B 포인트)',
+  discount: '할인만',
+  points: '포인트만',
+};
+
+/** 저장된 그룹 순서(A=DP, B=PD)를 설계에 맞는 실제 순서로 바꿉니다. */
+export function designSequence(design: Design | undefined, stored: string): Sequence {
+  const first = stored[0] === 'P' ? 'P' : 'D';
+  switch (design ?? 'crossover') {
+    case 'parallel': return first === 'D' ? 'DD' : 'PP';
+    case 'discount': return 'DD';
+    case 'points': return 'PP';
+    default: return stored === 'PD' ? 'PD' : 'DP';
+  }
+}
+
+export function sequenceLabel(sequence: string, periods = 2) {
+  const name = (code: string) => (code === 'D' ? '할인' : '포인트');
+  if (periods < 2 || sequence[0] === sequence[1]) return name(sequence[0]);
+  return `${name(sequence[0])} → ${name(sequence[1])}`;
+}
 
 export type DiscountRule = { remainingDays: number; rate: number; basis: string };
 

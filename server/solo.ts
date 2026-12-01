@@ -8,7 +8,7 @@ import { discountFactor, pointFactor } from '../shared/pointsModel.ts';
 import { appendEvent } from './events.ts';
 import { averageMissionUnits, closeMartDay, openMartDay, personalOf, stockMart } from './experiment.ts';
 import {
-  HttpError, configOf, isSolo, loadExperiment, martsOf, productsOf, responseOf,
+  HttpError, configOf, isSolo, loadExperiment, martById, martsOf, periodsOf, productsOf, responseOf,
   type ExperimentRow, type LotRow, type MartRow, type ParticipantRow,
 } from './model.ts';
 import type { Store } from './store.ts';
@@ -54,12 +54,12 @@ export function joinSolo(store: Store, participantId: number) {
     const { mart: group, members } = candidates[randomInt(0, candidates.length)];
     const template = config.templates[members % config.templates.length].id;
     const martId = store.run('INSERT INTO marts (experiment_id, code, name, group_code, sequence) VALUES (?, ?, ?, ?, ?)',
-      experiment.id, `${group.code}-${participant.code}`, group.name, group.group_code, group.sequence).id;
+      experiment.id, `${group.code}-${participant.code}`, group.name, group.group_code, group.base_sequence ?? group.sequence).id;
     store.run('INSERT INTO personal_marts (mart_id, participant_id, group_mart_id) VALUES (?, ?, ?)', martId, participantId, group.id);
     store.run('UPDATE participants SET mart_id = ?, template = ? WHERE id = ?', martId, template, participantId);
     store.run(`INSERT INTO participant_clocks (participant_id, status, period, day, day_open, elapsed_ms, speed, last_tick_at, started_at)
       VALUES (?, 'running', 1, 1, 1, 0, 1, ?, ?)`, participantId, Date.now(), new Date().toISOString());
-    const mart = store.get<MartRow>('SELECT * FROM marts WHERE id = ?', martId)!;
+    const mart = martById(store, martId)!;
     appendEvent(store, {
       experimentId: experiment.id, martId, period: 1, day: 1, actor: `participant:${participant.code}`, type: 'solo_joined',
       payload: { group: group.code, sequence: group.sequence, template, method: '인원이 적은 그룹, 같으면 무작위', virtualShoppers: personalOf(store, config, martId)!.bots },
@@ -115,7 +115,7 @@ function advance(store: Store, participantId: number, actor: string) {
   const participant = store.get<ParticipantRow>('SELECT * FROM participants WHERE id = ?', participantId)!;
   const experiment = loadExperiment(store, participant.experiment_id);
   const config = configOf(experiment);
-  const mart = store.get<MartRow>('SELECT * FROM marts WHERE id = ?', participant.mart_id)!;
+  const mart = martById(store, participant.mart_id!)!;
   const { period, day } = clock;
   store.run('DELETE FROM cart_items WHERE participant_id = ?', participantId);
   runVirtualShoppers(store, experiment, mart, period, day);
@@ -127,7 +127,7 @@ function advance(store: Store, participantId: number, actor: string) {
     return;
   }
   store.run("UPDATE lots SET status = 'closed' WHERE mart_id = ? AND period = ? AND status IN ('active', 'scheduled')", mart.id, period);
-  const done = period >= 2;
+  const done = period >= periodsOf(config);
   store.run('UPDATE participant_clocks SET status = ?, day_open = 0, elapsed_ms = 0, finished_at = ? WHERE participant_id = ?',
     done ? 'completed' : 'intermission', done ? new Date().toISOString() : null, participantId);
   appendEvent(store, { experimentId: experiment.id, martId: mart.id, period, actor, type: done ? 'solo_completed' : 'period_ended', payload: { personal: true } });
@@ -171,7 +171,7 @@ export function clockAction(store: Store, participantId: number, action: string,
       store.run('UPDATE participant_clocks SET elapsed_ms = 0 WHERE participant_id = ?', participantId);
     } else if (action === 'next-period') {
       if (clock.status !== 'intermission') throw new HttpError(409, '1기간을 마친 뒤에 2기간을 시작할 수 있어요.');
-      const mart = store.get<MartRow>('SELECT * FROM marts WHERE id = (SELECT mart_id FROM participants WHERE id = ?)', participantId)!;
+      const mart = martById(store, store.get<{ mart_id: number }>('SELECT mart_id FROM participants WHERE id = ?', participantId)!.mart_id)!;
       store.run("UPDATE participant_clocks SET status = 'running', period = 2, day = 1, day_open = 1, elapsed_ms = 0, last_tick_at = ? WHERE participant_id = ?", Date.now(), participantId);
       appendEvent(store, { experimentId: experiment.id, martId: mart.id, period: 2, actor: 'participant', type: 'period_started', payload: { personal: true, reset: '재고·예산·포인트를 기간 시작 조건으로 초기화' } });
       stockMart(store, experiment, mart, 2, 1);

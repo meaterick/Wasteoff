@@ -42,7 +42,7 @@ export function DayStrip({ state }: { state: ParticipantState }) {
   });
   return (
     <nav className="day-strip card" aria-label="실험 진행 단계">
-      <span className="day-strip-period"><CalendarDays size={18} aria-hidden="true" /> {experiment.period}기간<small>/ 2기간</small></span>
+      <span className="day-strip-period"><CalendarDays size={18} aria-hidden="true" /> {experiment.period}기간{(experiment.periods ?? 2) > 1 && <small>/ {experiment.periods ?? 2}기간</small>}</span>
       <ol className="stepper">
         {days.map(({ day, iso }) => {
           const done = finished || day < experiment.day || (day === experiment.day && !experiment.dayOpen);
@@ -155,7 +155,7 @@ export function Waiting({ state }: { state: ParticipantState }) {
   } else if (experiment.status === 'intermission') {
     Icon = CalendarDays;
     title = '1기간이 끝났어요';
-    body = '2기간에는 재고, 예산, 포인트가 처음으로 돌아가고 혜택 방식이 바뀌어요.';
+    body = `2기간에는 재고, 예산, 포인트가 처음으로 돌아가요.${experiment.design === 'crossover' ? ' 혜택 방식도 바뀌어요.' : ''}`;
   } else if (experiment.status === 'completed') {
     Icon = CheckCircle2;
     title = '실험이 끝났어요';
@@ -225,7 +225,7 @@ export function SoloClock({ state, busy, onAction }: { state: ParticipantState; 
         ))}
       </div>
       <button type="button" className="btn btn-outline" disabled={busy} onClick={() => onAction('skip')}>
-        <FastForward /> {lastDay ? `${state.experiment.period}기간 마치기` : '다음 날로'}
+        <FastForward /> {lastDay ? ((state.experiment.periods ?? 2) > 1 ? `${state.experiment.period}기간 마치기` : '마치기') : '다음 날로'}
       </button>
     </section>
   );
@@ -241,11 +241,11 @@ export function SoloGate({ state, busy, onAction }: { state: ParticipantState; b
   let action: { label: string; run: string } | undefined;
   if (solo.canStart) {
     title = '내 마트에서 장보기 시작';
-    body = `1기간 7일, 2기간 7일을 내 속도로 진행해요. 하루는 기본 ${minutes}분이고, 배속하거나 바로 다음 날로 넘길 수 있어요. 같은 마트의 다른 손님은 가상 구매자가 대신해요.`;
+    body = `${(experiment.periods ?? 2) > 1 ? `1기간 ${experiment.daysPerPeriod}일, 2기간 ${experiment.daysPerPeriod}일을` : `${experiment.daysPerPeriod}일을`} 내 속도로 진행해요. 하루는 기본 ${minutes}분이고, 배속하거나 바로 다음 날로 넘길 수 있어요. 같은 마트의 다른 손님은 가상 구매자가 대신해요.`;
     action = { label: '시작하기', run: 'start' };
   } else if (experiment.status === 'intermission') {
     title = '1기간을 마쳤어요';
-    body = '2기간에는 재고, 예산, 포인트가 처음으로 돌아가고 혜택 방식이 바뀌어요.';
+    body = `2기간에는 재고, 예산, 포인트가 처음으로 돌아가요.${experiment.design === 'crossover' ? ' 혜택 방식도 바뀌어요.' : ''}`;
     action = { label: '2기간 시작', run: 'next-period' };
   } else if (experiment.status === 'completed') {
     title = '실험이 끝났어요';

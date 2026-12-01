@@ -2,22 +2,22 @@
 // 시각이 되면 자동으로 시작하고 하루씩 넘기고 기간을 바꾸고 끝냅니다. 수동 진행과 같은 함수를 써서 기록·폐기 처리가 같습니다.
 import { appendEvent } from './events.ts';
 import { advanceDay, endExperiment, startExperiment, startNextPeriod } from './experiment.ts';
-import { HttpError, configOf, loadExperiment } from './model.ts';
+import { HttpError, configOf, loadExperiment, periodsOf } from './model.ts';
 import type { Store } from './store.ts';
+import type { ExperimentConfig } from '../shared/exampleData.ts';
 
 export type ScheduleRow = { experiment_id: number; start_at: string; end_at: string; created_at: string; last_error: string | null };
 
-const PERIODS = 2;
 
 export function scheduleOf(store: Store, experimentId: number) {
   return store.get<ScheduleRow>('SELECT * FROM schedules WHERE experiment_id = ?', experimentId);
 }
 
 /** 일정의 가상일 하나 길이(ms)와 지금 맞아야 할 위치(0부터, 전체 가상일 수 이상이면 종료) */
-export function scheduleTimeline(schedule: ScheduleRow, daysPerPeriod: number, now = Date.now()) {
+export function scheduleTimeline(schedule: ScheduleRow, daysPerPeriod: number, now = Date.now(), periods = 2) {
   const start = Date.parse(schedule.start_at);
   const end = Date.parse(schedule.end_at);
-  const total = PERIODS * daysPerPeriod;
+  const total = periods * daysPerPeriod;
   const slot = (end - start) / total;
   const step = now < start ? -1 : now >= end ? total : Math.min(total - 1, Math.floor((now - start) / slot));
   const nextAt = step < 0 ? start : step >= total ? null : start + (step + 1) * slot;
@@ -35,7 +35,7 @@ export function setSchedule(store: Store, experimentId: number, startAt: string,
     const start = Date.parse(startAt);
     const end = Date.parse(endAt);
     if (!Number.isFinite(start) || !Number.isFinite(end)) throw new HttpError(400, '시작·종료 시각을 입력해 주세요.');
-    const days = PERIODS * configOf(experiment).daysPerPeriod;
+    const days = periodsOf(configOf(experiment)) * configOf(experiment).daysPerPeriod;
     if (solo ? end <= start : end - start < days * 60_000) throw new HttpError(400, solo ? '종료는 시작보다 뒤여야 해요.' : `종료는 시작보다 ${days}분 이상 뒤여야 해요(가상일 하나에 최소 1분).`);
     if (end <= Date.now()) throw new HttpError(400, '종료 시각이 이미 지났어요.');
     for (const other of store.all<ScheduleRow & { name: string }>(
@@ -91,7 +91,7 @@ export function syncSchedules(store: Store, now = Date.now()) {
       for (let guard = 0; guard < 200; guard++) {
         const experiment = loadExperiment(store, schedule.experiment_id);
         const config = configOf(experiment);
-        const { step, total } = scheduleTimeline(schedule, config.daysPerPeriod, now);
+        const { step, total } = scheduleTimeline(schedule, config.daysPerPeriod, now, periodsOf(config));
         if (experiment.status === 'completed') break;
         if (experiment.status === 'setup') {
           store.setMeta('active_experiment', String(experiment.id));
@@ -130,10 +130,10 @@ export function nextScheduleAt(store: Store, now = Date.now()) {
   for (const schedule of store.all<ScheduleRow & { config: string; status: string }>(
     `SELECT s.*, e.config, e.status FROM schedules s JOIN experiments e ON e.id = s.experiment_id WHERE e.status != 'completed'`,
   )) {
-    const config = JSON.parse(schedule.config) as { daysPerPeriod: number; mode?: string };
+    const config = JSON.parse(schedule.config) as ExperimentConfig;
     const at = config.mode === 'solo'
       ? (Date.parse(schedule.start_at) > now ? schedule.start_at : schedule.end_at)
-      : scheduleTimeline(schedule, config.daysPerPeriod, now).nextAt;
+      : scheduleTimeline(schedule, config.daysPerPeriod, now, periodsOf(config)).nextAt;
     const time = at ? Date.parse(at) : Date.parse(schedule.end_at);
     if (time > now && (next === undefined || time < next)) next = time;
   }

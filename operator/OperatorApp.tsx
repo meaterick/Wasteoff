@@ -3,7 +3,8 @@ import {
   Activity, BarChart3, BookOpen, Calculator, CalendarClock, Check, ChevronDown, Clock, ExternalLink, FlaskConical, Leaf, ListTree, LogOut, Menu,
   MonitorPlay, Play, Plus, Settings2, SkipForward, Square, Users, type LucideIcon,
 } from 'lucide-react';
-import { policyFor } from '../shared/pricing.ts';
+import { periodsOf } from '../shared/exampleData.ts';
+import { designName, policyFor, sequenceLabel } from '../shared/pricing.ts';
 import { api, ApiError, dateLabel, openStream } from '../src/api';
 import { GoogleSignIn } from '../src/GoogleSignIn';
 import { ThemeToggle } from '../src/ThemeToggle';
@@ -103,7 +104,7 @@ function NewExperiment({ onClose, onCreated }: { onClose: () => void; onCreated:
     }
   }
   return (
-    <Modal title="새 실험" detail="예시 상품 18종과 마트 A·B로 만듭니다. 시작 전까지 설정을 바꿀 수 있어요." onClose={onClose}>
+    <Modal title="새 실험" detail="예시 상품 47종과 그룹 A·B로 만듭니다. 시작 전까지 설정을 바꿀 수 있어요." onClose={onClose}>
       <form className="form-grid" onSubmit={submit}>
         <label className="field">이름<input name="name" maxLength={60} placeholder="예: 2026 겨울 본 실험" /></label>
         <label className="field">종류<select name="kind" defaultValue="main"><option value="main">본 실험</option><option value="pilot">예비 실험(반응 보정용)</option></select></label>
@@ -152,6 +153,7 @@ function SoloLifecycle({ detail, onConfirm, onActivate, onSchedule }: { detail: 
         </div>
       </div>
       <dl className="lifecycle-facts">
+        <div><dt>설계</dt><dd>{designName[config.design ?? 'crossover']}{(config.design ?? 'crossover') !== 'crossover' && <span className="muted">· {periodsOf(config)}기간</span>}</dd></div>
         <div><dt>진행 방식</dt><dd>개인 진행 <span className="muted">· 하루 기본 {config.dayMinutes ?? 3}분</span></dd></div>
         <div><dt>등록</dt><dd>{participants.length}명</dd></div>
         {experiment.status !== 'setup' && <>
@@ -171,14 +173,16 @@ function Lifecycle({ detail, onConfirm, onActivate, onSchedule }: { detail: Deta
   const base = `/api/operator/experiments/${experiment.id}`;
   const unassigned = participants.filter(participant => !participant.mart_id).length;
   const lastDay = experiment.day >= config.daysPerPeriod;
-  const stage = experiment.status === 'setup' ? 0 : experiment.status === 'intermission' ? 2 : experiment.status === 'completed' ? 4 : experiment.period === 1 ? 1 : 3;
+  const periods = periodsOf(config);
   const steps = [
     { label: '모집' },
     { label: '1기간', detail: experiment.period === 1 && experiment.status === 'running' ? `${experiment.day}/${config.daysPerPeriod}일` : undefined },
     { label: '전환' },
     { label: '2기간', detail: experiment.period === 2 && experiment.status === 'running' ? `${experiment.day}/${config.daysPerPeriod}일` : undefined },
     { label: '완료' },
-  ];
+  ].filter((_, index) => periods === 2 || index === 0 || index === 1 || index === 4);
+  const fullStage = experiment.status === 'setup' ? 0 : experiment.status === 'intermission' ? 2 : experiment.status === 'completed' ? 4 : experiment.period === 1 ? 1 : 3;
+  const stage = periods === 2 ? fullStage : [0, 1, 1, 1, 2][fullStage];
   const date = experiment.period > 0 ? dateLabel(virtual(experiment.start_date, experiment.period, experiment.day, config.daysPerPeriod)) : '';
   const live = experiment.status === 'running' || experiment.status === 'intermission';
 
@@ -193,7 +197,7 @@ function Lifecycle({ detail, onConfirm, onActivate, onSchedule }: { detail: Deta
     };
   } else if (experiment.status === 'running') {
     primary = {
-      label: lastDay ? `${experiment.period}기간 마감` : '다음 날', Icon: SkipForward, confirm: {
+      label: lastDay ? (periods === 1 ? '마감' : `${experiment.period}기간 마감`) : '다음 날', Icon: SkipForward, confirm: {
         title: lastDay ? `${experiment.period}기간 마감` : '다음 날로', label: lastDay ? '마감' : '넘기기',
         body: `오늘 영업을 마감합니다. 장바구니는 비우고 오늘까지인 상품은 폐기로 기록해요.${lastDay ? ' 마지막 날이라 기간이 끝나요.' : ''}`,
         action: () => api('POST', `${base}/advance`, {}),
@@ -237,7 +241,7 @@ function Lifecycle({ detail, onConfirm, onActivate, onSchedule }: { detail: Deta
           {marts.map(mart => <div key={mart.id}><dt>{mart.name}</dt><dd>{policyLabel[policyFor(mart.sequence, experiment.period)]}</dd></div>)}
         </> : <>
           <div><dt>참가자</dt><dd>{participants.length}명{unassigned > 0 && participants.length > unassigned ? <span className="muted"> (미배정 {unassigned})</span> : null}</dd></div>
-          {marts.map(mart => <div key={mart.id}><dt>{mart.name}</dt><dd>{mart.sequence === 'DP' ? '할인 → 포인트' : '포인트 → 할인'}</dd></div>)}
+          {marts.map(mart => <div key={mart.id}><dt>{mart.name}</dt><dd>{sequenceLabel(mart.sequence, periodsOf(config))}</dd></div>)}
         </>}
         {schedule && <div><dt>자동 진행</dt><dd>{when.format(new Date(schedule.startAt))} ~ {when.format(new Date(schedule.endAt))} <span className="muted">· 하루 {duration(schedule.minutesPerDay ?? 0)}</span></dd></div>}
         {schedule?.nextAt && live && <div><dt>다음 전환</dt><dd>{when.format(new Date(schedule.nextAt))}</dd></div>}

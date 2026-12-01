@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BarChart3, Download, Scale, Table2, TriangleAlert } from 'lucide-react';
-import type { Policy } from '../../shared/pricing.ts';
+import { sequenceLabel, type Policy } from '../../shared/pricing.ts';
 import { api } from '../../src/api';
 import type { Results } from '../types';
 import { Banner, Card, formatUnit, policyLabel, StatTile, Tabs } from '../ui';
@@ -91,7 +91,7 @@ function PolicyBars({ label, unit, values }: { label: string; unit: string; valu
   );
 }
 
-type View = 'policy' | 'cells' | 'groups' | 'crossover';
+type View = 'policy' | 'cells' | 'groups' | 'crossover' | 'parallel';
 
 export function ResultsPanel({ id, tick }: { id: number; tick: number }) {
   const [data, setData] = useState<Results>();
@@ -130,7 +130,12 @@ export function ResultsPanel({ id, tick }: { id: number; tick: number }) {
   return (
     <div className="stack">
       <Banner tone={complete ? 'info' : 'warning'}>
-        <p>{complete ? '두 기간이 모두 끝난 결과예요.' : '진행 중 집계예요. 끝나지 않은 기간의 값은 바뀔 수 있어요.'} 모든 참가자가 두 정책을 한 번씩 겪으므로 정책 합계끼리 비교할 수 있어요. 차이는 포인트 − 할인이며, 좋고 나쁨은 연구 질문에 따라 해석하세요.</p>
+        <p>{complete ? '모든 기간이 끝난 결과예요.' : '진행 중 집계예요. 끝나지 않은 기간의 값은 바뀔 수 있어요.'} {{
+          crossover: '모든 참가자가 두 방식을 한 번씩 겪으므로 정책 합계끼리 비교할 수 있어요.',
+          parallel: '그룹 A는 할인, 그룹 B는 포인트를 같은 기간에 겪어요. 차이는 서로 다른 사람 사이의 비교예요.',
+          discount: '할인 방식만 진행한 실험이라 비교 대상 없이 수준만 보여요.',
+          points: '포인트 방식만 진행한 실험이라 비교 대상 없이 수준만 보여요.',
+        }[data.design]} 차이는 포인트 − 할인이며, 좋고 나쁨은 연구 질문에 따라 해석하세요.</p>
       </Banner>
       <div className="tile-grid">
         {headline.map(item => {
@@ -151,7 +156,8 @@ export function ResultsPanel({ id, tick }: { id: number; tick: number }) {
 
       <Card title="상세 표" icon={Table2} flush sub="같은 마트 참가자는 재고를 공유하므로 재고·폐기·손익은 마트·기간이 관측 단위예요.">
         <Tabs<View> label="결과 표" value={view} onChange={setView} tabs={[
-          { id: 'policy', label: '정책별' }, { id: 'cells', label: '마트·기간' }, { id: 'groups', label: '그룹·기간' }, { id: 'crossover', label: '교차설계 추정' },
+          { id: 'policy', label: '정책별' }, { id: 'cells', label: '마트·기간' }, { id: 'groups', label: '그룹·기간' },
+          ...(data.design === 'crossover' ? [{ id: 'crossover' as View, label: '교차설계 추정' }] : data.design === 'parallel' ? [{ id: 'parallel' as View, label: '동시 비교 추정' }] : []),
         ]} />
         {view === 'policy' && <div className="table-wrap">
           <table className="table table--dense">
@@ -174,9 +180,22 @@ export function ResultsPanel({ id, tick }: { id: number; tick: number }) {
         </div>}
         {view === 'groups' && <div className="table-wrap">
           <table className="table table--dense">
-            <thead><tr><th scope="col">지표</th>{data.groups.map(group => <th scope="col" className="num" key={`${group.group}${group.period}`}>그룹 {group.group} · {group.period}기간<small>{group.sequence === 'DP' ? '할인→포인트' : '포인트→할인'} · {policyLabel[group.policy]}</small></th>)}</tr></thead>
+            <thead><tr><th scope="col">지표</th>{data.groups.map(group => <th scope="col" className="num" key={`${group.group}${group.period}`}>그룹 {group.group} · {group.period}기간<small>{sequenceLabel(group.sequence, data.periods)} · {policyLabel[group.policy]}</small></th>)}</tr></thead>
             <tbody>{tableMetrics.map(metric => <tr key={metric.key}><th scope="row">{metric.label}</th>{data.groups.map(group => <td className="num" key={`${group.group}${group.period}`}>{formatUnit(value(group, metric.key), metric.unit)}</td>)}</tr>)}</tbody>
           </table>
+        </div>}
+        {view === 'parallel' && data.parallel && <div className="crossover">
+          <p className="muted crossover-note"><Scale size={16} aria-hidden="true" /> 참가자마다 기간 평균을 낸 뒤, 포인트 그룹 평균 − 할인 그룹 평균. 95% 구간은 Welch 근사(독립성 가정)예요.</p>
+          <div className="table-wrap">
+            <table className="table table--compact">
+              <thead><tr><th scope="col">지표</th><th scope="col" className="num">할인 그룹</th><th scope="col" className="num">포인트 그룹</th><th scope="col" className="num">차이</th><th scope="col" className="num">95% 구간</th><th scope="col" className="num">n(할인/포인트)</th></tr></thead>
+              <tbody>{data.parallel.map(row => (
+                <tr key={row.key}><th scope="row">{row.label}</th><td className="num">{formatUnit(row.discount, row.unit)}</td><td className="num">{formatUnit(row.points, row.unit)}</td>
+                  <td className="num">{formatUnit(row.effect, row.unit, true)}</td>
+                  <td className="num">{row.ci ? `${formatUnit(row.ci[0], row.unit, true)} ~ ${formatUnit(row.ci[1], row.unit, true)}` : '—'}</td><td className="num">{row.nDiscount}/{row.nPoints}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
         </div>}
         {view === 'crossover' && <div className="crossover">
           <p className="muted crossover-note"><Scale size={16} aria-hidden="true" /> 효과 = ½[(할인→포인트 그룹의 2기간 − 1기간) − (포인트→할인 그룹의 2기간 − 1기간)], 기간 효과 = 두 그룹 차이의 평균.{data.crossover.mart.some(row => row.complete) ? '' : ' 두 그룹의 두 기간이 모두 끝나야 계산해요.'}</p>

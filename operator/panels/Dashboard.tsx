@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Boxes, Store, Users } from 'lucide-react';
-import { policyFor } from '../../shared/pricing.ts';
+import { periodsOf } from '../../shared/exampleData.ts';
+import { policyFor, sequenceLabel } from '../../shared/pricing.ts';
 import { api } from '../../src/api';
 import type { Dashboard } from '../types';
 import { Banner, Card, FilterField, pct, policyLabel, pts, StatTile, won } from '../ui';
@@ -32,7 +33,7 @@ export function DashboardPanel({ id, tick }: { id: number; tick: number }) {
           const policy = started ? policyFor(mart.sequence, experiment.period) : null;
           return (
             <Card key={mart.id} title={`${mart.name} · 그룹 ${mart.group_code}`} icon={Store}
-              sub={`${mart.sequence === 'DP' ? '1기간 할인 → 2기간 포인트' : '1기간 포인트 → 2기간 할인'} · 참가자 ${mart.participants}명`}
+              sub={`${sequenceLabel(mart.sequence, periodsOf(data.config))} · 참가자 ${mart.participants}명`}
               actions={policy && <span className="chip chip--outline chip--small"><span className={'swatch swatch--' + policy} aria-hidden="true" />{policyLabel[policy]} 기간</span>}>
               <div className="tile-grid">
                 <StatTile label="오늘 입장" value={`${mart.visitsToday}/${mart.participants}`} progress={mart.participants ? mart.visitsToday / mart.participants : 0} />
@@ -94,14 +95,14 @@ const stateLabel = { running: '진행 중', intermission: '기간 사이', compl
 /** 개인 진행: 그룹 요약과 참가자별 진행 상황 */
 function SoloDashboard({ data, query, onQuery }: { data: Dashboard; query: string; onQuery: (value: string) => void }) {
   const rows = (data.progress ?? []).filter(row => (row.code + (row.email ?? '')).toLowerCase().includes(query.trim().toLowerCase()));
-  const total = data.config.daysPerPeriod * 2;
+  const total = data.config.daysPerPeriod * periodsOf(data.config);
   return (
     <div className="stack">
       <div className="mart-grid">
         {data.marts.map(mart => {
           const members = (data.progress ?? []).filter(row => row.group_code === mart.group_code);
           return (
-            <Card key={mart.id} title={`그룹 ${mart.group_code}`} icon={Store} sub={mart.sequence === 'DP' ? '1기간 할인 → 2기간 포인트' : '1기간 포인트 → 2기간 할인'}>
+            <Card key={mart.id} title={`그룹 ${mart.group_code}`} icon={Store} sub={sequenceLabel(mart.sequence, periodsOf(data.config))}>
               <div className="tile-grid">
                 <StatTile label="참가자" value={`${members.length}명`} />
                 <StatTile label="완료" value={`${members.filter(row => row.status === 'completed').length}명`} progress={members.length ? members.filter(row => row.status === 'completed').length / members.length : 0} />

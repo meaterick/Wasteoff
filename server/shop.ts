@@ -6,7 +6,7 @@ import { checkoutTotals, policyFor, remainingDays, salePrice, type PricedLine } 
 import type { Store } from './store.ts';
 import { appendEvent } from './events.ts';
 import {
-  HttpError, configOf, loadExperiment, productsOf, virtualDate,
+  HttpError, configOf, loadExperiment, martById, periodsOf, productsOf, virtualDate,
   type LotRow, type MartRow, type MissionRow, type OrderLineRow, type OrderRow, type ParticipantRow,
 } from './model.ts';
 
@@ -18,7 +18,7 @@ export function participantContext(store: Store, participantId: number) {
   // 개인 진행 실험이면 개인 시계(기간·일차)를 실험 상태처럼 씁니다.
   const experiment = overlayClock(store, loadExperiment(store, participant.experiment_id), participant.id);
   const config = configOf(experiment);
-  const mart = participant.mart_id ? store.get<MartRow>('SELECT * FROM marts WHERE id = ?', participant.mart_id) : undefined;
+  const mart = participant.mart_id ? martById(store, participant.mart_id) : undefined;
   return { participant, experiment, config, mart };
 }
 
@@ -85,12 +85,12 @@ function cartLines(store: Store, context: Context) {
 
 /** 참가자 화면의 상단 상태(실험 단계, 가상 날짜, 예산, 포인트, 미션, 장바구니) */
 /** 일정이 있으면 다음에 하루가 넘어가거나 실험이 시작·종료되는 실제 시각 */
-function nextChangeAt(store: Store, experimentId: number, daysPerPeriod: number, solo: boolean) {
+function nextChangeAt(store: Store, experimentId: number, daysPerPeriod: number, solo: boolean, periods: number) {
   const schedule = scheduleOf(store, experimentId);
   if (!schedule) return null;
   // 개인 진행에서는 실험 기간이 열리는 시각만 알려 줍니다(하루는 개인 시계가 넘깁니다).
   if (solo) return Date.parse(schedule.start_at) > Date.now() ? schedule.start_at : null;
-  return scheduleTimeline(schedule, daysPerPeriod).nextAt;
+  return scheduleTimeline(schedule, daysPerPeriod, Date.now(), periods).nextAt;
 }
 
 export function participantState(store: Store, participantId: number) {
@@ -106,7 +106,9 @@ export function participantState(store: Store, participantId: number) {
       id: experiment.id, name: experiment.name, status: experiment.status, period: experiment.period, day: experiment.day,
       dayOpen: !!experiment.day_open, daysPerPeriod: config.daysPerPeriod,
       date: virtualDate(experiment.start_date, period, day, config.daysPerPeriod), startDate: experiment.start_date,
-      nextChangeAt: nextChangeAt(store, experiment.id, config.daysPerPeriod, config.mode === 'solo'),
+      nextChangeAt: nextChangeAt(store, experiment.id, config.daysPerPeriod, config.mode === 'solo', periodsOf(config)),
+      periods: periodsOf(config),
+      design: config.design ?? 'crossover',
     },
     solo: clockView(store, participant.id),
     mart: mart ? { id: mart.id, code: mart.code, name: mart.name } : null,

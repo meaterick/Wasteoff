@@ -1,7 +1,7 @@
 // 서버 공통 타입과 조회 도우미
 import type { ExperimentConfig } from '../shared/exampleData.ts';
 import type { ResponseParams } from '../shared/pointsModel.ts';
-import type { DiscountRule, Sequence } from '../shared/pricing.ts';
+import { designSequence, type DiscountRule, type Sequence } from '../shared/pricing.ts';
 import type { Store } from './store.ts';
 
 export class HttpError extends Error {
@@ -31,7 +31,7 @@ export type ExperimentRow = {
   completed_at: string | null;
 };
 
-export type MartRow = { id: number; experiment_id: number; code: string; name: string; group_code: string; sequence: Sequence };
+export type MartRow = { id: number; experiment_id: number; code: string; name: string; group_code: string; sequence: Sequence; base_sequence?: string };
 
 export type ProductRow = {
   id: number;
@@ -129,8 +129,33 @@ export function configOf(experiment: ExperimentRow): ExperimentConfig {
   return JSON.parse(experiment.config) as ExperimentConfig;
 }
 
+export { periodsOf } from '../shared/exampleData.ts';
+
+/** 마트 행에 설계에 맞는 실제 혜택 순서를 씌웁니다(저장값은 base_sequence로 남김). */
+function applyDesign(store: Store, rows: MartRow[]) {
+  const designs = new Map<number, ExperimentConfig['design']>();
+  return rows.map(row => {
+    if (!designs.has(row.experiment_id)) {
+      const experiment = store.get<{ config: string }>('SELECT config FROM experiments WHERE id = ?', row.experiment_id);
+      designs.set(row.experiment_id, experiment ? (JSON.parse(experiment.config) as ExperimentConfig).design : undefined);
+    }
+    return { ...row, base_sequence: row.sequence, sequence: designSequence(designs.get(row.experiment_id), row.sequence) };
+  });
+}
+
+/** 그룹 마트(개인 마트 제외) */
 export function martsOf(store: Store, experimentId: number) {
-  return store.all<MartRow>('SELECT * FROM marts WHERE experiment_id = ? AND id NOT IN (SELECT mart_id FROM personal_marts) ORDER BY code', experimentId);
+  return applyDesign(store, store.all<MartRow>('SELECT * FROM marts WHERE experiment_id = ? AND id NOT IN (SELECT mart_id FROM personal_marts) ORDER BY code', experimentId));
+}
+
+/** 개인 마트까지 모든 마트 */
+export function allMartsOf(store: Store, experimentId: number) {
+  return applyDesign(store, store.all<MartRow>('SELECT * FROM marts WHERE experiment_id = ? ORDER BY code', experimentId));
+}
+
+export function martById(store: Store, id: number) {
+  const row = store.get<MartRow>('SELECT * FROM marts WHERE id = ?', id);
+  return row ? applyDesign(store, [row])[0] : undefined;
 }
 
 /** 그룹 마트와 그 그룹에 속한 개인 마트를 함께 고르는 SQL 조건. 매개변수로 그룹 마트 id를 두 번 넘깁니다. */

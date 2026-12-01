@@ -1,7 +1,7 @@
 // 예시 실험 데이터. 판매가는 한국소비자원 생필품 가격 정보(2026년 10월 파일)의 실제 조사 가격에서 가져왔고,
 // 원가·폐기비·재고·입고 일정·미션은 수정 가능한 가정값입니다. 근거는 shared/sources.ts에 있습니다.
 import type { ResponseParams } from './pointsModel.ts';
-import type { DiscountRule, Sequence } from './pricing.ts';
+import type { Design, DiscountRule, Sequence } from './pricing.ts';
 
 export type Department = 'fresh' | 'drinks' | 'rescue' | 'snacks' | 'noodles' | 'freezer';
 export type PackageForm = 'tray' | 'wedge' | 'roll' | 'cup' | 'bag' | 'bar' | 'bottle' | 'can' | 'carton';
@@ -38,6 +38,10 @@ export type ExperimentConfig = {
   stockBasisPerMart?: number;
   /** 'solo': 참가자마다 개인 마트와 개인 가상 시계(가상 구매자가 같은 마트 손님 역할). 'shared': 같은 마트 참가자가 재고와 날짜를 함께 씀. 없으면 'shared'. */
   mode?: 'solo' | 'shared';
+  /** 실험 설계(없으면 교차). 교차는 항상 2기간입니다. */
+  design?: Design;
+  /** 기간 수(1 또는 2, 없으면 2). 교차 설계에서는 무시하고 2기간. */
+  periods?: number;
   /** 개인 진행에서 가상 하루가 기본 속도(1배)로 흐르는 실제 시간(분) */
   dayMinutes?: number;
   response: ResponseParams;
@@ -46,6 +50,12 @@ export type ExperimentConfig = {
   marts: { code: string; name: string; group: string; sequence: Sequence }[];
   templates: { id: string; name: string; description: string }[];
 };
+
+/** 기간 수: 교차 설계는 항상 2, 그 밖에는 설정값(1 또는 2) */
+export function periodsOf(config: Pick<ExperimentConfig, 'design' | 'periods'>) {
+  if ((config.design ?? 'crossover') === 'crossover') return 2;
+  return config.periods === 1 ? 1 : 2;
+}
 
 export const departmentNames: Record<Department, { name: string; label: string }> = {
   drinks: { name: '우유·음료', label: 'DAIRY & DRINKS' },
@@ -118,6 +128,94 @@ export const exampleProducts: ProductSeed[] = [
   { sku: 'cutlet', name: '냉동 등심돈가스 300g', label: 'PORK CUTLET', department: 'freezer', form: 'tray', color: '#c8874a', art: -1, size: '300 g', price: 9480, perishable: false,
     source: { item: '롯데 쉐푸드 등심 통돈까스(300g)', observations: 799 },
     lots: [{ arrivalDay: 1, quantity: 6, expiryDay: LONG }] },
+  // 2026-12 추가: 같은 파일(대형마트·슈퍼마켓 판매가격 중앙값)에서 관측 250건 이상인 식품
+  { sku: 'lowfatmilk', name: '저지방 우유 1L', label: 'LOW FAT MILK', department: 'drinks', form: 'carton', color: '#cfe0ef', art: -1, size: '1 L', price: 3390, perishable: true,
+    source: { item: '서울우유 저지방 우유(1L)', observations: 560 },
+    lots: [{ arrivalDay: 1, quantity: 4, expiryDay: 3 }, { arrivalDay: 1, quantity: 4, expiryDay: 8 }] },
+  { sku: 'maeilmilk', name: '우유 900ml', label: 'ORIGINAL MILK', department: 'drinks', form: 'carton', color: '#e3eef8', art: -1, size: '900 ml', price: 3150, perishable: true,
+    source: { item: '매일우유 오리지널(900ml)', observations: 788 },
+    lots: [{ arrivalDay: 1, quantity: 3, expiryDay: 2 }, { arrivalDay: 3, quantity: 4, expiryDay: 7 }] },
+  { sku: 'drinkyogurt', name: '마시는 요구르트 4입', label: 'DRINK YOGURT', department: 'drinks', form: 'bottle', color: '#e6f0c8', art: -1, size: '4개입', price: 5980, perishable: true,
+    source: { item: '불가리스 사과(4개)', observations: 486 },
+    lots: [{ arrivalDay: 1, quantity: 3, expiryDay: 4 }, { arrivalDay: 1, quantity: 3, expiryDay: 10 }] },
+  { sku: 'strawyogurt', name: '딸기 요구르트 4입', label: 'STRAWBERRY YOGURT', department: 'drinks', form: 'cup', color: '#f6c6cf', art: -1, size: '4개입', price: 3980, perishable: true,
+    source: { item: '떠먹는 불가리스 딸기(4개)', observations: 272 },
+    lots: [{ arrivalDay: 1, quantity: 3, expiryDay: 3 }, { arrivalDay: 4, quantity: 3, expiryDay: 9 }] },
+  { sku: 'ojuice', name: '오렌지 주스 1.5L', label: 'ORANGE JUICE', department: 'drinks', form: 'bottle', color: '#f2a33a', art: -1, size: '1.5 L', price: 4400, perishable: false,
+    source: { item: '델몬트 오렌지(1.5L)', observations: 568 },
+    lots: [{ arrivalDay: 1, quantity: 6, expiryDay: 30 }] },
+  { sku: 'water', name: '생수 2L', label: 'MINERAL WATER', department: 'drinks', form: 'bottle', color: '#cfe8f2', art: -1, size: '2 L', price: 1190, perishable: false,
+    source: { item: '삼다수(2L)', observations: 276 },
+    lots: [{ arrivalDay: 1, quantity: 12, expiryDay: LONG }] },
+  { sku: 'firmtofu', name: '부침두부 300g', label: 'FIRM TOFU', department: 'fresh', form: 'tray', color: '#f1efe2', art: -1, size: '300 g', price: 1580, perishable: true,
+    source: { item: '행복한콩 부침두부(300g)', observations: 277 },
+    lots: [{ arrivalDay: 1, quantity: 3, expiryDay: 2 }, { arrivalDay: 1, quantity: 4, expiryDay: 6 }] },
+  { sku: 'inari', name: '유부초밥 재료 330g', label: 'INARI KIT', department: 'fresh', form: 'bag', color: '#e6b46a', art: -1, size: '330 g', price: 5990, perishable: true,
+    source: { item: '풀무원 새콤달콤 유부초밥(330g)', observations: 823 },
+    lots: [{ arrivalDay: 1, quantity: 3, expiryDay: 4 }, { arrivalDay: 4, quantity: 3, expiryDay: 10 }] },
+  { sku: 'crabstick', name: '맛살 500g', label: 'CRAB STICK', department: 'fresh', form: 'bar', color: '#e26a4f', art: -1, size: '500 g', price: 4490, perishable: true,
+    source: { item: '동원 싱싱맛살 실속(500g)', observations: 407 },
+    lots: [{ arrivalDay: 1, quantity: 3, expiryDay: 5 }, { arrivalDay: 1, quantity: 3, expiryDay: 12 }] },
+  { sku: 'tteok', name: '국물떡볶이 423g', label: 'RICE CAKE', department: 'fresh', form: 'bag', color: '#d9493b', art: -1, size: '423 g', price: 4490, perishable: true,
+    source: { item: '풀무원 쌀 국물떡볶이(423g)', observations: 568 },
+    lots: [{ arrivalDay: 1, quantity: 3, expiryDay: 4 }, { arrivalDay: 4, quantity: 3, expiryDay: 11 }] },
+  { sku: 'cheese', name: '슬라이스 치즈 360g', label: 'CHEDDAR SLICES', department: 'fresh', form: 'tray', color: '#f2c14e', art: -1, size: '360 g', price: 8980, perishable: true,
+    source: { item: '서울우유 체다슬라이스치즈(360g)', observations: 801 },
+    lots: [{ arrivalDay: 1, quantity: 3, expiryDay: 6 }, { arrivalDay: 1, quantity: 3, expiryDay: 14 }] },
+  { sku: 'creambun', name: '크림빵 3입', label: 'CREAM BUN', department: 'rescue', form: 'bag', color: '#efd9a7', art: -1, size: '3개입', price: 4980, perishable: true,
+    source: { item: '정통 크림빵(3개입)', observations: 825 },
+    lots: [{ arrivalDay: 1, quantity: 3, expiryDay: 2 }, { arrivalDay: 4, quantity: 3, expiryDay: 5 }] },
+  { sku: 'morningroll', name: '모닝롤 14입', label: 'MORNING ROLL', department: 'rescue', form: 'bag', color: '#f1cd7c', art: -1, size: '14개입', price: 4380, perishable: true,
+    source: { item: '고소한옥수수 모닝롤(14개입)', observations: 730 },
+    lots: [{ arrivalDay: 1, quantity: 3, expiryDay: 3 }, { arrivalDay: 4, quantity: 3, expiryDay: 7 }] },
+  { sku: 'custardcake', name: '카스텔라 빵 3입', label: 'CUSTARD CAKE', department: 'rescue', form: 'bag', color: '#f3d26b', art: -1, size: '3개입', price: 4980, perishable: true,
+    source: { item: '정통 보름달(3개입)', observations: 499 },
+    lots: [{ arrivalDay: 1, quantity: 3, expiryDay: 3 }, { arrivalDay: 4, quantity: 2, expiryDay: 7 }] },
+  { sku: 'freeeggs', name: '동물복지 유정란 15구', label: 'FREE-RANGE EGGS', department: 'rescue', form: 'tray', color: '#efe2cc', art: -1, size: '15구', price: 10980, perishable: false,
+    source: { item: 'CJ 동물복지 유정란(15개)', observations: 807 },
+    lots: [{ arrivalDay: 1, quantity: 6, expiryDay: 30 }] },
+  { sku: 'shinramen', name: '매운 라면 5입', label: 'SPICY RAMYEON', department: 'noodles', form: 'bag', color: '#c8362f', art: -1, size: '5개입', price: 4150, perishable: false,
+    source: { item: '신라면(5개입)', observations: 591 },
+    lots: [{ arrivalDay: 1, quantity: 10, expiryDay: LONG }] },
+  { sku: 'yukgaejang', name: '육개장 500g', label: 'SPICY BEEF SOUP', department: 'noodles', form: 'bag', color: '#b5432c', art: -1, size: '500 g', price: 6480, perishable: false,
+    source: { item: '비비고 육개장(500g)', observations: 837 },
+    lots: [{ arrivalDay: 1, quantity: 8, expiryDay: LONG }] },
+  { sku: 'spam', name: '햄 통조림 200g', label: 'LUNCHEON MEAT', department: 'noodles', form: 'can', color: '#2d5aa0', art: -1, size: '200 g', price: 4200, perishable: false,
+    source: { item: '스팸 클래식(200g)', observations: 593 },
+    lots: [{ arrivalDay: 1, quantity: 8, expiryDay: LONG }] },
+  { sku: 'curry', name: '3분 카레 200g', label: 'BEEF CURRY', department: 'noodles', form: 'bag', color: '#e5b23a', art: -1, size: '200 g', price: 2180, perishable: false,
+    source: { item: '3분 쇠고기카레(200g)', observations: 840 },
+    lots: [{ arrivalDay: 1, quantity: 10, expiryDay: LONG }] },
+  { sku: 'cupbap', name: '컵밥 제육덮밥', label: 'RICE BOWL', department: 'noodles', form: 'cup', color: '#c4572f', art: -1, size: '310 g', price: 4980, perishable: false,
+    source: { item: '오뚜기 컵밥 제육덮밥(310g)', observations: 517 },
+    lots: [{ arrivalDay: 1, quantity: 8, expiryDay: LONG }] },
+  { sku: 'crackers', name: '크래커 280g', label: 'CRACKERS', department: 'snacks', form: 'bag', color: '#d8b06b', art: -1, size: '280 g', price: 3360, perishable: false,
+    source: { item: '참크래커(280g)', observations: 839 },
+    lots: [{ arrivalDay: 1, quantity: 8, expiryDay: LONG }] },
+  { sku: 'chocopie', name: '초코파이 18입', label: 'CHOCO PIE', department: 'snacks', form: 'bag', color: '#b8312f', art: -1, size: '18개입', price: 6480, perishable: false,
+    source: { item: '오리온 초코파이(18개입)', observations: 813 },
+    lots: [{ arrivalDay: 1, quantity: 6, expiryDay: LONG }] },
+  { sku: 'gummy', name: '곰 젤리 250g', label: 'GUMMY BEARS', department: 'snacks', form: 'bag', color: '#f1c232', art: -1, size: '250 g', price: 7490, perishable: false,
+    source: { item: '하리보 골드베렌 젤리(250g)', observations: 584 },
+    lots: [{ arrivalDay: 1, quantity: 6, expiryDay: LONG }] },
+  { sku: 'chocolate', name: '초콜릿 187g', label: 'MILK CHOCOLATE', department: 'snacks', form: 'bag', color: '#7a4b2a', art: -1, size: '187 g', price: 6390, perishable: false,
+    source: { item: '롯데 ABC 초코(187g)', observations: 593 },
+    lots: [{ arrivalDay: 1, quantity: 6, expiryDay: LONG }] },
+  { sku: 'almondcandy', name: '아몬드 캔디 90g', label: 'ALMOND CANDY', department: 'snacks', form: 'bag', color: '#c49a6c', art: -1, size: '90 g', price: 1600, perishable: false,
+    source: { item: '오리온 통아몬드 캔디(90g)', observations: 805 },
+    lots: [{ arrivalDay: 1, quantity: 8, expiryDay: LONG }] },
+  { sku: 'gyoza', name: '냉동 왕교자 1.12kg', label: 'KING DUMPLINGS', department: 'freezer', form: 'bag', color: '#3f7a5a', art: -1, size: '1.12 kg', price: 11480, perishable: false,
+    source: { item: '비비고 왕교자(1.12kg)', observations: 490 },
+    lots: [{ arrivalDay: 1, quantity: 5, expiryDay: LONG }] },
+  { sku: 'nuggets', name: '냉동 치킨너겟 450g', label: 'CHICKEN NUGGETS', department: 'freezer', form: 'bag', color: '#e0a33c', art: -1, size: '450 g', price: 5990, perishable: false,
+    source: { item: '고메 크리스피 너겟(450g)', observations: 593 },
+    lots: [{ arrivalDay: 1, quantity: 5, expiryDay: LONG }] },
+  { sku: 'hotdog', name: '냉동 핫도그 375g', label: 'HOT DOGS', department: 'freezer', form: 'bag', color: '#d46a3a', art: -1, size: '375 g', price: 10980, perishable: false,
+    source: { item: '오뚜기 후랑크핫도그 오리지널(375g)', observations: 490 },
+    lots: [{ arrivalDay: 1, quantity: 5, expiryDay: LONG }] },
+  { sku: 'melonbar', name: '멜론 아이스바', label: 'MELON BAR', department: 'freezer', form: 'bar', color: '#a8d08d', art: -1, size: '75 ml', price: 700, perishable: false,
+    source: { item: '메로나(75ml)', observations: 714 },
+    lots: [{ arrivalDay: 1, quantity: 12, expiryDay: LONG }] },
 ];
 
 /** 고정 할인표. 할인 깊이는 확인된 실제 사례, 남은 판매일별 적용 시점은 연구 설계 가정입니다. */
@@ -137,6 +235,10 @@ export const exampleMissions: MissionSeed[] = [
   { template: 'single', sku: 'fishcake', quantity: 1, useDay: 6 },
   { template: 'single', sku: 'ramen', quantity: 1, useDay: 7 },
   { template: 'single', sku: 'rice', quantity: 2, useDay: 7 },
+  { template: 'single', sku: 'drinkyogurt', quantity: 1, useDay: 3 },
+  { template: 'single', sku: 'curry', quantity: 1, useDay: 4 },
+  { template: 'single', sku: 'creambun', quantity: 1, useDay: 5 },
+  { template: 'single', sku: 'tteok', quantity: 1, useDay: 6 },
   { template: 'couple', sku: 'milk', quantity: 1, useDay: 1 },
   { template: 'couple', sku: 'tofu', quantity: 1, useDay: 2 },
   { template: 'couple', sku: 'sprouts', quantity: 1, useDay: 3 },
@@ -147,6 +249,10 @@ export const exampleMissions: MissionSeed[] = [
   { template: 'couple', sku: 'tofu', quantity: 1, useDay: 6 },
   { template: 'couple', sku: 'eggs', quantity: 1, useDay: 7 },
   { template: 'couple', sku: 'cupramen', quantity: 2, useDay: 7 },
+  { template: 'couple', sku: 'firmtofu', quantity: 1, useDay: 2 },
+  { template: 'couple', sku: 'crabstick', quantity: 1, useDay: 4 },
+  { template: 'couple', sku: 'maeilmilk', quantity: 1, useDay: 6 },
+  { template: 'couple', sku: 'morningroll', quantity: 1, useDay: 6 },
 ];
 
 export const initialResponse: ResponseParams = {
@@ -170,6 +276,8 @@ export const exampleConfig: ExperimentConfig = {
   cartHoldMinutes: 20,
   stockBasisPerMart: 8,
   mode: 'solo',
+  design: 'crossover',
+  periods: 2,
   dayMinutes: 3,
   response: initialResponse,
   responseSource: 'initial',

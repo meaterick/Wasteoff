@@ -78,6 +78,9 @@ export type Results = {
   byPolicy: (Record<string, number | string | null> & { policy: Policy; name: string; cells: number })[];
   groups: (Record<string, number | string | null> & { group: string; period: number; sequence: string; policy: Policy })[];
   crossover: { participant: Crossover[]; mart: Crossover[] };
+  design: 'crossover' | 'parallel' | 'discount' | 'points';
+  periods: number;
+  parallel: { key: string; label: string; unit: string; nDiscount: number; nPoints: number; discount: number | null; points: number | null; effect: number | null; se: number | null; ci: [number, number] | null }[] | null;
   participants: Record<string, number | string | null>[];
   limitations: string[];
 };

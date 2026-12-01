@@ -4,7 +4,7 @@ import type { ResponseParams } from '../shared/pointsModel.ts';
 import { policyFor } from '../shared/pricing.ts';
 import type { Store } from './store.ts';
 import { appendEvent } from './events.ts';
-import { HttpError, configOf, loadExperiment, type CalibrationRow, type MartRow } from './model.ts';
+import { HttpError, allMartsOf, configOf, loadExperiment, type CalibrationRow } from './model.ts';
 
 type Observation = { units: number; base: number; rate: number; censored: boolean };
 
@@ -35,7 +35,7 @@ export function calibrate(store: Store, sourceExperimentId: number, actor: strin
   const config = configOf(experiment);
   const initial: ResponseParams = config.response;
   // 개인 진행 실험은 개인 마트마다 따로 셉니다(그룹 마트에는 재고가 없어 건너뜁니다).
-  const marts = store.all<MartRow>('SELECT * FROM marts WHERE experiment_id = ?', sourceExperimentId);
+  const marts = allMartsOf(store, sourceExperimentId);
   const perishable = new Set(store.all<{ id: number }>('SELECT id FROM products WHERE experiment_id = ? AND perishable = 1', sourceExperimentId).map(row => row.id));
 
   type LotDay = { lot_id: number; day: number; product_id: number; on_hand_open: number; discount_rate: number; point_rate: number; fresher_available: number; expiry_day: number };

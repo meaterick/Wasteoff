@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { CalendarRange, Package, Percent, Plus, Save, SlidersHorizontal, Target, Trash2, Truck } from 'lucide-react';
+import { periodsOf } from '../../shared/exampleData.ts';
 import type { ResponseParams } from '../../shared/pointsModel.ts';
+import { designName, sequenceLabel, type Design } from '../../shared/pricing.ts';
 import { api } from '../../src/api';
 import type { Detail, LotPlan } from '../types';
 import { Banner, Card, pct, Tabs } from '../ui';
@@ -56,19 +58,27 @@ export function SettingsPanel({ detail, onSaved, onError }: Props) {
   );
 }
 
+const designHelp: Record<Design, string> = {
+  crossover: '그룹 A 할인→포인트, 그룹 B 포인트→할인. 같은 사람이 두 방식을 모두 겪어 적은 인원으로 비교해요.',
+  parallel: '같은 기간에 그룹 A는 할인, 그룹 B는 포인트. 순서 효과가 없지만 사람 간 비교라 인원이 더 필요해요.',
+  discount: '모두 할인 방식만. 비교 없이 할인 방식의 수준을 따로 측정해요.',
+  points: '모두 포인트 방식만. 비교 없이 포인트 방식의 수준을 따로 측정해요.',
+};
+
 function BasicSettings({ detail, save }: { detail: Detail; save: Save }) {
   const { config, locked, experiment } = detail;
+  const [design, setDesign] = useState<Design>(config.design ?? 'crossover');
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     void save('PUT', '/config', {
       name: String(form.get('name')), startDate: String(form.get('startDate')), budget: Number(form.get('budget')),
       pointCap: Number(form.get('pointCap')) / 100, pointStep: Number(form.get('pointStep')) / 100,
-      pointBudget: Number(form.get('pointBudget')), cartHoldMinutes: Number(form.get('cartHoldMinutes')), stockBasisPerMart: Number(form.get('stockBasisPerMart')), mode: String(form.get('mode')), dayMinutes: Number(form.get('dayMinutes')),
+      pointBudget: Number(form.get('pointBudget')), cartHoldMinutes: Number(form.get('cartHoldMinutes')), stockBasisPerMart: Number(form.get('stockBasisPerMart')), mode: String(form.get('mode')), design: String(form.get('design')), ...(form.get('periods') ? { periods: Number(form.get('periods')) } : {}), dayMinutes: Number(form.get('dayMinutes')),
     }, '기본 설정을 저장했어요.');
   }
   return (
-    <Card title="실험·예산·포인트" icon={SlidersHorizontal} sub={`기간 ${config.daysPerPeriod}일 × 2기간. 두 기간 모두 같은 예산·재고·입고·미션으로 시작해요.`}>
+    <Card title="실험·예산·포인트" icon={SlidersHorizontal} sub={`기간 ${config.daysPerPeriod}일 × ${periodsOf(config)}기간. 기간마다 같은 예산·재고·입고·미션으로 시작해요.`}>
       <form onSubmit={submit}>
         <fieldset className="form-grid" disabled={locked}>
           <label className="field">실험 이름<input name="name" defaultValue={experiment.name} maxLength={60} /></label>
@@ -78,6 +88,12 @@ function BasicSettings({ detail, save }: { detail: Detail; save: Save }) {
           <label className="field">적립률 후보 간격(%p)<input name="pointStep" type="number" min={1} max={50} step={1} defaultValue={Math.round(config.pointStep * 100)} /></label>
           <label className="field">포인트 지급 예산(마트·기간당, P)<input name="pointBudget" type="number" min={0} step={1000} defaultValue={config.pointBudget} /></label>
           <label className="field">장바구니 확보 시간(분)<input name="cartHoldMinutes" type="number" min={1} max={240} defaultValue={config.cartHoldMinutes} /></label>
+          <label className="field">실험 설계<select name="design" defaultValue={config.design ?? 'crossover'} onChange={event => setDesign(event.target.value as Design)}>
+            {(Object.keys(designName) as Design[]).map(key => <option key={key} value={key}>{designName[key]}</option>)}
+          </select><small>{designHelp[design]}</small></label>
+          <label className="field">기간 수<select name="periods" defaultValue={String(design === 'crossover' ? 2 : config.periods ?? 2)} key={design === 'crossover' ? 'fixed' : 'free'} disabled={design === 'crossover'}>
+            <option value="1">1기간</option><option value="2">2기간</option>
+          </select><small>{design === 'crossover' ? '교차 비교는 항상 2기간이에요.' : '2기간이면 같은 방식으로 한 번 더 진행해 반복 측정해요.'}</small></label>
           <label className="field">진행 방식<select name="mode" defaultValue={config.mode ?? 'shared'}>
             <option value="solo">개인 진행: 각자 개인 마트, 자기 속도</option>
             <option value="shared">공유 진행: 같은 마트 재고·날짜 공유</option>
@@ -89,7 +105,7 @@ function BasicSettings({ detail, save }: { detail: Detail; save: Save }) {
           <div className="form-actions"><button className="btn btn-primary"><Save /> 저장</button></div>
         </fieldset>
       </form>
-      <p className="muted">마트: {detail.marts.map(mart => `${mart.name}(그룹 ${mart.group_code}, ${mart.sequence === 'DP' ? '할인→포인트' : '포인트→할인'})`).join(', ')}</p>
+      <p className="muted">마트: {detail.marts.map(mart => `${mart.name}(그룹 ${mart.group_code}, ${sequenceLabel(mart.sequence, periodsOf(config))})`).join(', ')}</p>
     </Card>
   );
 }

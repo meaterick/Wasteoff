@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { Download, Trash2, Users } from 'lucide-react';
+import { periodsOf } from '../../shared/exampleData.ts';
+import { sequenceLabel } from '../../shared/pricing.ts';
 import { api } from '../../src/api';
 import type { Detail } from '../types';
 import { Banner, Card, download, FilterField, StatTile } from '../ui';
@@ -26,7 +28,7 @@ export function ParticipantsPanel({ detail, onChanged, onError }: { detail: Deta
     const header = ['참가자 코드', '구글 계정', '마트', '그룹', '순서', '미션 유형'];
     const body = detail.participants.map(participant => {
       const mart = participant.mart_id ? marts.get(participant.mart_id) : undefined;
-      return [participant.code, participant.google_email ?? '', mart?.name ?? '', mart?.group_code ?? '', mart ? (mart.sequence === 'DP' ? '할인→포인트' : '포인트→할인') : '', templates.get(participant.template ?? '') ?? ''];
+      return [participant.code, participant.google_email ?? '', mart?.name ?? '', mart?.group_code ?? '', mart ? sequenceLabel(mart.sequence, periodsOf(detail.config)) : '', templates.get(participant.template ?? '') ?? ''];
     });
     download(`wasteoff-experiment${detail.experiment.id}-participants.csv`, '﻿' + [header, ...body].map(row => row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(',')).join('\r\n'));
   }
@@ -37,7 +39,7 @@ export function ParticipantsPanel({ detail, onChanged, onError }: { detail: Deta
         <StatTile label="전체 참가자" value={`${detail.participants.length}명`} />
         {detail.marts.map(mart => (
           <StatTile key={mart.id} label={`${mart.name} · 그룹 ${mart.group_code}`} value={`${detail.participants.filter(participant => participant.mart_id === mart.id).length}명`}
-            sub={mart.sequence === 'DP' ? '할인 → 포인트' : '포인트 → 할인'} />
+            sub={sequenceLabel(mart.sequence, periodsOf(detail.config))} />
         ))}
         <StatTile label="미배정" value={`${unassigned}명`} sub={detail.experiment.random_seed ? `배정 시드 ${detail.experiment.random_seed}` : '진행 단계에서 무작위 배정'} />
       </div>
@@ -57,7 +59,7 @@ export function ParticipantsPanel({ detail, onChanged, onError }: { detail: Deta
                     <th scope="row" className="tabular">{participant.code}</th>
                     <td className="muted">{participant.google_email ?? '—'}</td>
                     <td>{mart ? <span className="chip chip--outline chip--small">{mart.name} · {mart.group_code}</span> : <span className="chip chip--warning chip--small">미배정</span>}</td>
-                    <td>{mart ? (mart.sequence === 'DP' ? '할인 → 포인트' : '포인트 → 할인') : '—'}</td>
+                    <td>{mart ? (sequenceLabel(mart.sequence, periodsOf(detail.config))) : '—'}</td>
                     <td>{templates.get(participant.template ?? '') ?? '—'}</td>
                     <td className="num">{!detail.locked && <button type="button" className="icon-btn icon-btn--small" aria-label={`${participant.code} 삭제`} onClick={() => void remove(participant.id, participant.code)}><Trash2 /></button>}</td>
                   </tr>

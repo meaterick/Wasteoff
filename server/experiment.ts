@@ -11,7 +11,7 @@ import { scheduleOf, scheduleTimeline } from './schedule.ts';
 import { finalizeSolo } from './solo.ts';
 import { appendEvent } from './events.ts';
 import {
-  HttpError, configOf, discountRulesOf, isSolo, loadExperiment, martsOf, productsOf, responseOf,
+  HttpError, configOf, discountRulesOf, isSolo, loadExperiment, martsOf, periodsOf, productsOf, responseOf,
   type ExperimentRow, type LotPlanRow, type LotRow, type MartRow, type MissionRow, type ParticipantRow, type ProductRow,
 } from './model.ts';
 
@@ -97,8 +97,9 @@ export function experimentDetail(store: Store, id: number) {
 export function scheduleView(store: Store, id: number, daysPerPeriod: number) {
   const schedule = scheduleOf(store, id);
   if (!schedule) return null;
-  const timeline = scheduleTimeline(schedule, daysPerPeriod);
-  const solo = configOf(loadExperiment(store, id)).mode === 'solo';
+  const config = configOf(loadExperiment(store, id));
+  const timeline = scheduleTimeline(schedule, daysPerPeriod, Date.now(), periodsOf(config));
+  const solo = config.mode === 'solo';
   return {
     startAt: schedule.start_at, endAt: schedule.end_at, error: schedule.last_error,
     nextAt: solo ? (Date.parse(schedule.start_at) > Date.now() ? schedule.start_at : schedule.end_at) : timeline.nextAt,
@@ -106,7 +107,7 @@ export function scheduleView(store: Store, id: number, daysPerPeriod: number) {
   };
 }
 
-type ConfigPatch = Partial<Pick<ExperimentConfig, 'budget' | 'pointCap' | 'pointStep' | 'pointBudget' | 'cartHoldMinutes' | 'stockBasisPerMart' | 'mode' | 'dayMinutes' | 'response' | 'responseSource'>> & {
+type ConfigPatch = Partial<Pick<ExperimentConfig, 'budget' | 'pointCap' | 'pointStep' | 'pointBudget' | 'cartHoldMinutes' | 'stockBasisPerMart' | 'mode' | 'design' | 'periods' | 'dayMinutes' | 'response' | 'responseSource'>> & {
   name?: string;
   startDate?: string;
 };
@@ -132,6 +133,14 @@ export function updateConfig(store: Store, id: number, patch: ConfigPatch, actor
     if (patch.mode !== undefined) {
       if (patch.mode !== 'solo' && patch.mode !== 'shared') throw new HttpError(400, '진행 방식이 올바르지 않아요.');
       config.mode = patch.mode;
+    }
+    if (patch.design !== undefined) {
+      if (!['crossover', 'parallel', 'discount', 'points'].includes(patch.design)) throw new HttpError(400, '실험 설계가 올바르지 않아요.');
+      config.design = patch.design;
+    }
+    if (patch.periods !== undefined) {
+      if (patch.periods !== 1 && patch.periods !== 2) throw new HttpError(400, '기간 수는 1 또는 2예요.');
+      config.periods = patch.periods;
     }
     if (patch.dayMinutes !== undefined) { assertNumber(patch.dayMinutes, '가상 하루 길이', 0.5, 1440); config.dayMinutes = patch.dayMinutes; }
     if (patch.response) {
@@ -616,7 +625,7 @@ export function advanceDay(store: Store, id: number, actor: string) {
     }
     const closed = store.all<LotRow>("SELECT * FROM lots WHERE period = ? AND status IN ('active', 'scheduled') AND mart_id IN (SELECT id FROM marts WHERE experiment_id = ?)", experiment.period, id);
     store.run("UPDATE lots SET status = 'closed' WHERE period = ? AND status IN ('active', 'scheduled') AND mart_id IN (SELECT id FROM marts WHERE experiment_id = ?)", experiment.period, id);
-    const finalPeriod = experiment.period >= 2;
+    const finalPeriod = experiment.period >= periodsOf(config);
     store.run('UPDATE experiments SET status = ?, completed_at = ? WHERE id = ?', finalPeriod ? 'completed' : 'intermission', finalPeriod ? now() : null, id);
     appendEvent(store, {
       experimentId: id, period: experiment.period, actor, type: finalPeriod ? 'experiment_completed' : 'period_ended',

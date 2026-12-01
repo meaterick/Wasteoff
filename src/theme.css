@@ -182,7 +182,7 @@ a { color: var(--primary-text); text-underline-offset: 2px; }
 .icon-btn--small svg { width: 16px; height: 16px; }
 
 /* ---------- 입력 ---------- */
-.field { display: grid; gap: 6px; font-size: .8125rem; color: var(--text); font-weight: 600; }
+.field { display: grid; gap: 6px; align-content: start; font-size: .8125rem; color: var(--text); font-weight: 600; }
 .field small { font-weight: 400; color: var(--text-2); font-size: .75rem; line-height: 1.45; }
 .input, .field input, .field select, .field textarea, select.input {
   width: 100%; min-height: 36px; padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: .875rem; font-weight: 400;
