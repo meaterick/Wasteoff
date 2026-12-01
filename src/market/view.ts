@@ -130,13 +130,13 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   const handle = new THREE.Mesh(geo(new THREE.TorusGeometry(.13, .012, 8, 24, Math.PI)), grip);
   handle.position.set(0, .03, 0);
   basket.add(handle);
-  const hand = new THREE.Mesh(geo(new THREE.SphereGeometry(.05, 16, 12)), skin);
-  hand.scale.set(1.1, .8, 1.3);
-  hand.position.set(.02, .16, .02);
+  const hand = new THREE.Mesh(geo(new THREE.SphereGeometry(.032, 16, 12)), skin);
+  hand.scale.set(1.25, .75, 1.5);
+  hand.position.set(.03, .155, .0);
   basket.add(hand);
-  const arm = new THREE.Mesh(geo(new THREE.CylinderGeometry(.045, .055, .5, 12)), sleeve);
-  arm.rotation.set(-1.1, 0, -.35);
-  arm.position.set(.12, .26, .2);
+  const arm = new THREE.Mesh(geo(new THREE.CylinderGeometry(.032, .04, .42, 12)), sleeve);
+  arm.rotation.set(-1.25, 0, -.2);
+  arm.position.set(.07, .2, .22);
   basket.add(arm);
   const goods = Array.from({ length: 8 }, (_, index) => {
     const colors = ['#e3c35a', '#5b8fd4', '#e8e4da', '#d65f4b', '#6aa56b', '#b884c9', '#f0a04b', '#7fb6c2'];
@@ -147,7 +147,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     basket.add(item);
     return item;
   });
-  basket.scale.setScalar(.82);
+  basket.scale.setScalar(.7);
   camera.add(basket);
   let basketCount = 0;
 
@@ -222,7 +222,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       camera.lookAt(position.x + fx * pitchCos, view + Math.sin(pitch), position.z + fz * pitchCos);
       camera.rotateZ(Math.cos(phase * .5) * .006 * Math.min(1, speed / 2.6));
       const sway = Math.min(1, speed / 2.6);
-      basket.position.set(.34 + Math.cos(phase * .5) * .012 * sway, -.42 + Math.abs(Math.sin(phase)) * .018 * sway - (eye < EYE - .1 ? .04 : 0), -.62);
+      basket.position.set(.36 + Math.cos(phase * .5) * .012 * sway, -.47 + Math.abs(Math.sin(phase)) * .018 * sway - (eye < EYE - .1 ? .04 : 0), -.7);
       basket.rotation.set(.18, -.32 + Math.cos(phase * .5) * .03 * sway, 0);
     } else {
       const camY = 2.40;
@@ -442,6 +442,8 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
 
   function pointerMove(event: PointerEvent) {
     if (!paused && document.pointerLockElement === canvas) {
+      // 마우스를 잠그거나 전체 화면으로 바뀌는 순간 브라우저가 보내는 큰 튐은 버립니다.
+      if (Math.abs(event.movementX) > 180 || Math.abs(event.movementY) > 180) return;
       look(event.movementX, event.movementY, sensitivity);
     } else if (!paused && drag?.id === event.pointerId) {
       const dx = event.clientX - drag.x;
