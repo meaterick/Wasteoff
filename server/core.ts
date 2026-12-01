@@ -582,7 +582,7 @@ export function createCore(options: CoreOptions) {
       return json(200, result ?? { ok: true }, request.setCookies);
     } catch (error) {
       if (error instanceof HttpError) return json(error.status, { error: error.message });
-      log('요청 처리 오류: ' + (error instanceof Error ? error.stack : String(error)));
+      log(`요청 처리 오류 ${method} ${url.pathname}: ` + (error instanceof Error ? error.stack : String(error)));
       return json(500, { error: '서버에서 요청을 처리하지 못했어요.' });
     }
   }

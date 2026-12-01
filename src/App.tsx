@@ -28,6 +28,7 @@ type Panel =
 export default function App() {
   const [state, setState] = useState<ParticipantState | null>();
   const [choosing, setChoosing] = useState<OpenExperiment[]>();
+  const [loadError, setLoadError] = useState('');
   const [catalog, setCatalog] = useState<Catalog>();
   const [panel, setPanel] = useState<Panel>();
   const [mode, setMode] = useState<CameraMode>('first');
@@ -59,10 +60,18 @@ export default function App() {
       setChoosing(undefined);
       const me = await api<ParticipantState>('GET', '/api/me');
       setState(me);
+      setLoadError('');
       if (me.mart && me.experiment.period > 0) setCatalog(await api<Catalog>('GET', '/api/catalog'));
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) setState(null);
-      else notify(error instanceof Error ? error.message : '상태를 불러오지 못했어요.');
+      else if (error instanceof ApiError && error.status === 409 && /실험을 골라/.test(error.message)) {
+        setChoosing(await api<OpenExperiment[]>('GET', '/api/experiments').catch(() => []));
+      } else {
+        // 첫 화면을 못 불러오면 '불러오는 중'에 멈추지 않고 이유와 다시 시도 버튼을 보여 줍니다.
+        const message = error instanceof Error ? error.message : '상태를 불러오지 못했어요.';
+        setLoadError(message);
+        notify(message);
+      }
     }
   }, [notify]);
 
@@ -149,6 +158,16 @@ export default function App() {
   if (choosing) return <ExperimentChooser experiments={choosing}
     onEnter={async id => { const next = await api<ParticipantState>('POST', '/api/enter', { experimentId: id }); setCatalog(undefined); setChoosing(undefined); setState(next); void refresh(); }}
     onLogout={() => void api('POST', '/api/logout', {}).finally(() => { setChoosing(undefined); setState(null); })} />;
+  if (state === undefined && loadError) return (
+    <main className="login-screen" id="main">
+      <section className="card login-card" role="alert">
+        <h1>화면을 불러오지 못했어요</h1>
+        <p className="muted">{loadError}</p>
+        <button type="button" className="btn btn-primary btn-block" onClick={() => { setLoadError(''); void refresh(); }}>다시 시도</button>
+        <button type="button" className="btn btn-outline btn-block" onClick={() => void api('POST', '/api/logout', {}).finally(() => { setLoadError(''); setState(null); })}>로그아웃하고 다시 로그인</button>
+      </section>
+    </main>
+  );
   if (state === undefined) return <main className="login-screen" id="main"><p role="status" className="loading">불러오는 중…</p></main>;
   if (state === null) return <LoginScreen onSignedIn={next => { if (next) setState(next); void refresh(); }} />;
 
