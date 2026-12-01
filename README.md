@@ -74,7 +74,9 @@ npx wrangler secret put OPERATOR_PASSWORD
 npm run cf:deploy
 ```
 
-4. (선택) GitHub에서 main에 합칠 때마다 자동 배포하려면 저장소 Settings → Secrets and variables → Actions에 `CLOUDFLARE_API_TOKEN`(Edit Cloudflare Workers 권한 토큰)과 `CLOUDFLARE_ACCOUNT_ID`를 넣습니다. 없으면 CI는 테스트·빌드만 합니다.
+4. (선택) main에 합칠 때마다 자동 배포하는 방법은 둘 중 하나만 고릅니다(둘 다 하면 두 번 배포됩니다).
+   - Cloudflare Workers Builds: 대시보드 Workers → wasteoff → Settings → Build에서 저장소를 연결하고 Production branch `main`, Build command `npm run build`, Deploy command `npx wrangler deploy`, Build variable `NODE_VERSION=22`로 둡니다. 운영자 비밀번호는 Build가 아닌 Settings → Variables and Secrets에 Secret으로 넣습니다. 빌드 로그에 "Detected Project Settings"가 나오면 `wrangler.jsonc`가 없는 브랜치를 빌드하고 있는 것이니 브랜치 설정을 확인하세요.
+   - GitHub Actions: 저장소 Settings → Secrets and variables → Actions에 `CLOUDFLARE_API_TOKEN`(Edit Cloudflare Workers 권한 토큰)과 `CLOUDFLARE_ACCOUNT_ID`를 넣습니다. 없으면 CI는 테스트·빌드만 합니다.
 5. (선택) 자기 도메인을 쓰려면 Cloudflare 대시보드의 Workers → wasteoff → Settings → Domains에서 연결합니다. `/operator`에 Cloudflare Zero Trust Access(이메일 인증)를 걸면 운영자 화면을 한 번 더 막을 수 있습니다.
 
 처음 배포하면 예시 실험(참가자 16명)이 자동으로 만들어집니다. 데이터는 Cloudflare의 Durable Object 저장소에 남고, 운영자 화면의 CSV 7종으로 내려받습니다.
