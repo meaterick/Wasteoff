@@ -87,6 +87,16 @@ CREATE TABLE IF NOT EXISTS participants (
   UNIQUE (experiment_id, code)
 );
 
+-- 구글 로그인으로 스스로 등록한 참가자. 구글 계정(sub)마다 실험별 참가자 한 명.
+CREATE TABLE IF NOT EXISTS google_accounts (
+  experiment_id INTEGER NOT NULL REFERENCES experiments(id) ON DELETE CASCADE,
+  sub TEXT NOT NULL,
+  email TEXT NOT NULL,
+  participant_id INTEGER NOT NULL UNIQUE REFERENCES participants(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (experiment_id, sub)
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   role TEXT NOT NULL CHECK (role IN ('participant', 'operator')),

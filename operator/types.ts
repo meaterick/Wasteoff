@@ -20,7 +20,7 @@ export type ProductRow = {
 };
 export type LotPlan = { id: number; product_id: number; arrival_day: number; quantity: number; expiry_day: number };
 export type MissionRow = { id: number; template: string; product_id: number; quantity: number; use_day: number };
-export type ParticipantRow = { id: number; code: string; pin: string; mart_id: number | null; mart_code: string | null; template: string | null };
+export type ParticipantRow = { id: number; code: string; pin: string; mart_id: number | null; mart_code: string | null; template: string | null; google_email?: string | null };
 export type Calibration = { id: number; sourceExperimentId: number; createdAt: string; params: Partial<ResponseParams>; diagnostics: Record<string, unknown> };
 
 export type Detail = {

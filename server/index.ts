@@ -17,6 +17,7 @@ const app = createApp({
   seedExample: process.env.WASTEOFF_SEED !== '0',
   log: message => console.error(message),
   trustProxy: process.env.TRUST_PROXY === '1',
+  googleClientId: process.env.GOOGLE_CLIENT_ID,
 });
 
 app.server.listen(port, host, () => {

@@ -9,6 +9,7 @@ import {
   addParticipants, advanceDay, assignParticipants, createExampleExperiment, endExperiment, experimentDetail, removeParticipant, replaceDiscountRules,
   replaceLotPlans, replaceMissions, scaleStock, startExperiment, startNextPeriod, updateConfig, updateProduct,
 } from './experiment.ts';
+import { createGoogleVerifier, type JwksFetcher } from './google.ts';
 import { Router, cookie, json, numberParam, parseCookies, readJson, type ApiRequest } from './http.ts';
 import {
   HttpError, activeExperimentId, configOf, loadExperiment, martsOf, productsOf, virtualDate,
@@ -23,6 +24,10 @@ export type CoreOptions = {
   log?: (message: string) => void;
   /** Cloudflare Tunnel 등 프록시 뒤에서 실행할 때 true: 접속자 IP와 HTTPS 여부를 프록시 헤더에서 읽습니다. */
   trustProxy?: boolean;
+  /** 구글 OAuth 클라이언트 ID. 있으면 참가자가 구글 계정으로 로그인·자동 등록할 수 있습니다. */
+  googleClientId?: string;
+  /** 테스트용: 구글 공개키 가져오기 대체 */
+  googleKeys?: JwksFetcher;
 };
 
 type Session = { role: 'participant' | 'operator'; participantId: number | null };
@@ -58,6 +63,8 @@ export function createCore(options: CoreOptions) {
   const pendingStock = new Map<number, ReturnType<typeof setTimeout>>();
   const loginAttempts = new Map<string, { count: number; since: number }>();
   let generatedPassword: string | undefined;
+  const googleClientId = options.googleClientId?.trim() || undefined;
+  const verifyGoogle = googleClientId ? createGoogleVerifier(googleClientId, options.googleKeys) : undefined;
 
   // 운영자 비밀번호: 환경변수 > 저장된 해시 > 새로 생성(콘솔에 한 번 표시)
   if (options.operatorPassword) store.setMeta('operator_hash', passwordHash(options.operatorPassword));
@@ -198,6 +205,7 @@ export function createCore(options: CoreOptions) {
 
   // ---------- 공개 ----------
   router.add('GET', '/api/health', () => ({ ok: true }));
+  router.add('GET', '/api/config', () => ({ googleClientId: googleClientId ?? null }));
   router.add('GET', '/api/sources', () => ({ checkedOn, sources, assumptions }));
 
   // ---------- 참가자 ----------
@@ -218,6 +226,37 @@ export function createCore(options: CoreOptions) {
     appendEvent(store, { experimentId, actor: `participant:${found.code}`, type: 'login', payload: {} });
     request.setCookies.push(cookie(PARTICIPANT_COOKIE, token, SESSION_HOURS * 3600, secure(request)));
     return participantState(store, found.id);
+  });
+  // 구글 로그인: 처음이면 실험 준비 단계에서만 참가자를 새로 만들고, 이후에는 같은 참가자로 들어옵니다.
+  router.add('POST', '/api/login/google', async request => {
+    if (!verifyGoogle) throw new HttpError(404, '구글 로그인이 설정되지 않았어요.');
+    const keys = throttleKeys(request, 'google');
+    if (blocked(keys)) throw new HttpError(429, '로그인 시도가 너무 많아요. 5분 뒤에 다시 시도해 주세요.');
+    let identity;
+    try { identity = await verifyGoogle(String(request.body.credential ?? '')); } catch (error) {
+      if (error instanceof HttpError && error.status === 401) recordFailure(keys);
+      throw error;
+    }
+    const { participantId, created, code, experimentId } = store.transaction(() => {
+      const experimentId = activeExperimentId(store);
+      if (!experimentId) throw new HttpError(409, '진행할 실험이 아직 정해지지 않았어요.');
+      const linked = store.get<{ participant_id: number }>('SELECT participant_id FROM google_accounts WHERE experiment_id = ? AND sub = ?', experimentId, identity.sub);
+      if (linked) {
+        const row = store.get<{ code: string }>('SELECT code FROM participants WHERE id = ?', linked.participant_id)!;
+        return { participantId: linked.participant_id, created: false, code: row.code, experimentId };
+      }
+      if (loadExperiment(store, experimentId).status !== 'setup') throw new HttpError(403, '실험이 이미 시작되어 새로 참여할 수 없어요. 운영자에게 문의해 주세요.');
+      const [made] = addParticipants(store, experimentId, 1, 'G', 'google');
+      const row = store.get<{ id: number }>('SELECT id FROM participants WHERE experiment_id = ? AND code = ?', experimentId, made.code)!;
+      store.run('INSERT INTO google_accounts (experiment_id, sub, email, participant_id, created_at) VALUES (?, ?, ?, ?, ?)',
+        experimentId, identity.sub, identity.email, row.id, new Date().toISOString());
+      return { participantId: row.id, created: true, code: made.code, experimentId };
+    });
+    const token = createSession('participant', participantId);
+    appendEvent(store, { experimentId, actor: `participant:${code}`, type: 'login', payload: { method: 'google', registered: created } });
+    if (created) broadcastExperiment(experimentId, 'activity');
+    request.setCookies.push(cookie(PARTICIPANT_COOKIE, token, SESSION_HOURS * 3600, secure(request)));
+    return participantState(store, participantId);
   });
   router.add('POST', '/api/logout', request => {
     const token = request.cookies[PARTICIPANT_COOKIE];

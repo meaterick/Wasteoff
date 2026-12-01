@@ -70,8 +70,8 @@ export function createExampleExperiment(store: Store, options: { name: string; k
 export function experimentDetail(store: Store, id: number) {
   const experiment = loadExperiment(store, id);
   const config = configOf(experiment);
-  const participants = store.all<ParticipantRow & { mart_code: string | null }>(
-    'SELECT p.*, m.code AS mart_code FROM participants p LEFT JOIN marts m ON m.id = p.mart_id WHERE p.experiment_id = ? ORDER BY p.code', id,
+  const participants = store.all<ParticipantRow & { mart_code: string | null; google_email: string | null }>(
+    'SELECT p.*, m.code AS mart_code, g.email AS google_email FROM participants p LEFT JOIN marts m ON m.id = p.mart_id LEFT JOIN google_accounts g ON g.participant_id = p.id WHERE p.experiment_id = ? ORDER BY p.code', id,
   );
   return {
     experiment: { ...experiment, config: undefined },
