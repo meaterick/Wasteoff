@@ -64,7 +64,7 @@ function BasicSettings({ detail, save }: { detail: Detail; save: Save }) {
     void save('PUT', '/config', {
       name: String(form.get('name')), startDate: String(form.get('startDate')), budget: Number(form.get('budget')),
       pointCap: Number(form.get('pointCap')) / 100, pointStep: Number(form.get('pointStep')) / 100,
-      pointBudget: Number(form.get('pointBudget')), cartHoldMinutes: Number(form.get('cartHoldMinutes')), stockBasisPerMart: Number(form.get('stockBasisPerMart')),
+      pointBudget: Number(form.get('pointBudget')), cartHoldMinutes: Number(form.get('cartHoldMinutes')), stockBasisPerMart: Number(form.get('stockBasisPerMart')), mode: String(form.get('mode')), dayMinutes: Number(form.get('dayMinutes')),
     }, '기본 설정을 저장했어요.');
   }
   return (
@@ -78,8 +78,14 @@ function BasicSettings({ detail, save }: { detail: Detail; save: Save }) {
           <label className="field">적립률 후보 간격(%p)<input name="pointStep" type="number" min={1} max={50} step={1} defaultValue={Math.round(config.pointStep * 100)} /></label>
           <label className="field">포인트 지급 예산(마트·기간당, P)<input name="pointBudget" type="number" min={0} step={1000} defaultValue={config.pointBudget} /></label>
           <label className="field">장바구니 확보 시간(분)<input name="cartHoldMinutes" type="number" min={1} max={240} defaultValue={config.cartHoldMinutes} /></label>
+          <label className="field">진행 방식<select name="mode" defaultValue={config.mode ?? 'shared'}>
+            <option value="solo">개인 진행: 각자 개인 마트, 자기 속도</option>
+            <option value="shared">공유 진행: 같은 마트 재고·날짜 공유</option>
+          </select><small>개인 진행은 같은 마트의 다른 손님을 가상 구매자(기준 인원 − 1명)가 대신해요.</small></label>
+          <label className="field">가상 하루 기본 길이(분, 개인 진행)<input name="dayMinutes" type="number" min={0.5} max={1440} step={0.5} defaultValue={config.dayMinutes ?? 3} />
+            <small>참가자는 1·2·4·8배속으로 바꾸거나 바로 다음 날로 넘길 수 있어요.</small></label>
           <label className="field">재고 기준 인원(마트당)<input name="stockBasisPerMart" type="number" min={0} max={10000} defaultValue={config.stockBasisPerMart ?? 0} />
-            <small>입고 계획이 이 인원 기준이에요. 시작할 때 실제 인원에 비례해 늘리거나 줄여요. 0이면 조정 안 함.</small></label>
+            <small>입고 계획이 이 인원 기준이에요. 공유 진행은 실제 인원에 비례해 조정하고, 개인 진행은 참가자 1명 + 가상 구매자로 이 인원을 채워요.</small></label>
           <div className="form-actions"><button className="btn btn-primary"><Save /> 저장</button></div>
         </fieldset>
       </form>

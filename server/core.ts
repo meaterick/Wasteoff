@@ -9,6 +9,7 @@ import {
   addParticipants, advanceDay, assignParticipants, createExampleExperiment, endExperiment, experimentDetail, removeParticipant, replaceDiscountRules,
   replaceLotPlans, replaceMissions, scaleStock, startExperiment, startNextPeriod, updateConfig, updateProduct,
 } from './experiment.ts';
+import { clockAction, soloProgress, tickClock } from './solo.ts';
 import { clearSchedule, nextScheduleAt, setSchedule, syncSchedules } from './schedule.ts';
 import { createGoogleVerifier, type JwksFetcher } from './google.ts';
 import { Router, cookie, json, numberParam, parseCookies, readJson, type ApiRequest } from './http.ts';
@@ -164,7 +165,10 @@ export function createCore(options: CoreOptions) {
   function participant(request: ApiRequest) {
     const session = sessionFrom(request, PARTICIPANT_COOKIE);
     if (session?.role !== 'participant' || !session.participantId) throw new HttpError(401, '참가자 로그인이 필요해요.');
-    return session.participantId;
+    // 개인 진행이면 흐른 시간만큼 개인 시계를 먼저 진행합니다.
+    const participantId = session.participantId;
+    store.transaction(() => tickClock(store, participantId));
+    return participantId;
   }
 
   // 실패한 로그인만 셉니다. 실험실처럼 여러 참가자가 한 공용 IP를 쓰는 경우에도 정상 로그인은 막지 않고,
@@ -234,7 +238,10 @@ export function createCore(options: CoreOptions) {
         const row = store.get<{ code: string }>('SELECT code FROM participants WHERE id = ?', linked.participant_id)!;
         return { participantId: linked.participant_id, created: false, code: row.code, experimentId };
       }
-      if (loadExperiment(store, experimentId).status !== 'setup') throw new HttpError(403, '실험이 이미 시작되어 새로 참여할 수 없어요. 운영자에게 문의해 주세요.');
+      const target = loadExperiment(store, experimentId);
+      // 개인 진행 실험은 기간 중에도 새로 참여할 수 있어요.
+      const open = target.status === 'setup' || (target.status === 'running' && configOf(target).mode === 'solo');
+      if (!open) throw new HttpError(403, target.status === 'completed' ? '실험이 끝났어요.' : '실험이 이미 시작되어 새로 참여할 수 없어요. 운영자에게 문의해 주세요.');
       const [made] = addParticipants(store, experimentId, 1, 'G', 'google');
       const row = store.get<{ id: number }>('SELECT id FROM participants WHERE experiment_id = ? AND code = ?', experimentId, made.code)!;
       store.run('INSERT INTO google_accounts (experiment_id, sub, email, participant_id, created_at) VALUES (?, ?, ?, ?, ?)',
@@ -258,6 +265,14 @@ export function createCore(options: CoreOptions) {
     return { loggedIn: session?.role === 'participant' && !!session.participantId };
   });
   router.add('GET', '/api/me', request => participantState(store, participant(request)));
+  // 개인 진행: start(시작), tick(시간 반영), speed(배속), skip(다음 날로), next-period(2기간 시작)
+  router.add('POST', '/api/clock', request => {
+    const id = participant(request);
+    clockAction(store, id, String(request.body.action ?? 'tick'), Number(request.body.speed));
+    const martId = store.get<{ mart_id: number | null }>('SELECT mart_id FROM participants WHERE id = ?', id)?.mart_id;
+    if (martId) broadcastStock(martId);
+    return participantState(store, id);
+  });
   router.add('GET', '/api/catalog', request => catalogFor(store, participant(request)));
   router.add('GET', '/api/orders', request => orderHistory(store, participant(request)));
   router.add('POST', '/api/visit', request => {
@@ -402,12 +417,14 @@ export function createCore(options: CoreOptions) {
       date: experiment.period > 0 ? virtualDate(experiment.start_date, experiment.period, experiment.day, config.daysPerPeriod) : null,
       products: products.map(({ id: productId, sku, name, price, perishable }) => ({ id: productId, sku, name, price, perishable })),
       marts,
+      progress: config.mode === 'solo' ? soloProgress(store, id) : null,
     };
   });
   router.add('GET', '/api/operator/experiments/:id/point-plans', request => {
     operator(request);
     const id = numberParam(request.params.id);
-    const marts = martsOf(store, id).map(mart => mart.id);
+    // 개인 진행이면 개인 마트의 계산도 함께 보여 줍니다.
+    const marts = store.all<{ id: number }>('SELECT id FROM marts WHERE experiment_id = ?', id).map(mart => mart.id);
     if (!marts.length) return [];
     return store.all<{ id: number; mart_id: number; period: number; day: number; created_at: string; remaining_budget: number; expected_issued: number; detail: string }>(
       `SELECT * FROM point_plans WHERE mart_id IN (${marts.map(() => '?').join(',')}) ORDER BY period DESC, day DESC, mart_id`, ...marts,

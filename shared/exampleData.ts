@@ -36,6 +36,10 @@ export type ExperimentConfig = {
   cartHoldMinutes: number;
   /** 입고 계획 수량이 기준으로 삼는 마트당 인원. 실제 인원에 비례해 마트별 입고량을 늘리거나 줄입니다(0이면 조정 안 함). */
   stockBasisPerMart?: number;
+  /** 'solo': 참가자마다 개인 마트와 개인 가상 시계(가상 구매자가 같은 마트 손님 역할). 'shared': 같은 마트 참가자가 재고와 날짜를 함께 씀. 없으면 'shared'. */
+  mode?: 'solo' | 'shared';
+  /** 개인 진행에서 가상 하루가 기본 속도(1배)로 흐르는 실제 시간(분) */
+  dayMinutes?: number;
   response: ResponseParams;
   /** 'initial' 또는 예비 실험 보정 id */
   responseSource: string;
@@ -165,6 +169,8 @@ export const exampleConfig: ExperimentConfig = {
   disposalCost: 150,
   cartHoldMinutes: 20,
   stockBasisPerMart: 8,
+  mode: 'solo',
+  dayMinutes: 3,
   response: initialResponse,
   responseSource: 'initial',
   marts: [

@@ -179,3 +179,4 @@
   .card-header .card-actions .filter-field { width: 100%; }
   .textarea { min-width: 12rem; }
 }
+.progress-cell { display: grid; gap: 4px; min-width: 9rem; }

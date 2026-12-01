@@ -26,6 +26,8 @@ export type ParticipantState = {
   mission?: { template?: { id: string; name: string; description: string }; tasks: MissionTask[]; required: number; fulfilled: number; ratio: number };
   cart: CartLine[];
   cartHoldMinutes: number;
+  /** 개인 진행 실험일 때만: 개인 가상 시계 */
+  solo?: { started: boolean; canStart: boolean; speed: number; speeds: number[]; dayMs: number; elapsedMs: number; remainingMs: number | null; endsAt: string | null };
 };
 
 export type Lot = {

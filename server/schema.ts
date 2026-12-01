@@ -106,6 +106,41 @@ CREATE TABLE IF NOT EXISTS schedules (
   last_error TEXT
 );
 
+-- 개인 진행: 참가자마다 개인 마트(재고)를 두고, 그룹 마트(A·B)는 정책 순서만 정합니다.
+CREATE TABLE IF NOT EXISTS personal_marts (
+  mart_id INTEGER PRIMARY KEY REFERENCES marts(id) ON DELETE CASCADE,
+  participant_id INTEGER NOT NULL UNIQUE REFERENCES participants(id) ON DELETE CASCADE,
+  group_mart_id INTEGER NOT NULL REFERENCES marts(id) ON DELETE CASCADE
+);
+
+-- 개인 가상 시계. elapsed_ms는 오늘 흐른 가상 시간(1배 기준 실제 ms), speed는 배속.
+CREATE TABLE IF NOT EXISTS participant_clocks (
+  participant_id INTEGER PRIMARY KEY REFERENCES participants(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('running', 'intermission', 'completed')),
+  period INTEGER NOT NULL,
+  day INTEGER NOT NULL,
+  day_open INTEGER NOT NULL DEFAULT 1,
+  elapsed_ms REAL NOT NULL DEFAULT 0,
+  speed REAL NOT NULL DEFAULT 1,
+  last_tick_at INTEGER NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT
+);
+
+-- 가상 구매자(같은 마트의 다른 손님) 판매. 참가자 주문과 따로 기록합니다.
+CREATE TABLE IF NOT EXISTS bot_sales (
+  id INTEGER PRIMARY KEY,
+  lot_id INTEGER NOT NULL REFERENCES lots(id) ON DELETE CASCADE,
+  mart_id INTEGER NOT NULL REFERENCES marts(id) ON DELETE CASCADE,
+  period INTEGER NOT NULL,
+  day INTEGER NOT NULL,
+  product_id INTEGER NOT NULL,
+  quantity INTEGER NOT NULL,
+  unit_price REAL NOT NULL,
+  discount_rate REAL NOT NULL,
+  point_rate REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   role TEXT NOT NULL CHECK (role IN ('participant', 'operator')),

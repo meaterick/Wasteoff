@@ -6,7 +6,7 @@ import {
 import { policyName, pointsText, won } from '../shared/pricing.ts';
 import { api, ApiError, dateLabel, openStream, type Catalog, type Lot, type ParticipantState, type Product, type Receipt } from './api';
 import { departments, toItem, type Department, type Destination } from './catalog';
-import { DayStrip, EntryCard, MissionCard, PolicyBanner, Stat, TodayDeals, Waiting } from './HomeScreens';
+import { DayStrip, EntryCard, MissionCard, PolicyBanner, SoloClock, SoloGate, Stat, TodayDeals, Waiting } from './HomeScreens';
 import { LoginScreen } from './LoginScreen';
 import type { CameraMode } from './market/view';
 import type { ShelfTag } from './market/textures';
@@ -119,6 +119,26 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [inStore, reportPose]);
 
+  // 개인 진행: 10초마다 시간을 반영하고, 날이 바뀌면 진열을 새로 불러옵니다.
+  const soloRunning = !!state?.solo?.started && state.experiment.status === 'running';
+  const dayKey = state ? `${state.experiment.status}:${state.experiment.period}:${state.experiment.day}` : '';
+  const lastDayKey = useRef(dayKey);
+  useEffect(() => {
+    if (lastDayKey.current !== dayKey) {
+      lastDayKey.current = dayKey;
+      setPanel(undefined);
+      if (state?.mart && state.experiment.period > 0) void api<Catalog>('GET', '/api/catalog').then(setCatalog).catch(() => undefined);
+    }
+  }, [dayKey]);
+  useEffect(() => {
+    if (!soloRunning) return;
+    const beat = () => void api<ParticipantState>('POST', '/api/clock', { action: 'tick' }).then(setState).catch(() => undefined);
+    const timer = window.setInterval(beat, 10_000);
+    const due = state?.solo?.remainingMs;
+    const soon = due !== null && due !== undefined ? window.setTimeout(beat, due + 300) : undefined;
+    return () => { window.clearInterval(timer); window.clearTimeout(soon); };
+  }, [soloRunning, state?.solo?.remainingMs, state?.experiment.day]);
+
   if (state === undefined) return <main className="login-screen" id="main"><p role="status" className="loading">불러오는 중…</p></main>;
   if (state === null) return <LoginScreen onSignedIn={next => { setState(next); void refresh(); }} />;
 
@@ -168,6 +188,12 @@ export default function App() {
       setState(result.state);
       setCatalog(await api<Catalog>('GET', '/api/catalog'));
       setPanel({ kind: 'checkout', receipt: result.receipt });
+    });
+  }
+
+  async function clockAction(action: string, speed?: number) {
+    await run(async () => {
+      setState(await api<ParticipantState>('POST', '/api/clock', { action, speed }));
     });
   }
 
@@ -224,9 +250,9 @@ export default function App() {
           <div className="page-heading">
             <h1>{state.mart?.name ?? 'Wasteoff 가상 마트'}</h1>
             <p className="page-sub">
-              {state.policy ? `이번 기간 혜택: ${policyName[state.policy]}` : '실험이 시작되면 배정된 마트가 열려요.'}
+              {state.policy ? `이번 기간 혜택: ${policyName[state.policy]}` : state.solo ? '내 속도로 진행하는 가상 마트예요.' : '실험이 시작되면 배정된 마트가 열려요.'}
               {!connected && <span className="chip chip--warning chip--small"><WifiOff aria-hidden="true" /> 실시간 연결 재시도 중</span>}
-              {connected && inside && <span className="chip chip--success chip--small"><Wifi aria-hidden="true" /> 재고 실시간 공유 중</span>}
+              {connected && inside && !state.solo && <span className="chip chip--success chip--small"><Wifi aria-hidden="true" /> 재고 실시간 공유 중</span>}
             </p>
           </div>
           <div className="stat-row">
@@ -238,15 +264,16 @@ export default function App() {
         </div>
 
         {experiment.period > 0 && <DayStrip state={state} />}
+        {state.solo && <SoloClock state={state} busy={busy} onAction={(action, speed) => void clockAction(action, speed)} />}
 
-        {!shopping && <Waiting state={state} />}
+        {!shopping && (state.solo ? <SoloGate state={state} busy={busy} onAction={action => void clockAction(action)} /> : <Waiting state={state} />)}
 
         {shopping && !inside && (
           <div className="home-grid">
             <div className="column">
               <EntryCard state={state} busy={busy} onEnter={() => void enter()} />
               <PolicyBanner state={state} />
-              {catalog && <TodayDeals catalog={catalog} />}
+              {catalog && <TodayDeals catalog={catalog} solo={!!state.solo} />}
             </div>
             <div className="column">
               <MissionCard state={state} catalog={catalog} />

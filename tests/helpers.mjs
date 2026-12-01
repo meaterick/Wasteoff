@@ -30,6 +30,8 @@ export async function startServer() {
   await ok('operator', 'POST', '/api/login/google', { credential: fakeGoogleToken('operator@test.local') });
   const [experiment] = await ok('operator', 'GET', '/api/operator/experiments');
   const id = experiment.id;
+  // 이 도우미의 테스트는 같은 마트 참가자가 재고·날짜를 공유하는 방식을 검증합니다.
+  await ok('operator', 'PUT', `/api/operator/experiments/${id}/config`, { mode: 'shared' });
   // 예시 실험에 참가자 16명이 구글 로그인으로 등록합니다(G01…G16).
   for (let index = 1; index <= 16; index++) await ok('signup', 'POST', '/api/login/google', { credential: fakeGoogleToken(`p${index}@test.local`) });
   jars.delete('signup');

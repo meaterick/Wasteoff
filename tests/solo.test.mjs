@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createApp } from '../server/app.ts';
+import { syncSchedules } from '../server/schedule.ts';
+import { tickClock } from '../server/solo.ts';
+import { fakeGoogleOptions, fakeGoogleToken } from '../scripts/fakeGoogle.ts';
+
+async function start() {
+  const app = createApp({ dbFile: ':memory:', seedExample: true, ...fakeGoogleOptions() });
+  await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${app.server.address().port}`;
+  const jars = new Map();
+  async function call(who, method, path, body) {
+    const response = await fetch(base + path, { method, headers: { 'content-type': 'application/json', cookie: jars.get(who) ?? '' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const setCookie = response.headers.get('set-cookie');
+    if (setCookie) jars.set(who, setCookie.split(';')[0]);
+    return { status: response.status, data: await response.json() };
+  }
+  await call('op', 'POST', '/api/login/google', { credential: fakeGoogleToken('operator@test.local'), as: 'operator' });
+  const [{ id }] = (await call('op', 'GET', '/api/operator/experiments')).data;
+  return { app, call, id };
+}
+
+test('personal mode: each participant gets an own mart, clock, virtual shoppers and can speed up or skip days', async () => {
+  const { app, call, id } = await start();
+  try {
+    const detail = (await call('op', 'GET', `/api/operator/experiments/${id}`)).data;
+    assert.equal(detail.config.mode, 'solo', 'new experiments run in personal mode');
+    await call('a', 'POST', '/api/login/google', { credential: fakeGoogleToken('a@example.com') });
+    assert.equal((await call('a', 'POST', '/api/clock', { action: 'start' })).status, 409, 'cannot start before the window opens');
+
+    // 운영자가 기간을 엽니다(참가자 0명이어도 됨).
+    assert.equal((await call('op', 'POST', `/api/operator/experiments/${id}/start`, {})).status, 200);
+    const me = (await call('a', 'POST', '/api/clock', { action: 'start' })).data;
+    assert.equal(me.experiment.period, 1);
+    assert.equal(me.experiment.day, 1);
+    assert.equal(me.experiment.status, 'running');
+    assert.ok(me.mart, 'has a personal mart');
+    // 기간 중에도 새로 참여할 수 있어요.
+    const late = await call('b', 'POST', '/api/login/google', { credential: fakeGoogleToken('b@example.com') });
+    assert.equal(late.status, 200);
+    const b = (await call('b', 'POST', '/api/clock', { action: 'start' })).data;
+    assert.notEqual(b.mart.id, me.mart.id, 'stock is not shared');
+    const groups = app.store.all('SELECT m.group_code FROM personal_marts p JOIN marts m ON m.id = p.mart_id ORDER BY m.group_code').map(row => row.group_code);
+    assert.deepEqual(groups, ['A', 'B'], 'the second person goes to the emptier group');
+
+    // 쇼핑: 개인 재고에서 산다.
+    await call('a', 'POST', '/api/visit', {});
+    const catalog = (await call('a', 'GET', '/api/catalog')).data;
+    const product = catalog.products.find(item => item.lots.some(lot => lot.available > 0));
+    const lot = product.lots.find(item => item.available > 0);
+    assert.equal((await call('a', 'POST', '/api/cart', { lotId: lot.id, delta: 1 })).status, 200);
+    const paid = await call('a', 'POST', '/api/checkout', { idempotencyKey: 'solo-checkout-0001' });
+    assert.equal(paid.status, 200, JSON.stringify(paid.data));
+
+    // 속도 바꾸기, 넘기기
+    assert.equal((await call('a', 'POST', '/api/clock', { action: 'speed', speed: 3 })).status, 400);
+    assert.equal((await call('a', 'POST', '/api/clock', { action: 'speed', speed: 4 })).data.solo.speed, 4);
+    const skipped = (await call('a', 'POST', '/api/clock', { action: 'skip' })).data;
+    assert.equal(skipped.experiment.day, 2);
+    assert.ok(app.store.get('SELECT COUNT(*) AS n FROM bot_sales WHERE mart_id = ?', me.mart.id).n > 0, 'virtual shoppers bought something at close');
+
+    // 시간이 흐르면 하루가 저절로 넘어간다(브라우저가 닫혀 있던 시간은 30초까지만 셈).
+    const pid = app.store.get("SELECT participant_id FROM google_accounts WHERE email = 'a@example.com'").participant_id;
+    const clock = app.store.get('SELECT * FROM participant_clocks WHERE participant_id = ?', pid);
+    const dayMs = 3 * 60_000;
+    app.store.run('UPDATE participant_clocks SET elapsed_ms = ? WHERE participant_id = ?', dayMs - 1000, pid);
+    tickClock(app.store, pid, clock.last_tick_at + 10 * 60_000); // 10분 비움 → 30초×4배 = 2분 흐름
+    assert.equal(app.store.get('SELECT day FROM participant_clocks WHERE participant_id = ?', pid).day, 3);
+
+    // 기간 끝까지 넘기고 2기간 시작
+    for (let day = 3; day <= 7; day++) await call('a', 'POST', '/api/clock', { action: 'skip' });
+    const between = (await call('a', 'GET', '/api/me')).data;
+    assert.equal(between.experiment.status, 'intermission');
+    const second = (await call('a', 'POST', '/api/clock', { action: 'next-period' })).data;
+    assert.equal(second.experiment.period, 2);
+    assert.equal(second.budget.left, second.budget.total, 'budget resets in period 2');
+    assert.notEqual(second.policy, me.policy, 'the incentive switches (crossover)');
+
+    // 운영자: 진행 현황, 기간 연장·단축
+    const dash = (await call('op', 'GET', `/api/operator/experiments/${id}/dashboard`)).data;
+    assert.equal(dash.progress.length, 2);
+    const end = new Date(Date.now() + 3600_000).toISOString();
+    assert.equal((await call('op', 'PUT', `/api/operator/experiments/${id}/schedule`, { startAt: new Date().toISOString(), endAt: end })).status, 200);
+    const shorter = new Date(Date.now() + 1000).toISOString();
+    assert.equal((await call('op', 'PUT', `/api/operator/experiments/${id}/schedule`, { startAt: end, endAt: shorter })).status, 200, 'end can be moved while running');
+    syncSchedules(app.store, Date.now() + 5000);
+    assert.equal(app.store.get('SELECT status FROM experiments WHERE id = ?', id).status, 'completed');
+    assert.ok(app.store.all('SELECT status FROM participant_clocks').every(row => row.status === 'completed'), 'everyone is stopped at the end');
+    assert.equal((await call('c', 'POST', '/api/login/google', { credential: fakeGoogleToken('c@example.com') })).status, 403);
+
+    const results = (await call('op', 'GET', `/api/operator/experiments/${id}/results`)).data;
+    const groupOfA = app.store.get('SELECT m.group_code FROM marts m WHERE m.id = ?', me.mart.id).group_code;
+    const cell = results.cells.find(item => item.group === groupOfA && item.period === 1);
+    assert.equal(cell.orders, 1, 'personal-mart orders roll up to their group');
+    assert.equal(results.cells.length, 4, 'two groups × two periods, not one cell per person');
+    const csv = await fetch(`http://127.0.0.1:${app.server.address().port}/api/operator/experiments/${id}/export/orders`, { headers: { cookie: '' } });
+    assert.ok(csv.status === 401);
+  } finally {
+    app.close();
+  }
+});

@@ -1,5 +1,6 @@
 // 참가자 화면: 입장(방문), 진열 재고, 장바구니 확보, 가상 결제, 포인트, 구매 내역
 import { scheduleOf, scheduleTimeline } from './schedule.ts';
+import { clockView, overlayClock } from './solo.ts';
 import { evaluateMissions } from '../shared/missions.ts';
 import { checkoutTotals, policyFor, remainingDays, salePrice, type PricedLine } from '../shared/pricing.ts';
 import type { Store } from './store.ts';
@@ -14,7 +15,8 @@ const now = () => new Date().toISOString();
 export function participantContext(store: Store, participantId: number) {
   const participant = store.get<ParticipantRow>('SELECT * FROM participants WHERE id = ?', participantId);
   if (!participant) throw new HttpError(401, '참가자 정보를 찾을 수 없어요. 다시 로그인해 주세요.');
-  const experiment = loadExperiment(store, participant.experiment_id);
+  // 개인 진행 실험이면 개인 시계(기간·일차)를 실험 상태처럼 씁니다.
+  const experiment = overlayClock(store, loadExperiment(store, participant.experiment_id), participant.id);
   const config = configOf(experiment);
   const mart = participant.mart_id ? store.get<MartRow>('SELECT * FROM marts WHERE id = ?', participant.mart_id) : undefined;
   return { participant, experiment, config, mart };
@@ -25,7 +27,7 @@ type Context = ReturnType<typeof participantContext>;
 function requireOpen(context: Context): asserts context is Context & { mart: MartRow } {
   const { experiment, mart } = context;
   if (!mart) throw new HttpError(409, '아직 마트가 배정되지 않았어요.');
-  if (experiment.status !== 'running' || !experiment.day_open) throw new HttpError(409, '지금은 영업 시간이 아니에요. 운영자가 다음 날을 열 때까지 기다려 주세요.');
+  if (experiment.status !== 'running' || !experiment.day_open) throw new HttpError(409, '지금은 영업 시간이 아니에요.');
 }
 
 function visited(store: Store, context: Context) {
@@ -83,9 +85,12 @@ function cartLines(store: Store, context: Context) {
 
 /** 참가자 화면의 상단 상태(실험 단계, 가상 날짜, 예산, 포인트, 미션, 장바구니) */
 /** 일정이 있으면 다음에 하루가 넘어가거나 실험이 시작·종료되는 실제 시각 */
-function nextChangeAt(store: Store, experimentId: number, daysPerPeriod: number) {
+function nextChangeAt(store: Store, experimentId: number, daysPerPeriod: number, solo: boolean) {
   const schedule = scheduleOf(store, experimentId);
-  return schedule ? scheduleTimeline(schedule, daysPerPeriod).nextAt : null;
+  if (!schedule) return null;
+  // 개인 진행에서는 실험 기간이 열리는 시각만 알려 줍니다(하루는 개인 시계가 넘깁니다).
+  if (solo) return Date.parse(schedule.start_at) > Date.now() ? schedule.start_at : null;
+  return scheduleTimeline(schedule, daysPerPeriod).nextAt;
 }
 
 export function participantState(store: Store, participantId: number) {
@@ -101,8 +106,9 @@ export function participantState(store: Store, participantId: number) {
       id: experiment.id, name: experiment.name, status: experiment.status, period: experiment.period, day: experiment.day,
       dayOpen: !!experiment.day_open, daysPerPeriod: config.daysPerPeriod,
       date: virtualDate(experiment.start_date, period, day, config.daysPerPeriod), startDate: experiment.start_date,
-      nextChangeAt: nextChangeAt(store, experiment.id, config.daysPerPeriod),
+      nextChangeAt: nextChangeAt(store, experiment.id, config.daysPerPeriod, config.mode === 'solo'),
     },
+    solo: clockView(store, participant.id),
     mart: mart ? { id: mart.id, code: mart.code, name: mart.name } : null,
     policy,
     budget: { total: config.budget, left: experiment.period > 0 ? budgetLeft(store, context) : config.budget },

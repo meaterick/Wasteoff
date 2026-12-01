@@ -1,4 +1,5 @@
-import { CalendarDays, Check, CheckCircle2, Circle, CircleAlert, Clock3, Coins, DoorOpen, Hourglass, Info, ListChecks, Store as StoreIcon, type LucideIcon } from 'lucide-react';
+import { CalendarDays, Check, FastForward, Play, CheckCircle2, Circle, CircleAlert, Clock3, Coins, DoorOpen, Hourglass, Info, ListChecks, Store as StoreIcon, type LucideIcon } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { policyName } from '../shared/pricing.ts';
 import { dateLabel, shortDate, type Catalog, type ParticipantState } from './api';
 import { expiryText, IncentiveChip, Packaging } from './ShopDialogs';
@@ -105,7 +106,7 @@ export function PolicyBanner({ state }: { state: ParticipantState }) {
   );
 }
 
-export function TodayDeals({ catalog }: { catalog: Catalog }) {
+export function TodayDeals({ catalog, solo = false }: { catalog: Catalog; solo?: boolean }) {
   const deals = catalog.products.flatMap(product => product.lots
     .filter(lot => (lot.discountRate > 0 || lot.pointRate > 0) && lot.onHand > 0)
     .map(lot => ({ product, lot })));
@@ -113,7 +114,7 @@ export function TodayDeals({ catalog }: { catalog: Catalog }) {
     <section className="card" aria-labelledby="deals-heading">
       <div className="card-header">
         <Coins size={20} aria-hidden="true" />
-        <div><h2 id="deals-heading">오늘의 임박 상품</h2><p className="card-sub">진열 수량은 같은 마트 참가자와 함께 써요</p></div>
+        <div><h2 id="deals-heading">오늘의 임박 상품</h2><p className="card-sub">{solo ? '마감 때 가상 구매자도 이 진열에서 사 가요' : '진열 수량은 같은 마트 참가자와 함께 써요'}</p></div>
         <span className="card-actions chip chip--outline chip--small">{deals.length}개</span>
       </div>
       {deals.length === 0 ? <p className="card-body muted">오늘 혜택이 붙은 임박 상품이 없어요.</p> : (
@@ -186,6 +187,78 @@ export function EntryCard({ state, busy, onEnter }: { state: ParticipantState; b
           </button>
           {state.points.usable > 0 && <span className="chip chip--primary"><Coins aria-hidden="true" /> 오늘 쓸 수 있는 포인트 {state.points.usable.toLocaleString('ko-KR')}P</span>}
         </div>
+      </div>
+    </section>
+  );
+}
+
+const pad = (value: number) => String(value).padStart(2, '0');
+function countdown(ms: number) {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  return seconds >= 3600 ? `${Math.floor(seconds / 3600)}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}` : `${Math.floor(seconds / 60)}:${pad(seconds % 60)}`;
+}
+
+/** 개인 진행: 오늘 남은 시간, 배속, 다음 날로 넘기기 */
+export function SoloClock({ state, busy, onAction }: { state: ParticipantState; busy: boolean; onAction: (action: string, speed?: number) => void }) {
+  const solo = state.solo;
+  const [now, setNow] = useState(Date.now());
+  const [at, setAt] = useState(Date.now());
+  useEffect(() => { setAt(Date.now()); }, [solo?.remainingMs, solo?.speed, state.experiment.day]);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(timer);
+  }, []);
+  if (!solo?.started || state.experiment.status !== 'running' || solo.remainingMs === null) return null;
+  const left = solo.remainingMs - (now - at);
+  const ratio = 1 - Math.max(0, left) * solo.speed / solo.dayMs;
+  const lastDay = state.experiment.day >= state.experiment.daysPerPeriod;
+  return (
+    <section className="card solo-clock" aria-label="내 가상 시계">
+      <div className="solo-clock-time">
+        <span className="muted">{state.experiment.period}기간 {state.experiment.day}일차 마감까지</span>
+        <strong className="tabular" aria-live="off">{countdown(left)}</strong>
+        <span className="progress" aria-hidden="true"><span style={{ width: `${Math.min(100, Math.max(0, ratio * 100))}%` }} /></span>
+      </div>
+      <div className="segmented" role="group" aria-label="시간 속도">
+        {solo.speeds.map(speed => (
+          <button key={speed} type="button" aria-pressed={solo.speed === speed} disabled={busy} onClick={() => onAction('speed', speed)}>{speed}×</button>
+        ))}
+      </div>
+      <button type="button" className="btn btn-outline" disabled={busy} onClick={() => onAction('skip')}>
+        <FastForward /> {lastDay ? `${state.experiment.period}기간 마치기` : '다음 날로'}
+      </button>
+    </section>
+  );
+}
+
+/** 개인 진행: 시작 전·기간 사이·끝난 뒤 안내 */
+export function SoloGate({ state, busy, onAction }: { state: ParticipantState; busy: boolean; onAction: (action: string) => void }) {
+  const solo = state.solo!;
+  const { experiment } = state;
+  const minutes = Math.round(solo.dayMs / 60_000 * 10) / 10;
+  let title = '실험 기간이 아직 열리지 않았어요';
+  let body = experiment.nextChangeAt ? `${clock.format(new Date(experiment.nextChangeAt))}에 열려요.` : '운영자가 기간을 열면 시작할 수 있어요.';
+  let action: { label: string; run: string } | undefined;
+  if (solo.canStart) {
+    title = '내 마트에서 장보기 시작';
+    body = `1기간 7일, 2기간 7일을 내 속도로 진행해요. 하루는 기본 ${minutes}분이고, 배속하거나 바로 다음 날로 넘길 수 있어요. 같은 마트의 다른 손님은 가상 구매자가 대신해요.`;
+    action = { label: '시작하기', run: 'start' };
+  } else if (experiment.status === 'intermission') {
+    title = '1기간을 마쳤어요';
+    body = '2기간에는 재고, 예산, 포인트가 처음으로 돌아가고 혜택 방식이 바뀌어요.';
+    action = { label: '2기간 시작', run: 'next-period' };
+  } else if (experiment.status === 'completed') {
+    title = '실험이 끝났어요';
+    body = '참여해 주셔서 감사합니다. 구매 내역은 위쪽 버튼에서 볼 수 있어요.';
+  }
+  return (
+    <section className="card" role="status">
+      <div className="empty">
+        <span className="empty-icon">{action ? <Play /> : experiment.status === 'completed' ? <CheckCircle2 /> : <Hourglass />}</span>
+        <h2>{title}</h2>
+        <p>{body}</p>
+        {solo.endsAt && experiment.status !== 'completed' && <p className="muted">참여 마감 {clock.format(new Date(solo.endsAt))}</p>}
+        {action && <button type="button" className="btn btn-primary btn-large" disabled={busy} onClick={() => onAction(action!.run)}><Play /> {action.label}</button>}
       </div>
     </section>
   );

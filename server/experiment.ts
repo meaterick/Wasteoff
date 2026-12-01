@@ -8,9 +8,10 @@ import { planPoints, type LotInput } from '../shared/pointsModel.ts';
 import { discountRate, policyFor, remainingDays, type DiscountRule } from '../shared/pricing.ts';
 import type { Store } from './store.ts';
 import { scheduleOf, scheduleTimeline } from './schedule.ts';
+import { finalizeSolo } from './solo.ts';
 import { appendEvent } from './events.ts';
 import {
-  HttpError, configOf, discountRulesOf, loadExperiment, martsOf, productsOf, responseOf,
+  HttpError, configOf, discountRulesOf, isSolo, loadExperiment, martsOf, productsOf, responseOf,
   type ExperimentRow, type LotPlanRow, type LotRow, type MartRow, type MissionRow, type ParticipantRow, type ProductRow,
 } from './model.ts';
 
@@ -85,6 +86,10 @@ export function experimentDetail(store: Store, id: number) {
     missions: store.all<MissionRow>('SELECT * FROM missions WHERE experiment_id = ? ORDER BY template, use_day, id', id),
     participants,
     schedule: scheduleView(store, id, config.daysPerPeriod),
+    soloCounts: isSolo(config) ? store.get<{ joined: number; running: number; intermission: number; completed: number }>(
+      `SELECT COUNT(*) AS joined, COALESCE(SUM(c.status = 'running'), 0) AS running, COALESCE(SUM(c.status = 'intermission'), 0) AS intermission,
+              COALESCE(SUM(c.status = 'completed'), 0) AS completed
+       FROM participant_clocks c JOIN participants p ON p.id = c.participant_id WHERE p.experiment_id = ?`, id) : null,
     locked: experiment.status !== 'setup',
   };
 }
@@ -93,10 +98,15 @@ export function scheduleView(store: Store, id: number, daysPerPeriod: number) {
   const schedule = scheduleOf(store, id);
   if (!schedule) return null;
   const timeline = scheduleTimeline(schedule, daysPerPeriod);
-  return { startAt: schedule.start_at, endAt: schedule.end_at, nextAt: timeline.nextAt, minutesPerDay: timeline.slot / 60_000, error: schedule.last_error };
+  const solo = configOf(loadExperiment(store, id)).mode === 'solo';
+  return {
+    startAt: schedule.start_at, endAt: schedule.end_at, error: schedule.last_error,
+    nextAt: solo ? (Date.parse(schedule.start_at) > Date.now() ? schedule.start_at : schedule.end_at) : timeline.nextAt,
+    minutesPerDay: solo ? null : timeline.slot / 60_000,
+  };
 }
 
-type ConfigPatch = Partial<Pick<ExperimentConfig, 'budget' | 'pointCap' | 'pointStep' | 'pointBudget' | 'cartHoldMinutes' | 'stockBasisPerMart' | 'response' | 'responseSource'>> & {
+type ConfigPatch = Partial<Pick<ExperimentConfig, 'budget' | 'pointCap' | 'pointStep' | 'pointBudget' | 'cartHoldMinutes' | 'stockBasisPerMart' | 'mode' | 'dayMinutes' | 'response' | 'responseSource'>> & {
   name?: string;
   startDate?: string;
 };
@@ -119,6 +129,11 @@ export function updateConfig(store: Store, id: number, patch: ConfigPatch, actor
     if (patch.pointBudget !== undefined) { assertNumber(patch.pointBudget, '지급 예산', 0, 100_000_000); config.pointBudget = Math.round(patch.pointBudget); }
     if (patch.cartHoldMinutes !== undefined) { assertNumber(patch.cartHoldMinutes, '장바구니 보관 시간', 1, 240); config.cartHoldMinutes = patch.cartHoldMinutes; }
     if (patch.stockBasisPerMart !== undefined) { assertNumber(patch.stockBasisPerMart, '재고 기준 인원', 0, 10_000); config.stockBasisPerMart = Math.round(patch.stockBasisPerMart); }
+    if (patch.mode !== undefined) {
+      if (patch.mode !== 'solo' && patch.mode !== 'shared') throw new HttpError(400, '진행 방식이 올바르지 않아요.');
+      config.mode = patch.mode;
+    }
+    if (patch.dayMinutes !== undefined) { assertNumber(patch.dayMinutes, '가상 하루 길이', 0.5, 1440); config.dayMinutes = patch.dayMinutes; }
     if (patch.response) {
       const response = { ...config.response, ...patch.response };
       assertNumber(response.discountElasticity, '할인 탄력성', 0, 10);
@@ -255,7 +270,9 @@ export function replaceMissions(store: Store, id: number, missions: { template: 
 
 export function addParticipants(store: Store, id: number, count: number, prefix: string, actor: string) {
   return store.transaction(() => {
-    requireSetup(loadExperiment(store, id));
+    const experiment = loadExperiment(store, id);
+    // 개인 진행 실험은 기간 중에도 새 참가자를 받습니다.
+    if (!(isSolo(configOf(experiment)) && experiment.status === 'running')) requireSetup(experiment);
     assertNumber(count, '참가자 수', 1, 500);
     const cleanPrefix = (String(prefix || 'P').replace(/[^A-Za-z0-9]/g, '').slice(0, 4) || 'P').toUpperCase();
     const existing = new Set(store.all<{ code: string }>('SELECT code FROM participants WHERE experiment_id = ?', id).map(row => row.code));
@@ -305,6 +322,7 @@ export function assignParticipants(store: Store, id: number, actor: string) {
   return store.transaction(() => {
     const experiment = loadExperiment(store, id);
     requireSetup(experiment);
+    if (isSolo(configOf(experiment))) throw new HttpError(409, '개인 진행 실험은 참가자가 시작할 때 그룹이 정해져요.');
     const config = configOf(experiment);
     const marts = martsOf(store, id);
     const participants = store.all<ParticipantRow>('SELECT * FROM participants WHERE experiment_id = ? ORDER BY code', id);
@@ -354,6 +372,7 @@ export function startExperiment(store: Store, id: number, actor: string) {
   return store.transaction(() => {
     const experiment = loadExperiment(store, id);
     requireSetup(experiment);
+    if (isSolo(configOf(experiment))) return startSolo(store, experiment, actor);
     const marts = martsOf(store, id);
     const unassigned = store.get<{ n: number }>('SELECT COUNT(*) AS n FROM participants WHERE experiment_id = ? AND (mart_id IS NULL OR template IS NULL)', id)!.n;
     // 모집 중에 새로 들어온 참가자가 있으면 시작하면서 전체를 다시 무작위 배정합니다(시드는 기록).
@@ -373,8 +392,30 @@ export function startExperiment(store: Store, id: number, actor: string) {
   });
 }
 
-function openPeriod(store: Store, experiment: ExperimentRow, period: number, actor: string) {
+/** 한 마트에 기간 입고 계획대로 로트를 만듭니다. factor는 인원 비례 배율입니다. */
+export function stockMart(store: Store, experiment: ExperimentRow, mart: MartRow, period: number, factor: number) {
   const plans = store.all<LotPlanRow>('SELECT * FROM lot_plans WHERE experiment_id = ? AND quantity > 0 ORDER BY id', experiment.id);
+  for (const plan of plans) {
+    const quantity = Math.max(1, Math.round(plan.quantity * factor));
+    store.run(
+      `INSERT INTO lots (mart_id, period, product_id, plan_id, arrival_day, expiry_day, received, on_hand, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'scheduled')`,
+      mart.id, period, plan.product_id, plan.id, plan.arrival_day, plan.expiry_day, quantity, quantity,
+    );
+  }
+}
+
+/** 개인 진행: 실험 기간을 엽니다. 설정을 고정·기록하고, 참가자는 각자 시작합니다. */
+function startSolo(store: Store, experiment: ExperimentRow, actor: string) {
+  if (!store.get('SELECT id FROM lot_plans WHERE experiment_id = ? AND quantity > 0', experiment.id)) throw new HttpError(409, '재고가 없어요.');
+  const state = snapshot(store, experiment);
+  const hash = createHash('sha256').update(JSON.stringify(state)).digest('hex');
+  store.run("UPDATE experiments SET status = 'running', config_hash = ?, started_at = ?, period = 0, day = 0, day_open = 0 WHERE id = ?", hash, now(), experiment.id);
+  appendEvent(store, { experimentId: experiment.id, actor, type: 'experiment_started', payload: { mode: 'solo', settingsHash: hash, settings: state } });
+  return hash;
+}
+
+function openPeriod(store: Store, experiment: ExperimentRow, period: number, actor: string) {
   const basis = configOf(experiment).stockBasisPerMart ?? 0;
   const scaling: { mart: string; participants: number; factor: number }[] = [];
   for (const mart of martsOf(store, experiment.id)) {
@@ -382,14 +423,7 @@ function openPeriod(store: Store, experiment: ExperimentRow, period: number, act
     const participants = store.get<{ n: number }>('SELECT COUNT(*) AS n FROM participants WHERE mart_id = ?', mart.id)!.n;
     const factor = basis > 0 ? participants / basis : 1;
     scaling.push({ mart: mart.code, participants, factor: Math.round(factor * 1000) / 1000 });
-    for (const plan of plans) {
-      const quantity = Math.max(1, Math.round(plan.quantity * factor));
-      store.run(
-        `INSERT INTO lots (mart_id, period, product_id, plan_id, arrival_day, expiry_day, received, on_hand, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'scheduled')`,
-        mart.id, period, plan.product_id, plan.id, plan.arrival_day, plan.expiry_day, quantity, quantity,
-      );
-    }
+    stockMart(store, experiment, mart, period, factor);
   }
   store.run("UPDATE experiments SET status = 'running', period = ?, day = 0, day_open = 0 WHERE id = ?", period, experiment.id);
   appendEvent(store, {
@@ -401,10 +435,15 @@ function openPeriod(store: Store, experiment: ExperimentRow, period: number, act
 
 function openDay(store: Store, experiment: ExperimentRow, period: number, day: number, actor: string) {
   store.run('UPDATE experiments SET period = ?, day = ?, day_open = 1 WHERE id = ?', period, day, experiment.id);
+  for (const mart of martsOf(store, experiment.id)) openMartDay(store, experiment, mart, period, day, actor);
+}
+
+/** 한 마트의 가상일을 엽니다: 입고, 할인표 또는 포인트 적립률 계산, 개점 재고 기록. */
+export function openMartDay(store: Store, experiment: ExperimentRow, mart: MartRow, period: number, day: number, actor: string) {
   const config = configOf(experiment);
   const rules = discountRulesOf(store, experiment.id);
   const products = new Map(productsOf(store, experiment.id).map(product => [product.id, product]));
-  for (const mart of martsOf(store, experiment.id)) {
+  {
     const arrived = store.all<LotRow>("SELECT * FROM lots WHERE mart_id = ? AND period = ? AND status = 'scheduled' AND arrival_day <= ?", mart.id, period, day);
     store.run("UPDATE lots SET status = 'active' WHERE mart_id = ? AND period = ? AND status = 'scheduled' AND arrival_day <= ?", mart.id, period, day);
     for (const lot of arrived) {
@@ -447,7 +486,22 @@ function openDay(store: Store, experiment: ExperimentRow, period: number, day: n
   }
 }
 
+/** 개인 마트면 그룹 마트 id와 가상 구매자 수(기준 인원 - 1)를 돌려줍니다. */
+export function personalOf(store: Store, config: ExperimentConfig, martId: number) {
+  const row = store.get<{ group_mart_id: number; participant_id: number }>('SELECT group_mart_id, participant_id FROM personal_marts WHERE mart_id = ?', martId);
+  if (!row) return undefined;
+  const basis = Math.max(1, config.stockBasisPerMart || 1);
+  return { groupMartId: row.group_mart_id, participantId: row.participant_id, basis, bots: basis - 1 };
+}
+
 /** 포인트 기간 마트에서 매 가상일 시작에 적립률을 다시 계산하고 후보별 계산을 저장합니다. */
+/** 미션 유형 평균 1인 수요(기간 전체, 상품별) */
+export function averageMissionUnits(store: Store, experimentId: number, config: ExperimentConfig) {
+  const rows = store.all<{ product_id: number; units: number }>('SELECT product_id, SUM(quantity) AS units FROM missions WHERE experiment_id = ? GROUP BY product_id', experimentId);
+  const templates = Math.max(1, config.templates.length);
+  return new Map(rows.map(row => [row.product_id, row.units / templates]));
+}
+
 export function computePointPlan(
   store: Store, experiment: ExperimentRow, config: ExperimentConfig, mart: MartRow, period: number, day: number,
   products: Map<number, ProductRow>, activeLots: LotRow[],
@@ -459,9 +513,18 @@ export function computePointPlan(
      JOIN missions m ON m.experiment_id = p.experiment_id AND m.template = p.template
      WHERE p.mart_id = ? GROUP BY m.product_id`, mart.id,
   ).map(row => [row.product_id, row.units]));
+  // 개인 마트: 가상 구매자도 평균적인 미션 수요를 가진 손님으로 보고 수요에 더합니다.
+  const personal = personalOf(store, config, mart.id);
+  if (personal) {
+    for (const [productId, units] of averageMissionUnits(store, experiment.id, config)) {
+      missionUnits.set(productId, (missionUnits.get(productId) ?? 0) + units * personal.bots);
+    }
+  }
   const sold = new Map(store.all<{ product_id: number; units: number }>(
-    `SELECT l.product_id, SUM(l.quantity) AS units FROM order_lines l JOIN orders o ON o.id = l.order_id
-     WHERE o.mart_id = ? AND o.period = ? AND o.day < ? GROUP BY l.product_id`, mart.id, period, day,
+    `SELECT product_id, SUM(units) AS units FROM (
+       SELECT l.product_id, l.quantity AS units FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE o.mart_id = ? AND o.period = ? AND o.day < ?
+       UNION ALL SELECT product_id, quantity FROM bot_sales WHERE mart_id = ? AND period = ? AND day < ?
+     ) GROUP BY product_id`, mart.id, period, day, mart.id, period, day,
   ).map(row => [row.product_id, row.units]));
   const elapsed = day - 1;
   const demand = new Map<number, { prior: number; observed: number; forecast: number }>();
@@ -493,7 +556,9 @@ export function computePointPlan(
     });
   }
   const issued = store.get<{ total: number | null }>('SELECT SUM(points_earned) AS total FROM orders WHERE mart_id = ? AND period = ?', mart.id, period)!.total ?? 0;
-  const remainingBudget = Math.max(0, config.pointBudget - issued);
+  // 개인 마트의 지급 예산은 기준 인원으로 나눈 1인분입니다.
+  const budget = personal ? config.pointBudget / personal.basis : config.pointBudget;
+  const remainingBudget = Math.max(0, budget - issued);
   const result = planPoints(inputs, params, { cap: config.pointCap, step: config.pointStep, remainingBudget });
   const detail = {
     source, label, params, cap: config.pointCap, step: config.pointStep, pointBudget: config.pointBudget, issuedSoFar: issued,
@@ -517,21 +582,24 @@ function closeDay(store: Store, experiment: ExperimentRow, actor: string) {
   const { period, day } = experiment;
   const cleared = store.run('DELETE FROM cart_items WHERE participant_id IN (SELECT id FROM participants WHERE experiment_id = ?)', experiment.id).changes;
   if (cleared) appendEvent(store, { experimentId: experiment.id, period, day, actor: 'system', type: 'carts_cleared', payload: { reason: '영업 종료', items: cleared } });
-  const products = new Map(productsOf(store, experiment.id).map(product => [product.id, product]));
-  for (const mart of martsOf(store, experiment.id)) {
-    const expiring = store.all<LotRow>("SELECT * FROM lots WHERE mart_id = ? AND period = ? AND status = 'active' AND expiry_day <= ?", mart.id, period, day);
-    for (const lot of expiring) {
-      const product = products.get(lot.product_id)!;
-      if (lot.on_hand > 0) {
-        store.run('INSERT INTO waste (lot_id, mart_id, period, day, product_id, quantity, unit_cost, disposal_cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-          lot.id, mart.id, period, day, lot.product_id, lot.on_hand, product.cost, product.disposal_cost);
-        appendEvent(store, { experimentId: experiment.id, martId: mart.id, period, day, actor: 'system', type: 'waste', payload: { lotId: lot.id, sku: product.sku, quantity: lot.on_hand, unitCost: product.cost, disposalCost: product.disposal_cost } });
-      }
-      store.run("UPDATE lots SET status = 'expired', on_hand = 0 WHERE id = ?", lot.id);
-    }
-  }
+  for (const mart of martsOf(store, experiment.id)) closeMartDay(store, experiment, mart.id, period, day);
   store.run('UPDATE experiments SET day_open = 0 WHERE id = ?', experiment.id);
   appendEvent(store, { experimentId: experiment.id, period, day, actor, type: 'day_closed', payload: {} });
+}
+
+/** 한 마트의 영업 마감: 오늘까지인 로트의 남은 수량을 폐기로 기록합니다. */
+export function closeMartDay(store: Store, experiment: ExperimentRow, martId: number, period: number, day: number) {
+  const products = new Map(productsOf(store, experiment.id).map(product => [product.id, product]));
+  const expiring = store.all<LotRow>("SELECT * FROM lots WHERE mart_id = ? AND period = ? AND status = 'active' AND expiry_day <= ?", martId, period, day);
+  for (const lot of expiring) {
+    const product = products.get(lot.product_id)!;
+    if (lot.on_hand > 0) {
+      store.run('INSERT INTO waste (lot_id, mart_id, period, day, product_id, quantity, unit_cost, disposal_cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        lot.id, martId, period, day, lot.product_id, lot.on_hand, product.cost, product.disposal_cost);
+      appendEvent(store, { experimentId: experiment.id, martId, period, day, actor: 'system', type: 'waste', payload: { lotId: lot.id, sku: product.sku, quantity: lot.on_hand, unitCost: product.cost, disposalCost: product.disposal_cost } });
+    }
+    store.run("UPDATE lots SET status = 'expired', on_hand = 0 WHERE id = ?", lot.id);
+  }
 }
 
 /** 오늘 영업을 마감(장바구니 비우기, 유통기한 지난 로트 폐기)하고 다음 가상일을 엽니다. 7일차 마감 뒤에는 기간을 끝냅니다. */
@@ -540,6 +608,7 @@ export function advanceDay(store: Store, id: number, actor: string) {
     const experiment = loadExperiment(store, id);
     if (experiment.status !== 'running') throw new HttpError(409, '진행 중인 실험이 아니에요.');
     const config = configOf(experiment);
+    if (isSolo(config)) throw new HttpError(409, '개인 진행 실험은 참가자가 각자 날짜를 넘겨요.');
     if (experiment.day_open) closeDay(store, experiment, actor);
     if (experiment.day < config.daysPerPeriod) {
       openDay(store, loadExperiment(store, id), experiment.period, experiment.day + 1, actor);
@@ -571,6 +640,12 @@ export function endExperiment(store: Store, id: number, reason: string, actor: s
   return store.transaction(() => {
     const experiment = loadExperiment(store, id);
     if (experiment.status !== 'running' && experiment.status !== 'intermission') throw new HttpError(409, '진행 중인 실험만 종료할 수 있어요.');
+    if (isSolo(configOf(experiment))) {
+      finalizeSolo(store, experiment);
+      store.run("UPDATE experiments SET status = 'completed', completed_at = ? WHERE id = ?", now(), id);
+      appendEvent(store, { experimentId: id, actor, type: 'experiment_completed', payload: { mode: 'solo', reason: String(reason ?? '').slice(0, 300) } });
+      return;
+    }
     if (experiment.day_open) closeDay(store, experiment, actor);
     store.run("UPDATE lots SET status = 'closed' WHERE status IN ('active', 'scheduled') AND mart_id IN (SELECT id FROM marts WHERE experiment_id = ?)", id);
     store.run("UPDATE experiments SET status = 'completed', completed_at = ? WHERE id = ?", now(), id);

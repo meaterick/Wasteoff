@@ -3,7 +3,7 @@ import { evaluateMissions } from '../shared/missions.ts';
 import { policyFor, policyName, type Policy } from '../shared/pricing.ts';
 import type { Store } from './store.ts';
 import {
-  configOf, loadExperiment, martsOf, productsOf, virtualDate,
+  MART_SCOPE, configOf, loadExperiment, martsOf, productsOf, virtualDate,
   type ExperimentRow, type MartRow, type MissionRow, type ParticipantRow,
 } from './model.ts';
 
@@ -99,17 +99,20 @@ function revisits(days: Map<number, Set<number>>, lastDay: number) {
 
 /** 기간마다 실제로 관측한 마지막 가상일. 진행 중인 기간은 오늘, 조기 종료한 기간은 종료한 날까지입니다. */
 function lastObservedDay(experiment: ExperimentRow, period: number, daysPerPeriod: number) {
+  // 개인 진행은 참가자마다 진행 정도가 달라, 기간 전체를 관측 구간으로 보고 각자 기록된 날만 셉니다.
+  if (configOf(experiment).mode === 'solo') return daysPerPeriod;
   if (period < experiment.period) return daysPerPeriod;
   return period === experiment.period ? experiment.day : 0;
 }
 
 function periodComplete(experiment: ExperimentRow, period: number, daysPerPeriod: number) {
+  if (configOf(experiment).mode === 'solo') return experiment.status === 'completed';
   const lastDay = lastObservedDay(experiment, period, daysPerPeriod);
   return lastDay === daysPerPeriod && !(experiment.status === 'running' && period === experiment.period);
 }
 
 function participantMetrics(store: Store, mart: MartRow, period: number, lastDay: number, missions: MissionRow[]) {
-  const participants = store.all<ParticipantRow>('SELECT * FROM participants WHERE mart_id = ? ORDER BY code', mart.id);
+  const participants = store.all<ParticipantRow>(`SELECT * FROM participants WHERE ${MART_SCOPE} ORDER BY code`, mart.id, mart.id);
   const policy = policyFor(mart.sequence, period);
   return participants.map((participant): ParticipantMetrics => {
     const visitDays = new Set(store.all<{ day: number }>('SELECT day FROM visits WHERE participant_id = ? AND period = ?', participant.id, period).map(row => row.day));
@@ -155,7 +158,7 @@ function cellMetrics(store: Store, experiment: ExperimentRow, mart: MartRow, per
     `SELECT COUNT(*) AS orders, COALESCE(SUM(list_total), 0) AS list, COALESCE(SUM(discount_total), 0) AS discount, COALESCE(SUM(net_total), 0) AS net,
             COALESCE(SUM(points_used), 0) AS used, COALESCE(SUM(cash_paid), 0) AS cash, COALESCE(SUM(points_earned), 0) AS issued,
             COALESCE(SUM(points_capped), 0) AS capped
-     FROM orders WHERE mart_id = ? AND period = ?`, mart.id, period,
+     FROM orders WHERE ${MART_SCOPE} AND period = ?`, mart.id, mart.id, period,
   )!;
   const lines = store.get<Record<string, number>>(
     `SELECT COALESCE(SUM(CASE WHEN l.discount_rate > 0 OR l.point_rate > 0 THEN 0 ELSE l.unit_price * l.quantity END), 0) AS regular,
@@ -163,29 +166,29 @@ function cellMetrics(store: Store, experiment: ExperimentRow, mart: MartRow, per
             COALESCE(SUM(CASE WHEN l.discount_rate > 0 OR l.point_rate > 0 THEN l.quantity ELSE 0 END), 0) AS incentive_units,
             COALESCE(SUM(l.unit_cost * l.quantity), 0) AS cogs,
             COALESCE(SUM(CASE WHEN p.perishable = 1 THEN l.quantity ELSE 0 END), 0) AS perishable_sold
-     FROM order_lines l JOIN orders o ON o.id = l.order_id JOIN products p ON p.id = l.product_id WHERE o.mart_id = ? AND o.period = ?`, mart.id, period,
+     FROM order_lines l JOIN orders o ON o.id = l.order_id JOIN products p ON p.id = l.product_id WHERE ${MART_SCOPE} AND o.period = ?`, mart.id, mart.id, period,
   )!;
   const waste = store.get<Record<string, number>>(
     `SELECT COALESCE(SUM(quantity), 0) AS units, COALESCE(SUM(quantity * unit_cost), 0) AS cost, COALESCE(SUM(quantity * disposal_cost), 0) AS fees
-     FROM waste WHERE mart_id = ? AND period = ?`, mart.id, period,
+     FROM waste WHERE ${MART_SCOPE} AND period = ?`, mart.id, mart.id, period,
   )!;
   const received = store.get<Record<string, number>>(
     `SELECT COALESCE(SUM(CASE WHEN p.perishable = 1 THEN l.received ELSE 0 END), 0) AS perishable, COALESCE(SUM(l.received * p.cost), 0) AS cost
-     FROM lots l JOIN products p ON p.id = l.product_id WHERE l.mart_id = ? AND l.period = ? AND l.status != 'scheduled'`, mart.id, period,
+     FROM lots l JOIN products p ON p.id = l.product_id WHERE ${MART_SCOPE} AND l.period = ? AND l.status != 'scheduled'`, mart.id, mart.id, period,
   )!;
   const ending = store.get<Record<string, number>>(
     `SELECT COALESCE(SUM(l.on_hand), 0) AS units, COALESCE(SUM(l.on_hand * p.cost), 0) AS cost,
             COALESCE(SUM(CASE WHEN p.perishable = 1 AND l.expiry_day <= ? THEN l.on_hand ELSE 0 END), 0) AS soon
-     FROM lots l JOIN products p ON p.id = l.product_id WHERE l.mart_id = ? AND l.period = ? AND l.status IN ('active', 'closed')`,
-    daysPerPeriod + 2, mart.id, period,
+     FROM lots l JOIN products p ON p.id = l.product_id WHERE ${MART_SCOPE} AND l.period = ? AND l.status IN ('active', 'closed')`,
+    daysPerPeriod + 2, mart.id, mart.id, period,
   )!;
-  const visitRows = store.all<{ participant_id: number; day: number }>('SELECT participant_id, day FROM visits WHERE mart_id = ? AND period = ?', mart.id, period);
+  const visitRows = store.all<{ participant_id: number; day: number }>(`SELECT participant_id, day FROM visits WHERE ${MART_SCOPE} AND period = ?`, mart.id, mart.id, period);
   const visitDays = new Map<number, Set<number>>();
   for (const row of visitRows) {
     if (!visitDays.has(row.day)) visitDays.set(row.day, new Set());
     visitDays.get(row.day)!.add(row.participant_id);
   }
-  const purchaseRows = store.all<{ participant_id: number; day: number }>('SELECT DISTINCT participant_id, day FROM orders WHERE mart_id = ? AND period = ?', mart.id, period);
+  const purchaseRows = store.all<{ participant_id: number; day: number }>(`SELECT DISTINCT participant_id, day FROM orders WHERE ${MART_SCOPE} AND period = ?`, mart.id, mart.id, period);
   const purchaseDays = new Map<number, Set<number>>();
   for (const row of purchaseRows) {
     if (!purchaseDays.has(row.day)) purchaseDays.set(row.day, new Set());
@@ -346,7 +349,7 @@ export function analyze(store: Store, experimentId: number) {
   const missions = store.all<MissionRow>('SELECT * FROM missions WHERE experiment_id = ?', experimentId);
   const cells: CellMetrics[] = [];
   const people: ParticipantMetrics[] = [];
-  const periods = experiment.status === 'setup' ? [] : [1, 2].filter(period => period <= Math.max(1, experiment.period));
+  const periods = experiment.status === 'setup' ? [] : config.mode === 'solo' ? [1, 2] : [1, 2].filter(period => period <= Math.max(1, experiment.period));
   for (const mart of marts) {
     for (const period of periods) {
       const result = cellMetrics(store, experiment, mart, period, config.daysPerPeriod, missions);
@@ -402,7 +405,8 @@ export type ExportName = (typeof exportNames)[number];
 export function exportCsv(store: Store, experimentId: number, name: ExportName) {
   const experiment = loadExperiment(store, experimentId);
   const config = configOf(experiment);
-  const marts = martsOf(store, experimentId);
+  // 내보내기는 개인 마트(A-G01 등)까지 모두 씁니다.
+  const marts = store.all<MartRow>('SELECT * FROM marts WHERE experiment_id = ?', experimentId);
   const martCode = new Map(marts.map(mart => [mart.id, mart.code]));
   const products = new Map(productsOf(store, experimentId).map(product => [product.id, product]));
   switch (name) {

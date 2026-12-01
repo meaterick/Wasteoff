@@ -110,7 +110,7 @@ async function shop(code: string) {
 
 async function runExperiment(kind: 'pilot' | 'main', responseSource?: string) {
   const { id } = await ok<{ id: number }>('operator', 'POST', '/api/operator/experiments', { name: kind === 'pilot' ? '봇 예비 실험' : '봇 본 실험', kind, participants: 0 });
-  if (responseSource) await ok('operator', 'PUT', `/api/operator/experiments/${id}/config`, { responseSource });
+  await ok('operator', 'PUT', `/api/operator/experiments/${id}/config`, { mode: 'shared', ...(responseSource ? { responseSource } : {}) });
   // 봇 16명이 구글 로그인으로 스스로 등록합니다.
   for (let index = 1; index <= 16; index++) {
     const email = `bot${index}-${kind}@sim.local`;

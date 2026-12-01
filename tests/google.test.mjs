@@ -28,6 +28,7 @@ test('one google sign-in separates operators from participants', async () => {
     const [experiment] = (await call('op', 'GET', '/api/operator/experiments')).data;
     const id = experiment.id;
     assert.equal(experiment.participants, 0, 'the example starts empty; people join by signing in');
+    await call('op', 'PUT', `/api/operator/experiments/${id}/config`, { mode: 'shared' });
     // 운영자 이메일은 참가자 화면에서 로그인해도 참가자로 등록되지 않습니다.
     assert.equal((await call('op2', 'POST', '/api/login/google', { credential: fakeGoogleToken('second@test.local') })).data.role, 'operator');
 
@@ -75,6 +76,7 @@ test('open recruitment: start assigns late sign-ups and scales stock to each mar
   try {
     await call('op', 'POST', '/api/login/google', { credential: fakeGoogleToken('boss@test.local'), as: 'operator' });
     const [experiment] = (await call('op', 'GET', '/api/operator/experiments')).data;
+    await call('op', 'PUT', `/api/operator/experiments/${experiment.id}/config`, { mode: 'shared' });
     for (let index = 1; index <= 41; index++) {
       assert.equal((await call('s', 'POST', '/api/login/google', { credential: fakeGoogleToken(`user${index}@example.com`) })).status, 200);
     }

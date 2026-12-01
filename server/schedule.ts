@@ -1,7 +1,7 @@
 // 실험 일정: 운영자가 실제 시작·종료 시각을 정하면, 그 사이를 가상일(2기간 × 기간 일수)로 똑같이 나눠
 // 시각이 되면 자동으로 시작하고 하루씩 넘기고 기간을 바꾸고 끝냅니다. 수동 진행과 같은 함수를 써서 기록·폐기 처리가 같습니다.
 import { appendEvent } from './events.ts';
-import { advanceDay, startExperiment, startNextPeriod } from './experiment.ts';
+import { advanceDay, endExperiment, startExperiment, startNextPeriod } from './experiment.ts';
 import { HttpError, configOf, loadExperiment } from './model.ts';
 import type { Store } from './store.ts';
 
@@ -27,12 +27,16 @@ export function scheduleTimeline(schedule: ScheduleRow, daysPerPeriod: number, n
 export function setSchedule(store: Store, experimentId: number, startAt: string, endAt: string, actor: string) {
   return store.transaction(() => {
     const experiment = loadExperiment(store, experimentId);
-    if (experiment.status !== 'setup') throw new HttpError(409, '준비 중인 실험만 일정을 정할 수 있어요.');
+    const solo = configOf(experiment).mode === 'solo';
+    const existing = scheduleOf(store, experimentId);
+    // 개인 진행은 진행 중에도 종료 시각을 늘리거나 줄일 수 있어요(시작 시각은 그대로).
+    if (experiment.status !== 'setup' && !(solo && experiment.status === 'running')) throw new HttpError(409, '준비 중인 실험만 일정을 정할 수 있어요.');
+    if (experiment.status === 'running') startAt = existing?.start_at ?? experiment.started_at ?? new Date().toISOString();
     const start = Date.parse(startAt);
     const end = Date.parse(endAt);
     if (!Number.isFinite(start) || !Number.isFinite(end)) throw new HttpError(400, '시작·종료 시각을 입력해 주세요.');
     const days = PERIODS * configOf(experiment).daysPerPeriod;
-    if (end - start < days * 60_000) throw new HttpError(400, `종료는 시작보다 ${days}분 이상 뒤여야 해요(가상일 하나에 최소 1분).`);
+    if (solo ? end <= start : end - start < days * 60_000) throw new HttpError(400, solo ? '종료는 시작보다 뒤여야 해요.' : `종료는 시작보다 ${days}분 이상 뒤여야 해요(가상일 하나에 최소 1분).`);
     if (end <= Date.now()) throw new HttpError(400, '종료 시각이 이미 지났어요.');
     for (const other of store.all<ScheduleRow & { name: string }>(
       `SELECT s.*, e.name FROM schedules s JOIN experiments e ON e.id = s.experiment_id WHERE s.experiment_id != ? AND e.status != 'completed'`, experimentId,
@@ -47,7 +51,7 @@ export function setSchedule(store: Store, experimentId: number, startAt: string,
     const active = Number(store.meta('active_experiment') ?? 0);
     const activeStatus = active ? store.get<{ status: string }>('SELECT status FROM experiments WHERE id = ?', active)?.status : undefined;
     if (activeStatus !== 'running' && activeStatus !== 'intermission') store.setMeta('active_experiment', String(experimentId));
-    appendEvent(store, { experimentId, actor, type: 'schedule_set', payload: { ...row, virtualDays: days, minutesPerDay: Math.round((end - start) / days / 6000) / 10 } });
+    appendEvent(store, { experimentId, actor, type: existing ? 'schedule_changed' : 'schedule_set', payload: { ...row, before: existing ? { start_at: existing.start_at, end_at: existing.end_at } : null, mode: solo ? 'solo' : 'shared', ...(solo ? {} : { virtualDays: days, minutesPerDay: Math.round((end - start) / days / 6000) / 10 }) } });
     return scheduleOf(store, experimentId)!;
   });
 }
@@ -68,6 +72,21 @@ export function syncSchedules(store: Store, now = Date.now()) {
   for (const schedule of rows) {
     if (now < Date.parse(schedule.start_at)) continue;
     try {
+      const target = loadExperiment(store, schedule.experiment_id);
+      if (configOf(target).mode === 'solo') {
+        // 개인 진행: 시작 시각에 기간을 열고, 종료 시각에 닫습니다. 날짜는 참가자가 각자 넘깁니다.
+        if (target.status === 'setup') {
+          store.setMeta('active_experiment', String(target.id));
+          startExperiment(store, target.id, 'schedule');
+          changed.push(target.id);
+        }
+        if (now >= Date.parse(schedule.end_at) && loadExperiment(store, target.id).status === 'running') {
+          endExperiment(store, target.id, '예약한 종료 시각', 'schedule');
+          changed.push(target.id);
+        }
+        if (schedule.last_error) store.run('UPDATE schedules SET last_error = NULL WHERE experiment_id = ?', schedule.experiment_id);
+        continue;
+      }
       let moved = false;
       for (let guard = 0; guard < 200; guard++) {
         const experiment = loadExperiment(store, schedule.experiment_id);
@@ -111,7 +130,10 @@ export function nextScheduleAt(store: Store, now = Date.now()) {
   for (const schedule of store.all<ScheduleRow & { config: string; status: string }>(
     `SELECT s.*, e.config, e.status FROM schedules s JOIN experiments e ON e.id = s.experiment_id WHERE e.status != 'completed'`,
   )) {
-    const at = scheduleTimeline(schedule, (JSON.parse(schedule.config) as { daysPerPeriod: number }).daysPerPeriod, now).nextAt;
+    const config = JSON.parse(schedule.config) as { daysPerPeriod: number; mode?: string };
+    const at = config.mode === 'solo'
+      ? (Date.parse(schedule.start_at) > now ? schedule.start_at : schedule.end_at)
+      : scheduleTimeline(schedule, config.daysPerPeriod, now).nextAt;
     const time = at ? Date.parse(at) : Date.parse(schedule.end_at);
     if (time > now && (next === undefined || time < next)) next = time;
   }

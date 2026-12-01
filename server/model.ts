@@ -130,7 +130,14 @@ export function configOf(experiment: ExperimentRow): ExperimentConfig {
 }
 
 export function martsOf(store: Store, experimentId: number) {
-  return store.all<MartRow>('SELECT * FROM marts WHERE experiment_id = ? ORDER BY code', experimentId);
+  return store.all<MartRow>('SELECT * FROM marts WHERE experiment_id = ? AND id NOT IN (SELECT mart_id FROM personal_marts) ORDER BY code', experimentId);
+}
+
+/** 그룹 마트와 그 그룹에 속한 개인 마트를 함께 고르는 SQL 조건. 매개변수로 그룹 마트 id를 두 번 넘깁니다. */
+export const MART_SCOPE = '(mart_id = ? OR mart_id IN (SELECT mart_id FROM personal_marts WHERE group_mart_id = ?))';
+
+export function isSolo(config: ExperimentConfig) {
+  return config.mode === 'solo';
 }
 
 export function productsOf(store: Store, experimentId: number) {

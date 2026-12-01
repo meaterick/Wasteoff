@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Boxes, Store } from 'lucide-react';
+import { Boxes, Store, Users } from 'lucide-react';
 import { policyFor } from '../../shared/pricing.ts';
 import { api } from '../../src/api';
 import type { Dashboard } from '../types';
@@ -20,6 +20,7 @@ export function DashboardPanel({ id, tick }: { id: number; tick: number }) {
 
   if (error) return <Banner tone="error"><p>{error}</p></Banner>;
   if (!data) return <p className="loading" role="status">불러오는 중…</p>;
+  if (data.progress) return <SoloDashboard data={data} query={query} onQuery={setQuery} />;
   const { experiment } = data;
   const started = experiment.period > 0;
   const products = data.products.filter(product => (!freshOnly || product.perishable) && product.name.includes(query.trim()));
@@ -84,6 +85,60 @@ export function DashboardPanel({ id, tick }: { id: number; tick: number }) {
           </div>
         </Card>
       ) : <Banner><p>시작하면 재고가 여기에 실시간으로 보여요. 참가자에게 사이트 주소를 알려 구글로 등록하게 한 뒤, 지금 시작하거나 일정을 예약하세요.</p></Banner>}
+    </div>
+  );
+}
+
+const stateLabel = { running: '진행 중', intermission: '기간 사이', completed: '완료' } as const;
+
+/** 개인 진행: 그룹 요약과 참가자별 진행 상황 */
+function SoloDashboard({ data, query, onQuery }: { data: Dashboard; query: string; onQuery: (value: string) => void }) {
+  const rows = (data.progress ?? []).filter(row => (row.code + (row.email ?? '')).toLowerCase().includes(query.trim().toLowerCase()));
+  const total = data.config.daysPerPeriod * 2;
+  return (
+    <div className="stack">
+      <div className="mart-grid">
+        {data.marts.map(mart => {
+          const members = (data.progress ?? []).filter(row => row.group_code === mart.group_code);
+          return (
+            <Card key={mart.id} title={`그룹 ${mart.group_code}`} icon={Store} sub={mart.sequence === 'DP' ? '1기간 할인 → 2기간 포인트' : '1기간 포인트 → 2기간 할인'}>
+              <div className="tile-grid">
+                <StatTile label="참가자" value={`${members.length}명`} />
+                <StatTile label="완료" value={`${members.filter(row => row.status === 'completed').length}명`} progress={members.length ? members.filter(row => row.status === 'completed').length / members.length : 0} />
+                <StatTile label="결제" value={`${members.reduce((sum, row) => sum + row.orders, 0)}건`} sub={won(members.reduce((sum, row) => sum + row.spent, 0))} />
+                <StatTile label="폐기" value={`${members.reduce((sum, row) => sum + row.waste, 0)}개`} sub="가상 구매자 몫 포함" />
+              </div>
+            </Card>
+          );
+        })}
+      </div>
+      <Card title="참가자별 진행" icon={Users} flush sub="참가자마다 개인 마트에서 자기 속도로 진행해요."
+        actions={<FilterField value={query} onChange={onQuery} placeholder="코드·이메일로 필터" />}>
+        <div className="table-wrap">
+          <table className="table table--dense">
+            <thead><tr><th scope="col">코드</th><th scope="col">구글 계정</th><th scope="col">그룹</th><th scope="col">진행</th><th scope="col" className="num">속도</th><th scope="col" className="num">결제</th><th scope="col" className="num">폐기</th></tr></thead>
+            <tbody>
+              {rows.map(row => {
+                const done = row.period ? (row.period - 1) * data.config.daysPerPeriod + (row.status === 'intermission' || row.status === 'completed' ? data.config.daysPerPeriod : (row.day ?? 1) - 1) : 0;
+                return (
+                  <tr key={row.participant_id}>
+                    <th scope="row" className="tabular">{row.code}</th>
+                    <td className="muted">{row.email ?? '—'}</td>
+                    <td>{row.group_code ?? <span className="muted">시작 전</span>}</td>
+                    <td>{row.status
+                      ? <span className="progress-cell"><span>{row.status === 'running' ? `${row.period}기간 ${row.day}일차` : stateLabel[row.status]}</span><span className="progress" aria-hidden="true"><span style={{ width: `${Math.round(done / total * 100)}%` }} /></span></span>
+                      : <span className="muted">시작 전</span>}</td>
+                    <td className="num">{row.speed ? `${row.speed}×` : '—'}</td>
+                    <td className="num">{row.orders}건 <small>{won(row.spent)}</small></td>
+                    <td className="num">{row.waste}개</td>
+                  </tr>
+                );
+              })}
+              {rows.length === 0 && <tr><td colSpan={7} className="muted">{(data.progress ?? []).length ? '조건에 맞는 참가자가 없어요.' : '아직 참가자가 없어요. 사이트 주소를 알려 구글로 로그인하게 하세요.'}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </Card>
     </div>
   );
 }

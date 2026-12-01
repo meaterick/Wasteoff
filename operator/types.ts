@@ -33,14 +33,17 @@ export type Detail = {
   discountRules: DiscountRule[];
   missions: MissionRow[];
   participants: ParticipantRow[];
-  schedule: { startAt: string; endAt: string; nextAt: string | null; minutesPerDay: number; error: string | null } | null;
+  schedule: { startAt: string; endAt: string; nextAt: string | null; minutesPerDay: number | null; error: string | null } | null;
+  soloCounts: { joined: number; running: number; intermission: number; completed: number } | null;
   locked: boolean;
   active: boolean;
   calibrations: Calibration[];
 };
 
 export type DashboardLot = { id: number; productId: number; sku: string; status: string; arrivalDay: number; expiryDay: number; received: number; onHand: number; available: number; discountRate: number; pointRate: number };
+export type SoloProgress = { participant_id: number; code: string; email: string | null; group_code: string | null; sequence: string | null; status: 'running' | 'intermission' | 'completed' | null; period: number | null; day: number | null; speed: number | null; started_at: string | null; finished_at: string | null; orders: number; spent: number; waste: number };
 export type Dashboard = {
+  progress?: SoloProgress[] | null;
   experiment: ExperimentRow;
   config: ExperimentConfig;
   date: string | null;

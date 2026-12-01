@@ -121,7 +121,52 @@ const when = new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric'
 const duration = (minutes: number) => minutes >= 1440 && minutes % 1440 === 0 ? `${minutes / 1440}일`
   : minutes >= 60 ? `${Math.floor(minutes / 60)}시간${minutes % 60 ? ` ${Math.round(minutes % 60)}분` : ''}` : `${Math.round(minutes)}분`;
 
+function SoloLifecycle({ detail, onConfirm, onActivate, onSchedule }: { detail: Detail; onConfirm: (confirm: Confirm) => void; onActivate: () => void; onSchedule: () => void }) {
+  const { experiment, participants, schedule, soloCounts, config } = detail;
+  const base = `/api/operator/experiments/${experiment.id}`;
+  const stage = experiment.status === 'setup' ? 0 : experiment.status === 'completed' ? 2 : 1;
+  const counts = soloCounts ?? { joined: 0, running: 0, intermission: 0, completed: 0 };
+  return (
+    <section className="card lifecycle" aria-label="실험 진행">
+      <div className="lifecycle-main">
+        <ol className="stepper lifecycle-steps">
+          {['준비', '참여 기간', '완료'].map((label, index) => (
+            <li key={label} className={index < stage ? 'is-done' : index === stage ? 'is-current' : undefined} aria-current={index === stage ? 'step' : undefined}>
+              <span className="step-dot">{index < stage ? <Check aria-hidden="true" /> : index + 1}</span><span>{label}</span>
+            </li>
+          ))}
+        </ol>
+        <div className="lifecycle-actions">
+          {!detail.active && experiment.status !== 'completed' && <button type="button" className="btn btn-outline" onClick={onActivate}><MonitorPlay /> 이 실험으로 모집</button>}
+          {experiment.status !== 'completed' && <button type="button" className="btn btn-outline" onClick={onSchedule}><Clock /> {experiment.status === 'running' ? '기간 조정' : schedule ? '기간' : '기간 예약'}</button>}
+          {experiment.status === 'running' && <button type="button" className="btn btn-danger" onClick={() => onConfirm({
+            title: '참여 기간 닫기', label: '닫기', withReason: true, danger: true,
+            body: '지금 기간을 닫습니다. 진행 중인 참가자는 그날까지 기록되고 더는 장을 볼 수 없어요. 되돌릴 수 없어요.',
+            action: reason => api('POST', `${base}/end`, { reason }),
+          })}><Square /> 닫기</button>}
+          {experiment.status === 'setup' && <button type="button" className="btn btn-primary" onClick={() => onConfirm({
+            title: '참여 기간 열기', label: '열기',
+            body: '설정을 고정하고 지금부터 참가자가 각자 시작할 수 있게 합니다. 기간 중에도 새 참가자를 받아요.',
+            action: () => api('POST', `${base}/start`, {}),
+          })}><Play /> 지금 열기</button>}
+        </div>
+      </div>
+      <dl className="lifecycle-facts">
+        <div><dt>진행 방식</dt><dd>개인 진행 <span className="muted">· 하루 기본 {config.dayMinutes ?? 3}분</span></dd></div>
+        <div><dt>등록</dt><dd>{participants.length}명</dd></div>
+        {experiment.status !== 'setup' && <>
+          <div><dt>진행 중</dt><dd>{counts.running + counts.intermission}명</dd></div>
+          <div><dt>완료</dt><dd>{counts.completed}명</dd></div>
+        </>}
+        {schedule && <div><dt>{experiment.status === 'setup' ? '기간' : '마감'}</dt><dd>{experiment.status === 'setup' ? `${when.format(new Date(schedule.startAt))} ~ ` : ''}{when.format(new Date(schedule.endAt))}</dd></div>}
+      </dl>
+      {schedule?.error && <Banner tone="error"><p>예약한 시각에 진행하지 못했어요: {schedule.error}</p></Banner>}
+    </section>
+  );
+}
+
 function Lifecycle({ detail, onConfirm, onActivate, onSchedule }: { detail: Detail; onConfirm: (confirm: Confirm) => void; onActivate: () => void; onSchedule: () => void }) {
+  if (detail.config.mode === 'solo') return <SoloLifecycle detail={detail} onConfirm={onConfirm} onActivate={onActivate} onSchedule={onSchedule} />;
   const { experiment, config, marts, participants, schedule } = detail;
   const base = `/api/operator/experiments/${experiment.id}`;
   const unassigned = participants.filter(participant => !participant.mart_id).length;
@@ -194,7 +239,7 @@ function Lifecycle({ detail, onConfirm, onActivate, onSchedule }: { detail: Deta
           <div><dt>참가자</dt><dd>{participants.length}명{unassigned > 0 && participants.length > unassigned ? <span className="muted"> (미배정 {unassigned})</span> : null}</dd></div>
           {marts.map(mart => <div key={mart.id}><dt>{mart.name}</dt><dd>{mart.sequence === 'DP' ? '할인 → 포인트' : '포인트 → 할인'}</dd></div>)}
         </>}
-        {schedule && <div><dt>자동 진행</dt><dd>{when.format(new Date(schedule.startAt))} ~ {when.format(new Date(schedule.endAt))} <span className="muted">· 하루 {duration(schedule.minutesPerDay)}</span></dd></div>}
+        {schedule && <div><dt>자동 진행</dt><dd>{when.format(new Date(schedule.startAt))} ~ {when.format(new Date(schedule.endAt))} <span className="muted">· 하루 {duration(schedule.minutesPerDay ?? 0)}</span></dd></div>}
         {schedule?.nextAt && live && <div><dt>다음 전환</dt><dd>{when.format(new Date(schedule.nextAt))}</dd></div>}
       </dl>
       {schedule?.error && <Banner tone="error"><p>예약한 시각에 진행하지 못했어요: {schedule.error}</p></Banner>}
@@ -207,7 +252,63 @@ function toLocalInput(date: Date) {
   return shifted.toISOString().slice(0, 16);
 }
 
-function ScheduleModal({ detail, onClose, onDone }: { detail: Detail; onClose: () => void; onDone: (message: string) => void }) {
+function SoloScheduleModal({ detail, onClose, onDone }: { detail: Detail; onClose: () => void; onDone: (message: string) => void }) {
+  const base = `/api/operator/experiments/${detail.experiment.id}`;
+  const running = detail.experiment.status === 'running';
+  const nextHour = new Date(Math.ceil(Date.now() / 3600_000) * 3600_000);
+  const [start, setStart] = useState(toLocalInput(detail.schedule ? new Date(detail.schedule.startAt) : running ? new Date(detail.experiment.started_at ?? Date.now()) : nextHour));
+  const [end, setEnd] = useState(toLocalInput(detail.schedule ? new Date(detail.schedule.endAt) : new Date((running ? Date.now() : nextHour.getTime()) + 7 * 86_400_000)));
+  const [error, setError] = useState('');
+  const shift = (ms: number) => setEnd(toLocalInput(new Date(new Date(end).getTime() + ms)));
+  const hours = (new Date(end).getTime() - Math.max(Date.now(), new Date(start).getTime())) / 3600_000;
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    try {
+      await api('PUT', `${base}/schedule`, { startAt: new Date(start).toISOString(), endAt: new Date(end).toISOString() });
+      onDone(running ? '마감 시각을 바꿨어요.' : '기간을 예약했어요.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '저장하지 못했어요.');
+    }
+  }
+  async function cancel() {
+    try {
+      await api('DELETE', `${base}/schedule`, {});
+      onDone('예약을 취소했어요.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '취소하지 못했어요.');
+    }
+  }
+  return (
+    <Modal title={running ? '참여 기간 조정' : '참여 기간'} detail={running ? '마감 시각을 늘리거나 줄일 수 있어요. 마감되면 진행 중인 참가자도 멈춰요.' : '시작 시각에 기간이 열리고 마감 시각에 닫혀요. 그 사이 참가자는 각자 원하는 속도로 진행해요.'} onClose={onClose}>
+      <form className="form-grid" onSubmit={save}>
+        <label className="field">시작<input type="datetime-local" value={start} onChange={event => setStart(event.target.value)} required disabled={running} /></label>
+        <label className="field">마감<input type="datetime-local" value={end} onChange={event => setEnd(event.target.value)} required /></label>
+        <div className="field field--wide">빠르게 조정
+          <div className="button-row">
+            {([[-86_400_000, '−1일'], [-3_600_000, '−1시간'], [3_600_000, '+1시간'], [86_400_000, '+1일'], [7 * 86_400_000, '+7일']] as const).map(([ms, label]) => (
+              <button key={label} type="button" className="btn btn-outline btn-small" onClick={() => shift(ms)}>{label}</button>
+            ))}
+          </div>
+        </div>
+        <p className="field--wide muted">{hours > 0 ? `${running ? '지금부터 ' : ''}마감까지 ${duration(Math.round(hours * 60))}` : '마감은 시작과 지금보다 뒤여야 해요.'}</p>
+        {error && <div className="field--wide"><Banner tone="error"><p>{error}</p></Banner></div>}
+        <div className="dialog-actions field--wide">
+          {detail.schedule && !running && <button type="button" className="btn btn-danger" onClick={() => void cancel()}>예약 취소</button>}
+          <span className="appbar-spacer" />
+          <button type="button" className="btn btn-text" onClick={onClose}>닫기</button>
+          <button className="btn btn-primary">{running ? '마감 변경' : '저장'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ScheduleModal(props: { detail: Detail; onClose: () => void; onDone: (message: string) => void }) {
+  return props.detail.config.mode === 'solo' ? <SoloScheduleModal {...props} /> : <SharedScheduleModal {...props} />;
+}
+
+function SharedScheduleModal({ detail, onClose, onDone }: { detail: Detail; onClose: () => void; onDone: (message: string) => void }) {
   const base = `/api/operator/experiments/${detail.experiment.id}`;
   const days = detail.config.daysPerPeriod * 2;
   const editable = detail.experiment.status === 'setup';
