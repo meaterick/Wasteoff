@@ -5,7 +5,7 @@ import {
 import { departments, type Destination, type Item } from './catalog';
 import type { Pose } from './market/layout';
 import type { ShelfTag } from './market/textures';
-import { aimLabel, mountWorld, type CameraMode, type Movement } from './market/view';
+import { aimLabel, defaultQuality, mountWorld, type CameraMode, type Movement, type Quality } from './market/view';
 import type { OtherShopper, Target } from './market/world';
 
 export type Navigation = { destination: Destination; sequence: number };
@@ -41,6 +41,19 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
   const [aim, setAim] = useState<Target | null>(null);
   const [failed, setFailed] = useState(false);
   const [help, setHelp] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [quality, setQuality] = useState<Quality>(() => {
+    try { return (localStorage.getItem('wasteoff-quality') as Quality | null) ?? defaultQuality(); } catch { return defaultQuality(); }
+  });
+  useEffect(() => {
+    world.current?.setQuality(quality);
+    try { localStorage.setItem('wasteoff-quality', quality); } catch { /* 저장 못 해도 동작 */ }
+  }, [quality]);
+  useEffect(() => {
+    const change = () => setLocked(document.pointerLockElement === canvas.current);
+    document.addEventListener('pointerlockchange', change);
+    return () => document.removeEventListener('pointerlockchange', change);
+  }, []);
 
   useEffect(() => { inspect.current = onInspect; }, [onInspect]);
   useEffect(() => { pose.current = onPose; }, [onPose]);
@@ -54,7 +67,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
     try {
       world.current = mountWorld({
         canvas: canvas.current!, viewport: viewport.current!, items, onPose: next => pose.current(next), onAim: setAim,
-        onInspect: target => inspect.current(target), onMode: () => toggle.current(), onLost: lost,
+        onInspect: target => inspect.current(target), onMode: () => toggle.current(), onLost: lost, quality,
       });
     } catch {
       lost();
@@ -105,6 +118,8 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
       ) : (
         <>
           <span className={'reticle' + (aim ? ' reticle--active' : '')} aria-hidden="true" />
+          {!locked && mode === 'first' && !help && !paused && <button type="button" className="play-hint" onClick={() => void world.current?.lock()}>
+            <Mouse size={16} aria-hidden="true" /> 클릭해서 매장 둘러보기 <small>WASD 이동 · Shift 달리기 · E 집기 · Esc 해제</small></button>}
           {!!targetName && <button className="aim-action" type="button" onClick={() => world.current?.interact()}>
             <kbd>E</kbd> {targetName} <ChevronRight size={15} aria-hidden="true" />
           </button>}
@@ -128,17 +143,22 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
             ))}
           </div>
           <div className="scene-foot">
-            <div className="key-legend"><Keyboard size={17} aria-hidden="true" /><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동</span><span><kbd>E</kbd> 선택</span></div>
+            <div className="key-legend"><Keyboard size={17} aria-hidden="true" /><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동</span><span><kbd>Shift</kbd> 달리기</span><span><kbd>Space</kbd> 점프</span><span><kbd>C</kbd> 앉기</span><span><kbd>E</kbd> 집기</span></div>
             <div className="scene-tools">
               <button type="button" className="lock-button" onClick={() => void world.current?.lock()}
                 title="마우스 고정 · Esc로 해제" aria-label="마우스 고정"><Crosshair size={17} /></button>
+              <label className="quality-select"><span className="sr-only">그래픽 품질</span>
+                <select value={quality} onChange={event => setQuality(event.target.value as Quality)} aria-label="그래픽 품질">
+                  <option value="high">그래픽 높음</option><option value="medium">그래픽 보통</option><option value="low">그래픽 낮음</option>
+                </select></label>
               <button type="button" aria-expanded={help} onClick={() => setHelp(!help)}><Hand size={15} /> 조작</button>
             </div>
           </div>
           {help && <div className="scene-help">
             <strong>매장 조작</strong>
-            <p><Keyboard size={15} /> WASD 또는 방향키로 이동 · E로 선택 · V로 시점 전환</p>
-            <p><Mouse size={15} /> 마우스를 드래그하거나 고정해 시선을 옮겨요.</p>
+            <p><Mouse size={15} /> 화면을 클릭하면 마우스가 잠겨 게임처럼 시선을 돌려요. Esc로 풀어요.</p>
+            <p><Keyboard size={15} /> WASD 이동 · Shift 달리기 · Space 점프 · C 앉기 · E 또는 클릭으로 상품 집기 · V 시점 전환</p>
+            <p><Box size={15} /> 그래픽이 버벅이면 오른쪽 아래에서 그래픽 품질을 낮추세요.</p>
             <p><Hand size={15} /> 터치 화면은 방향 버튼으로 걷고, 화면을 밀어 둘러봐요.</p>
             <button type="button" onClick={() => { setHelp(false); canvas.current?.focus({ preventScroll: true }); }}>매장으로 돌아가기</button>
           </div>}

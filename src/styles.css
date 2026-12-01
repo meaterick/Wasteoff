@@ -185,3 +185,10 @@ kbd { display: inline-grid; place-items: center; min-width: 1.4rem; height: 1.4r
   .solo-clock { gap: 10px; }
   .solo-clock .btn { flex: 1; }
 }
+
+/* 게임식 조작 안내와 품질 선택 */
+.play-hint { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); display: grid; justify-items: center; gap: 2px; padding: 10px 16px; border: 0; border-radius: var(--radius); background: rgba(15, 20, 26, .72); color: #f4f5f7; font-weight: 650; backdrop-filter: blur(4px); pointer-events: auto; }
+.play-hint svg { margin-bottom: 2px; }
+.play-hint small { font-weight: 500; color: #c9ced6; font-size: .75rem; }
+.quality-select select { min-height: 32px; border: 0; background: transparent; color: var(--text-2); font-weight: 600; font-size: .8125rem; padding: 0 6px; }
+@media (pointer: coarse) { .play-hint { display: none; } }

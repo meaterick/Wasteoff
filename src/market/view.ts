@@ -1,18 +1,36 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { Destination, Item } from '../catalog';
 import { cameraClear, colliders, destinations, fixtures, room, walk, type Pose } from './layout';
 import type { ShelfTag } from './textures';
 import { buildWorld, type OtherShopper, type Target } from './world';
 
 export type CameraMode = 'first' | 'third';
+/** 그래픽 품질. high: GPU 후처리(앰비언트 오클루전·블룸)와 고해상도 그림자, low: 후처리 없음 */
+export type Quality = 'high' | 'medium' | 'low';
+
+/** 기기에 맞는 기본 품질: 터치 기기나 코어가 적은 기기는 낮춥니다. */
+export function defaultQuality(): Quality {
+  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4;
+  if (coarse) return cores >= 8 ? 'medium' : 'low';
+  return cores >= 6 ? 'high' : 'medium';
+}
 export type Movement = 'forward' | 'back' | 'left' | 'right';
 type Keys = Record<Movement, string[]>;
 const moveKeys: Keys = {
   forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'],
   left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
 };
-const navigationKeys = new Set(Object.values(moveKeys).flat().concat('KeyE', 'ShiftLeft', 'ShiftRight', 'KeyV'));
-const reach = 2.60;
+const navigationKeys = new Set(Object.values(moveKeys).flat().concat('KeyE', 'ShiftLeft', 'ShiftRight', 'KeyV', 'Space', 'KeyC', 'ControlLeft'));
+const reach = 2.80;
+const EYE = 1.63;
+const CROUCH_EYE = 1.12;
 const interactables = Object.entries(fixtures).map(([id, fixture]) => ({
   id: id as Destination, x: fixture.x, z: fixture.z, width: fixture.width, depth: fixture.depth,
 }));
@@ -26,6 +44,7 @@ type Options = {
   onInspect: (target: Target) => void;
   onMode: () => void;
   onLost: () => void;
+  quality?: Quality;
 };
 
 function targetId(target: Target | null) {
@@ -33,25 +52,29 @@ function targetId(target: Target | null) {
   return target.type === 'item' ? target.sku : target.id;
 }
 
-export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, onMode, onLost }: Options) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.55));
+export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, onMode, onLost, quality: initialQuality = defaultQuality() }: Options) {
+  // 외장·고성능 GPU를 우선 요청하고, 톤 매핑·환경 반사·그림자·후처리를 GPU에서 처리합니다.
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
-  renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.toneMappingExposure = 1.03;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.86;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#111c28');
-  scene.fog = new THREE.Fog('#182530', 21, 41);
-  scene.add(new THREE.HemisphereLight('#fffaf0', '#bcc5b9', 1.54));
-  const overhead = new THREE.DirectionalLight('#fff9eb', 2.05);
-  overhead.position.set(-1.8, 7, 3.6);
+  scene.background = new THREE.Color('#0f1a24');
+  scene.fog = new THREE.Fog('#16222d', 34, 70);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environment = environment;
+  scene.environmentIntensity = 0.32;
+  scene.add(new THREE.HemisphereLight('#fff6e8', '#8d978c', 0.95));
+  const overhead = new THREE.DirectionalLight('#fff4e0', 1.9);
+  overhead.position.set(-3, 11, 5);
   overhead.castShadow = true;
-  overhead.shadow.mapSize.set(1536, 1536);
-  Object.assign(overhead.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: .50, far: 22 });
+  overhead.shadow.mapSize.set(2048, 2048);
+  Object.assign(overhead.shadow.camera, { left: -room.right - 1, right: room.right + 1, top: room.front + 1, bottom: room.rear - 1, near: .50, far: 32 });
   overhead.shadow.normalBias = .021;
   overhead.shadow.bias = -.00030;
   overhead.shadow.radius = 2;
@@ -64,7 +87,35 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   const world = buildWorld(scene, items, () => { dirty = true; });
   let others: (OtherShopper & { shownX: number; shownZ: number; shownYaw: number })[] = [];
   let lastPose = { x: NaN, z: NaN, yaw: NaN, at: 0 };
-  const camera = new THREE.PerspectiveCamera(61, 1, .055, 47);
+  const camera = new THREE.PerspectiveCamera(66, 1, .055, 90);
+
+  // 후처리: 앰비언트 오클루전(구석·진열대 사이 그늘)과 조명 번짐. 품질에 따라 켜고 끕니다.
+  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  const composer = new EffectComposer(renderer, target);
+  composer.addPass(new RenderPass(scene, camera));
+  const ao = new GTAOPass(scene, camera, 1, 1);
+  ao.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.4, thickness: 1.2, scale: 1.0, samples: 12 });
+  ao.blendIntensity = 0.85;
+  composer.addPass(ao);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0.5, 0.92);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+  let quality: Quality = initialQuality;
+  function applyQuality() {
+    const ratio = Math.min(window.devicePixelRatio || 1, quality === 'high' ? 2 : quality === 'medium' ? 1.5 : 1);
+    renderer.setPixelRatio(ratio);
+    composer.setPixelRatio(ratio);
+    ao.enabled = quality === 'high';
+    bloom.enabled = quality !== 'low';
+    const size = quality === 'high' ? 4096 : quality === 'medium' ? 2048 : 1024;
+    if (overhead.shadow.mapSize.x !== size) {
+      overhead.shadow.mapSize.set(size, size);
+      overhead.shadow.map?.dispose();
+      overhead.shadow.map = null as unknown as THREE.WebGLRenderTarget;
+    }
+    renderer.shadowMap.needsUpdate = true;
+    dirty = true;
+  }
   const position: Pose = { ...destinations.entrance };
   const ray = new THREE.Raycaster();
   const cursor = new THREE.Vector2();
@@ -77,6 +128,12 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   const touch = new Set<Movement>();
   let mode: CameraMode = 'first';
   let pitch = -.052;
+  // FPS식 이동: 속도는 가속·감속으로 부드럽게, 점프·앉기·달리기·걸을 때 시야 흔들림
+  const velocity = { x: 0, z: 0 };
+  let height = 0;
+  let vertical = 0;
+  let eye = EYE;
+  let fovKick = 0;
   let paused = false;
   let carrying = false;
   let doorOpen = 1;
@@ -88,16 +145,20 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   let disposed = false;
   let drag: { id: number; x: number; y: number; distance: number } | undefined;
 
+  let sensitivity = .0022;
   const has = (direction: Movement) => touch.has(direction) || moveKeys[direction].some(key => keys.has(key));
 
   function projectCamera() {
     const fx = Math.sin(position.yaw);
     const fz = -Math.cos(position.yaw);
     const pitchCos = Math.cos(pitch);
-    const eye = 1.63;
+    const speed = Math.hypot(velocity.x, velocity.z);
+    const bob = height > 0 ? 0 : Math.sin(phase) * .028 * Math.min(1, speed / 2.6);
+    const view = eye + height + bob;
     if (mode === 'first') {
-      camera.position.set(position.x, eye, position.z);
-      camera.lookAt(position.x + fx * pitchCos, eye + Math.sin(pitch), position.z + fz * pitchCos);
+      camera.position.set(position.x, view, position.z);
+      camera.lookAt(position.x + fx * pitchCos, view + Math.sin(pitch), position.z + fz * pitchCos);
+      camera.rotateZ(Math.cos(phase * .5) * .006 * Math.min(1, speed / 2.6));
     } else {
       const camY = 2.40;
       const shoulderX = -fz * .34;
@@ -110,7 +171,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
         distance = candidate;
       }
       camera.position.set(position.x - fx * distance + shoulderX, camY, position.z - fz * distance + shoulderZ);
-      camera.lookAt(position.x + fx * 1.4, eye + Math.sin(pitch) * 3.8 - .16, position.z + fz * 1.4);
+      camera.lookAt(position.x + fx * 1.4, EYE + Math.sin(pitch) * 3.8 - .16, position.z + fz * 1.4);
     }
     camera.updateMatrixWorld();
   }
@@ -162,11 +223,16 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     if (!width || !height) return;
     const aspect = width / height;
     camera.aspect = aspect;
-    camera.fov = aspect < .92 ? 72 : 61;
+    baseFov = aspect < .92 ? 76 : 66;
+    camera.fov = baseFov + fovKick;
     dirty = true;
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
+    composer.setSize(width, height);
+    ao.setSize(width, height);
   }
+  let baseFov = 66;
+  applyQuality();
   const observer = new ResizeObserver(resize);
   observer.observe(viewport);
   resize();
@@ -181,17 +247,44 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     const forward = paused ? 0 : Number(has('forward')) - Number(has('back'));
     const side = paused ? 0 : Number(has('right')) - Number(has('left'));
     const magnitude = Math.hypot(forward, side);
+    const crouching = !paused && (keys.has('KeyC') || keys.has('ControlLeft'));
+    const sprint = !crouching && magnitude > 0 && forward > 0 && (keys.has('ShiftLeft') || keys.has('ShiftRight'));
+    const topSpeed = crouching ? 1.35 : sprint ? 4.8 : 2.7;
+    const sin = Math.sin(position.yaw);
+    const cos = Math.cos(position.yaw);
+    const wantX = magnitude ? (sin * forward + cos * side) / magnitude * topSpeed : 0;
+    const wantZ = magnitude ? (-cos * forward + sin * side) / magnitude * topSpeed : 0;
+    // 땅에서는 빨리 붙고(가속 12/s, 멈춤 14/s), 공중에서는 조금만 조정합니다.
+    const grip = height > 0 ? 2 : magnitude ? 12 : 14;
+    const blend = 1 - Math.exp(-grip * dt);
+    velocity.x += (wantX - velocity.x) * blend;
+    velocity.z += (wantZ - velocity.z) * blend;
+    if (Math.abs(velocity.x) < .003) velocity.x = 0;
+    if (Math.abs(velocity.z) < .003) velocity.z = 0;
     let walking = 0;
-    if (magnitude) {
-      const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
-      const step = (sprint ? 3.66 : 2.20) * dt / magnitude;
-      const sin = Math.sin(position.yaw);
-      const cos = Math.cos(position.yaw);
-      const next = walk(position, (sin * forward + cos * side) * step, (-cos * forward + sin * side) * step);
+    if (velocity.x || velocity.z) {
+      const next = walk(position, velocity.x * dt, velocity.z * dt);
+      if (next.x === position.x) velocity.x = 0;
+      if (next.z === position.z) velocity.z = 0;
       walking = Number(next.x !== position.x || next.z !== position.z);
       position.x = next.x;
       position.z = next.z;
-      phase += dt * (sprint ? 12 : 8);
+      phase += dt * Math.hypot(velocity.x, velocity.z) * 3.4;
+    }
+    if (height > 0 || vertical > 0) {
+      vertical -= 9.8 * dt;
+      height = Math.max(0, height + vertical * dt);
+      if (height === 0) vertical = 0;
+      walking = 1;
+    }
+    const eyeTarget = crouching ? CROUCH_EYE : EYE;
+    if (Math.abs(eye - eyeTarget) > .002) { eye += (eyeTarget - eye) * (1 - Math.exp(-10 * dt)); walking = 1; }
+    const kickTarget = sprint && walking ? 7 : 0;
+    if (Math.abs(fovKick - kickTarget) > .05) {
+      fovKick += (kickTarget - fovKick) * (1 - Math.exp(-6 * dt));
+      camera.fov = baseFov + fovKick;
+      camera.updateProjectionMatrix();
+      walking = 1;
     }
     const openTarget = Math.abs(position.x) < 1.85 && Math.abs(position.z - room.front) < 2.05 ? 1 : 0;
     const nextDoor = Math.abs(openTarget - doorOpen) < .012 ? openTarget
@@ -222,6 +315,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     world.player.object.visible = mode === 'third';
     world.player.object.position.set(position.x, 0, position.z);
     world.player.object.rotation.y = -position.yaw;
+    world.player.object.position.y = height;
     world.player.pose(phase, walking, carrying);
     world.playerShadow.visible = mode === 'third';
     world.playerShadow.position.set(position.x, .008, position.z);
@@ -230,7 +324,8 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       aimed = target;
       onAim(target);
     }
-    renderer.render(scene, camera);
+    if (quality === 'low') renderer.render(scene, camera);
+    else composer.render(dt);
   }
   scene.updateMatrixWorld(true);
   projectCamera();
@@ -253,6 +348,10 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       if (!event.repeat) onMode();
       return;
     }
+    if (event.code === 'Space') {
+      if (!event.repeat && height === 0) { vertical = 3.4; height = .0001; dirty = true; }
+      return;
+    }
     keys.add(event.code);
   }
   function keyUp(event: KeyboardEvent) { keys.delete(event.code); }
@@ -266,13 +365,18 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   function pointerDown(event: PointerEvent) {
     if (paused || !event.isPrimary || event.button !== 0) return;
     canvas.focus({ preventScroll: true });
+    // 마우스: 화면을 누르면 게임처럼 마우스를 잠가 시점을 돌립니다(Esc로 해제).
+    if (event.pointerType === 'mouse' && document.pointerLockElement !== canvas && mode === 'first') {
+      void Promise.resolve(canvas.requestPointerLock()).catch(() => undefined);
+      return;
+    }
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, distance: 0 };
     canvas.setPointerCapture(event.pointerId);
   }
 
   function pointerMove(event: PointerEvent) {
     if (!paused && document.pointerLockElement === canvas) {
-      look(event.movementX, event.movementY, .0027);
+      look(event.movementX, event.movementY, sensitivity);
     } else if (!paused && drag?.id === event.pointerId) {
       const dx = event.clientX - drag.x;
       const dy = event.clientY - drag.y;
@@ -311,6 +415,8 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   return {
     go(destination: Destination) {
       Object.assign(position, destinations[destination]);
+      velocity.x = 0;
+      velocity.z = 0;
       dirty = true;
       pitch = destination === 'freezer' ? -.33 : destination === 'register' ? -.15 : -.052;
       clearControls();
@@ -347,6 +453,9 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       else touch.delete(direction);
     },
     interact() { choose(); },
+    setQuality(next: Quality) { quality = next; applyQuality(); },
+    setSensitivity(next: number) { sensitivity = next; },
+    jump() { if (height === 0) { vertical = 3.4; height = .0001; dirty = true; } },
     async lock() {
       canvas.focus({ preventScroll: true });
       try { await canvas.requestPointerLock(); } catch { /* Dragging still controls the view. */ }
@@ -369,6 +478,10 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       canvas.removeEventListener('lostpointercapture', pointerEnd);
       world.dispose();
       overhead.shadow.dispose();
+      composer.dispose();
+      target.dispose();
+      environment.dispose();
+      pmrem.dispose();
       renderer.dispose();
     },
   };

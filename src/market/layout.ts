@@ -4,40 +4,57 @@ type Rectangle = { x: number; z: number; width: number; depth: number; height: n
 export type Position = { x: number; z: number };
 export type Pose = Position & { yaw: number };
 
-export const room = { left: -6.6, right: 6.6, rear: -6.6, front: 6.55, ceiling: 3.35, pavement: 9.0 };
+/** 매장 확대 배율: 바닥 가로·세로와 진열대 길이를 늘립니다(높이·상품 크기는 그대로). */
+export const S = 1.75;
+const sc = (value: number) => Math.round(value * S * 1000) / 1000;
+
+export const room = { left: sc(-6.6), right: sc(6.6), rear: sc(-6.6), front: sc(6.55), ceiling: 4.1, pavement: sc(6.55) + 2.45 };
+
+/** 진열대: 위치는 배율대로, 긴 변만 늘립니다. */
+function stretch(f: Rectangle & { rotation: number }) {
+  const longWidth = f.width >= f.depth;
+  return { ...f, x: sc(f.x), z: sc(f.z), width: longWidth ? sc(f.width) : f.width, depth: longWidth ? f.depth : sc(f.depth) };
+}
 
 export const fixtures: Record<Department, Rectangle & { rotation: number }> = {
-  fresh: { x: -3.48, z: -5.95, width: 5.45, depth: 1.05, height: 2.30, rotation: 0 },
-  drinks: { x: 3.55, z: -5.95, width: 5.25, depth: 1.05, height: 2.30, rotation: 0 },
-  rescue: { x: -5.95, z: -2.90, width: 0.94, depth: 3.60, height: 2.04, rotation: Math.PI / 2 },
-  snacks: { x: -2.21, z: -0.19, width: 1.0, depth: 4.35, height: 1.57, rotation: Math.PI / 2 },
-  noodles: { x: 2.16, z: -0.19, width: 1.0, depth: 4.35, height: 1.57, rotation: -Math.PI / 2 },
-  freezer: { x: 5.85, z: -1.53, width: 1.08, depth: 3.26, height: 1.00, rotation: -Math.PI / 2 },
+  fresh: stretch({ x: -3.48, z: -6.0, width: 5.45, depth: 1.05, height: 2.30, rotation: 0 }),
+  drinks: stretch({ x: 3.55, z: -6.0, width: 5.25, depth: 1.05, height: 2.30, rotation: 0 }),
+  rescue: stretch({ x: -6.25, z: -2.40, width: 0.94, depth: 3.60, height: 2.04, rotation: Math.PI / 2 }),
+  snacks: stretch({ x: -2.21, z: -0.19, width: 1.0, depth: 4.35, height: 1.57, rotation: Math.PI / 2 }),
+  noodles: stretch({ x: 2.16, z: -0.19, width: 1.0, depth: 4.35, height: 1.57, rotation: -Math.PI / 2 }),
+  freezer: stretch({ x: 6.15, z: -1.53, width: 1.08, depth: 3.26, height: 1.00, rotation: -Math.PI / 2 }),
 };
+// 벽에 붙는 진열대는 벽에서 띄우지 않습니다.
+fixtures.fresh.z = room.rear + fixtures.fresh.depth / 2 + .1;
+fixtures.drinks.z = room.rear + fixtures.drinks.depth / 2 + .1;
+fixtures.rescue.x = room.left + fixtures.rescue.width / 2 + .1;
+fixtures.freezer.x = room.right - fixtures.freezer.width / 2 - .1;
 
-export const counter: Rectangle = { x: 4.55, z: 4.04, width: 3.44, depth: 1.05, height: 1.18 };
+export const counter: Rectangle = { x: sc(4.55), z: sc(4.04), width: 3.44, depth: 1.05, height: 1.18 };
 export const fixturesOutside = [
-  { x: -5.88, z: 3.43, width: 0.83, depth: 2.2, height: 1.43 },
-  { x: -4.60, z: 5.80, width: 2.18, depth: 0.64, height: 0.99 },
-  { x: 5.65, z: 5.91, width: 0.84, depth: 0.79, height: 1.02 },
-  { x: -3.40, z: 8.49, width: 1.70, depth: 0.54, height: 0.89 },
+  { x: room.left + .72, z: sc(3.43), width: 0.83, depth: 2.2, height: 1.43 },
+  { x: sc(-4.60), z: room.front - .75, width: 2.18, depth: 0.64, height: 0.99 },
+  { x: room.right - .95, z: room.front - .64, width: 0.84, depth: 0.79, height: 1.02 },
+  { x: sc(-3.40), z: room.front + 1.94, width: 1.70, depth: 0.54, height: 0.89 },
 ];
 
+const front = (f: Rectangle, dx: number, dz: number, yaw: number): Pose => ({ x: Math.round((f.x + dx) * 100) / 100, z: Math.round((f.z + dz) * 100) / 100, yaw });
 export const destinations: Record<Destination, Pose> = {
-  entrance: { x: 0.05, z: 4.54, yaw: 0.10 },
-  fresh: { x: -3.42, z: -4.36, yaw: 0 },
-  drinks: { x: 3.55, z: -4.30, yaw: 0 },
-  rescue: { x: -4.35, z: -2.9, yaw: -Math.PI / 2 },
-  snacks: { x: -0.77, z: -0.14, yaw: -Math.PI / 2 },
-  noodles: { x: 0.72, z: -0.11, yaw: Math.PI / 2 },
-  freezer: { x: 4.45, z: -1.53, yaw: Math.PI / 2 },
-  register: { x: 4.48, z: 2.58, yaw: Math.PI },
+  entrance: { x: 0.05, z: room.front - 2.0, yaw: 0.10 },
+  fresh: front(fixtures.fresh, 0, 2.0, 0),
+  drinks: front(fixtures.drinks, 0, 2.0, 0),
+  rescue: front(fixtures.rescue, 1.6, 0, -Math.PI / 2),
+  snacks: front(fixtures.snacks, 1.44, 0, -Math.PI / 2),
+  noodles: front(fixtures.noodles, -1.44, 0, Math.PI / 2),
+  freezer: front(fixtures.freezer, -1.4, 0, Math.PI / 2),
+  register: front(counter, -.07, -1.46, Math.PI),
 };
 
 export const colliders: Rectangle[] = [
   ...Object.values(fixtures), counter, ...fixturesOutside,
-  { x: -3.85, z: room.front, width: 5.50, depth: 0.20, height: room.ceiling },
-  { x: 3.85, z: room.front, width: 5.50, depth: 0.20, height: room.ceiling },
+  // 앞쪽 유리벽(가운데 출입구 2.2m만 열림)
+  { x: (room.left - 1.1) / 2, z: room.front, width: -1.1 - room.left, depth: 0.20, height: room.ceiling },
+  { x: (room.right + 1.1) / 2, z: room.front, width: room.right - 1.1, depth: 0.20, height: room.ceiling },
 ];
 
 export function canStand(x: number, z: number, radius = 0.26) {

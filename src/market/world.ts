@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import atlasUrl from '../assets/package-labels.webp';
 import { departments, type Destination, type Item } from '../catalog';
 import { makeAvatar } from './avatar';
-import { counter, fixtures, room } from './layout';
+import { counter, fixtures, room, S } from './layout';
 import { canvasMap, labelMap, priceMap, repeatedSurface, signMap, type ShelfTag } from './textures';
 
 export type Target = { type: 'item'; sku: string } | { type: 'area'; id: Destination };
@@ -81,55 +81,61 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
   function surface(kind: 'porcelain' | 'pavement' | 'asphalt', u: number, v: number) {
     const map = keep(repeatedSurface(kind));
     map.repeat.set(u, v);
-    return coat('#ffffff', { map, roughness: kind === 'porcelain' ? 0.43 : 0.86 });
+    return coat('#ffffff', { map, roughness: kind === 'porcelain' ? 0.22 : 0.86, envMapIntensity: kind === 'porcelain' ? 1.4 : 1 });
   }
 
-  horizontal(floorWidth, floorDepth, surface('porcelain', 12, 12), [0, 0, (room.rear + room.front) / 2]);
-  horizontal(18, 3.75, surface('pavement', 16, 2.9), [0, -0.041, 8.35]);
-  horizontal(54, 28, surface('asphalt', 27, 14), [0, -0.15, 21.8]);
-  box(23.5, 0.12, 0.32, trim, [0, -0.092, 10.3], scene, 0.02);
-  box(floorWidth + 0.26, room.ceiling, 0.18, walls, [0, room.ceiling / 2, room.rear - 0.03]);
+  const zc = (room.rear + room.front) / 2;
+  const top = room.ceiling;
+  horizontal(floorWidth, floorDepth, surface('porcelain', floorWidth / 1.1, floorDepth / 1.1), [0, 0, zc]);
+  horizontal(floorWidth + 4.5, 3.75, surface('pavement', 16 * S, 2.9), [0, -0.041, room.front + 1.8]);
+  horizontal(54 * S, 28, surface('asphalt', 27 * S, 14), [0, -0.15, room.front + 15.25]);
+  box(floorWidth + 10, 0.12, 0.32, trim, [0, -0.092, room.front + 3.75], scene, 0.02);
+  box(floorWidth + 0.26, top, 0.18, walls, [0, top / 2, room.rear - 0.03]);
   for (const x of [room.left - .06, room.right + .06]) {
-    box(0.19, room.ceiling, floorDepth + 0.08, walls, [x, room.ceiling / 2, 0]);
-    box(0.054, 0.20, floorDepth, pine, [x < 0 ? x + 0.116 : x - 0.116, .14, 0]);
-    box(0.041, 0.09, floorDepth, green, [x < 0 ? x + 0.108 : x - 0.108, 2.79, 0]);
+    box(0.19, top, floorDepth + 0.08, walls, [x, top / 2, zc]);
+    box(0.054, 0.20, floorDepth, pine, [x < 0 ? x + 0.116 : x - 0.116, .14, zc]);
+    box(0.041, 0.09, floorDepth, green, [x < 0 ? x + 0.108 : x - 0.108, top - .56, zc]);
   }
-  box(floorWidth, .11, floorDepth + .24, coat('#f1f0e8', { emissive: '#d9d7c9', emissiveIntensity: .18 }), [0, room.ceiling + 0.045, 0], scene, 0, false);
-  for (let i = -4; i <= 4; i++) {
-    box(.018, .022, floorDepth, shades, [i * 1.45, room.ceiling - .012, 0], scene, 0, false);
-    box(floorWidth, .023, .016, shades, [0, room.ceiling - .012, i * 1.45], scene, 0, false);
+  box(floorWidth, .11, floorDepth + .24, coat('#f1f0e8', { emissive: '#d9d7c9', emissiveIntensity: .18 }), [0, top + 0.045, zc], scene, 0, false);
+  // 천장 격자와 조명: 매장 크기에 맞춰 일정 간격으로 놓습니다.
+  for (let x = Math.ceil(room.left / 1.45) * 1.45; x < room.right; x += 1.45) box(.018, .022, floorDepth, shades, [x, top - .012, zc], scene, 0, false);
+  for (let z = Math.ceil(room.rear / 1.45) * 1.45; z < room.front; z += 1.45) box(floorWidth, .023, .016, shades, [0, top - .012, z], scene, 0, false);
+  const lampXs: number[] = [];
+  const lampZs: number[] = [];
+  for (let x = room.left + 2.2; x <= room.right - 2.1; x += 3.05) lampXs.push(x);
+  for (let z = room.rear + 2.0; z <= room.front - 1.6; z += 3.1) lampZs.push(z);
+  for (const x of lampXs) for (const z of lampZs) {
+    box(0.66, .055, 1.30, trim, [x, top - .063, z], scene, 0.018, false);
+    box(0.585, .028, 1.23, light, [x, top - .104, z], scene, 0.012, false);
   }
-  for (const x of [-4.65, -1.59, 1.59, 4.65]) for (const z of [-4.65, -1.55, 1.55, 4.65]) {
-    box(0.66, .055, 1.30, trim, [x, 3.287, z], scene, 0.018, false);
-    box(0.585, .028, 1.23, light, [x, 3.246, z], scene, 0.012, false);
-  }
-  for (const z of [-2.95, 2.95]) {
-    box(0.95, .055, .95, trim, [0, 3.28, z], scene, .022, false);
-    for (let j = -3; j <= 3; j++) box(.71, .014, .015, shades, [0, 3.244, z + j * .089], scene, 0, false);
+  for (const z of [zc - 2.95 * S, zc + 2.95 * S]) {
+    box(0.95, .055, .95, trim, [0, top - .07, z], scene, .022, false);
+    for (let j = -3; j <= 3; j++) box(.71, .014, .015, shades, [0, top - .106, z + j * .089], scene, 0, false);
   }
 
   box(floorWidth, .14, .07, pine, [0, 2.64, room.rear + .115]);
   box(floorWidth, .067, .07, lateShelf, [0, 2.53, room.rear + .116]);
-  sign('WASTEOFF MART', '가상 실험 매장  ·  FRESH DAILY', 4.35, .65, [-2.87, 2.94, room.rear + .124], scene, '#e8ede1', '#214a3a');
-  sign('DAIRY & DRINKS', '우유·음료', 3.30, .63, [3.62, 2.94, room.rear + .124], scene, '#e8ede1', '#214a3a');
+  sign('WASTEOFF MART', '가상 실험 매장  ·  FRESH DAILY', 4.35 * 1.2, .65 * 1.2, [fixtures.fresh.x, 3.1, room.rear + .124], scene, '#e8ede1', '#214a3a');
+  sign('DAIRY & DRINKS', '우유·음료', 3.30 * 1.2, .63 * 1.2, [fixtures.drinks.x, 3.1, room.rear + .124], scene, '#e8ede1', '#214a3a');
 
-  // Front glazing, framed doorway and illuminated fascia.
+  // 앞쪽 유리벽, 가운데 자동문, 간판
   const door = new THREE.Group();
   door.position.z = room.front;
   scene.add(door);
+  const glazing = room.right - 1.1;
   for (const side of [-1, 1]) {
-    const x = side * 3.85;
-    box(5.56, 2.53, .047, glass, [x, 1.40, 0], door);
-    box(5.57, .13, .17, pine, [x, .15, 0], door);
-    box(5.56, .076, .122, pine, [x, 1.115, 0], door);
-    box(5.56, .12, .16, pine, [x, 2.70, 0], door);
+    const x = side * (1.1 + glazing / 2);
+    box(glazing, top - .82, .047, glass, [x, (top - .82) / 2 + .14, 0], door);
+    box(glazing, .13, .17, pine, [x, .15, 0], door);
+    box(glazing, .076, .122, pine, [x, 1.115, 0], door);
+    box(glazing, .12, .16, pine, [x, top - .65, 0], door);
   }
-  for (const x of [-6.52, -4.75, -2.92, -1.1, 1.1, 2.92, 4.75, 6.52]) {
-    box(.086, 2.64, .15, pine, [x, 1.36, 0], door, .014);
+  for (let x = 1.1; x <= room.right + .01; x += glazing / Math.max(1, Math.round(glazing / 1.8))) {
+    for (const side of [-1, 1]) box(.086, top - .7, .15, pine, [side * x, (top - .7) / 2 + .02, 0], door, .014);
   }
-  box(13.18, .53, .27, pine, [0, 3.04, .035], door, .02, false);
-  box(13.20, .064, .284, lateShelf, [0, 2.77, .04], door, 0, false);
-  sign('WASTEOFF MART', '24 HOURS', 3.39, .46, [-.55, 3.05, .177], door, '#2a4c3e', '#e5f3d9');
+  box(floorWidth + .2, .53, .27, pine, [0, top - .3, .035], door, .02, false);
+  box(floorWidth + .22, .064, .284, lateShelf, [0, top - .57, .04], door, 0, false);
+  sign('WASTEOFF MART', '24 HOURS', 3.39 * 1.3, .46 * 1.3, [-.55, top - .29, .177], door, '#2a4c3e', '#e5f3d9');
   box(2.10, .042, .53, steel, [0, .012, .025], door, 0, false);
   box(.30, .070, .11, black, [0, 2.65, -.12], door, .017, false);
   const sliding = [-1, 1].map(side => {
@@ -143,24 +149,25 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
     return pane;
   });
   const mat = flat({ map: keep(signMap('WELCOME', 'WASTEOFF CAMPUS', '#2a3b33', '#c7d2b7', 2.9)) });
-  horizontal(2.5, .86, mat, [0, .006, 5.82]);
+  horizontal(2.5, .86, mat, [0, .006, room.front - .73]);
 
   const night = ['#1b2632', '#232b37', '#2d3342'].map(color => coat(color, { roughness: .91 }));
   const windowLight = coat('#d3b17a', { emissive: '#d99864', emissiveIntensity: .42 });
-  for (let i = 0; i < 10; i++) {
-    const x = i * 3.53 - 16;
+  const street = room.front + 11.15;
+  for (let i = 0; i < 16; i++) {
+    const x = i * 3.53 - 28;
     const h = 3.4 + (i * 17 % 7) * .69;
-    box(3.04, h, 2.3, night[i % 3], [x, h / 2 - .10, 17.7], scene, 0, false);
+    box(3.04, h, 2.3, night[i % 3], [x, h / 2 - .10, street], scene, 0, false);
     for (let oy = 1.1; oy < h - .15; oy += .81) for (let ox = -1.05; ox <= 1.1; ox += .66) {
-      if (Math.floor((ox + 3) * 10 + oy * 17 + i * 5) % 3) box(.32, .35, .02, windowLight, [x + ox, oy, 16.54], scene, .01, false);
+      if (Math.floor((ox + 3) * 10 + oy * 17 + i * 5) % 3) box(.32, .35, .02, windowLight, [x + ox, oy, street - 1.16], scene, .01, false);
     }
   }
-  for (const x of [-5.8, 5.8]) {
-    box(.081, 3.45, .08, black, [x, 1.72, 9.95], scene, 0, false);
-    box(.49, .10, .23, steel, [x, 3.43, 9.85], scene, .02, false);
-    box(.34, .022, .16, light, [x, 3.36, 9.85], scene, .01, false);
+  for (const x of [room.left + .8, room.right - .8]) {
+    box(.081, 3.45, .08, black, [x, 1.72, room.front + 3.4], scene, 0, false);
+    box(.49, .10, .23, steel, [x, 3.43, room.front + 3.3], scene, .02, false);
+    box(.34, .022, .16, light, [x, 3.36, room.front + 3.3], scene, .01, false);
   }
-  for (let i = -4; i <= 4; i++) box(1.0, .006, .08, coat('#c9ab70'), [i * 2.66, -.136, 12.55], scene, 0, false);
+  for (let i = -7; i <= 7; i++) box(1.0, .006, .08, coat('#c9ab70'), [i * 2.66, -.136, room.front + 6], scene, 0, false);
 
   const atlas = keep(new THREE.TextureLoader().load(atlasUrl, onTexturesReady, undefined, onTexturesReady));
   atlas.colorSpace = THREE.SRGBColorSpace;
@@ -335,8 +342,8 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
   }
 
   const notices = [
-    { department: 'noodles', x: room.left + .054, z: 1.31, rotation: Math.PI / 2, title: 'HOT MEAL', subtitle: '라면·즉석식품' },
-    { department: 'drinks', x: room.right - .054, z: -1.52, rotation: -Math.PI / 2, title: 'COLD & FRESH', subtitle: '우유·음료 코너' },
+    { department: 'noodles', x: room.left + .054, z: 1.31 * S, rotation: Math.PI / 2, title: 'HOT MEAL', subtitle: '라면·즉석식품' },
+    { department: 'drinks', x: room.right - .054, z: 2.6 * S, rotation: -Math.PI / 2, title: 'COLD & FRESH', subtitle: '우유·음료 코너' },
   ];
   for (const notice of notices) {
     const product = items.find(item => item.department === notice.department && item.art >= 0)
@@ -385,31 +392,39 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
   fixtureTarget(counter.width, 1.70, counter.depth + .035, .86, 0, { type: 'area', id: 'register' }, till);
 
   const clerk = makeAvatar(keep, 'clerk');
-  clerk.object.position.set(4.87, 0, 4.93);
+  clerk.object.position.set(counter.x + .32, 0, counter.z + .89);
   scene.add(clerk.object);
 
   // Microwave and coffee station, basket stand and seating by the windows.
-  box(.78, .91, 2.17, pine, [-5.89, .46, 3.42], scene, .04);
-  box(.91, .075, 2.26, counterTop, [-5.89, .95, 3.42], scene, .025);
-  for (const z of [2.87, 3.51, 4.09]) {
-    box(.51, .35, .47, steel, [-5.90, 1.166, z], scene, .025);
-    box(.041, .215, .34, black, [-5.626, 1.166, z], scene, .017);
-    box(.04, .160, .055, trim, [-5.596, 1.174, z - .12], scene, .012);
+  const cx = room.left + .71;
+  const cz = 3.42 * S;
+  box(.78, .91, 2.17, pine, [cx, .46, cz], scene, .04);
+  box(.91, .075, 2.26, counterTop, [cx, .95, cz], scene, .025);
+  for (const dz of [-.55, .09, .67]) {
+    box(.51, .35, .47, steel, [cx - .01, 1.166, cz + dz], scene, .025);
+    box(.041, .215, .34, black, [cx + .264, 1.166, cz + dz], scene, .017);
+    box(.04, .160, .055, trim, [cx + .294, 1.174, cz + dz - .12], scene, .012);
   }
-  const self = sign('셀프 코너', 'HEAT & EAT', 1.73, .39, [-6.474, 1.83, 3.46], scene, '#e9eee0', '#2d513e');
+  const self = sign('셀프 코너', 'HEAT & EAT', 1.73, .39, [room.left + .126, 1.83, cz + .04], scene, '#e9eee0', '#2d513e');
   self.rotation.y = Math.PI / 2;
-  box(2.18, .083, .64, wood, [-4.60, .97, 5.8], scene, .026);
-  for (const x of [-5.48, -3.70]) box(.09, .94, .08, black, [x, .47, 5.81], scene, .012);
-  for (const x of [-5.27, -4.54, -3.82]) {
-    const seat = put(keep(new THREE.CylinderGeometry(.218, .225, .108, 18)), pine, [x, .56, 5.68]);
+  const sx = -4.60 * S;
+  const sz = room.front - .75;
+  box(2.18, .083, .64, wood, [sx, .97, sz], scene, .026);
+  for (const dx of [-.88, .90]) box(.09, .94, .08, black, [sx + dx, .47, sz + .01], scene, .012);
+  for (const dx of [-.67, .06, .78]) {
+    const seat = put(keep(new THREE.CylinderGeometry(.218, .225, .108, 18)), pine, [sx + dx, .56, sz - .12]);
     seat.castShadow = true;
-    put(keep(new THREE.CylinderGeometry(.042, .07, .54, 12)), steel, [x, .28, 5.68]);
+    put(keep(new THREE.CylinderGeometry(.042, .07, .54, 12)), steel, [sx + dx, .28, sz - .12]);
   }
-  box(.68, .72, .56, pine, [5.65, .37, 5.91], scene, .033);
-  for (let i = 0; i < 5; i++) box(.68, .05, .56, i % 2 ? green : pine, [5.65, .74 + i * .045, 5.91], scene, .017);
-  box(1.7, .07, .40, wood, [-3.4, .47, 8.49], scene, .017);
-  box(1.7, .19, .065, wood, [-3.4, .71, 8.70], scene, .012);
-  for (const x of [-4.10, -2.70]) box(.076, .47, .33, black, [x, .22, 8.49]);
+  const bx = room.right - .95;
+  const bz = room.front - .64;
+  box(.68, .72, .56, pine, [bx, .37, bz], scene, .033);
+  for (let i = 0; i < 5; i++) box(.68, .05, .56, i % 2 ? green : pine, [bx, .74 + i * .045, bz], scene, .017);
+  const ox = -3.4 * S;
+  const oz = room.front + 1.94;
+  box(1.7, .07, .40, wood, [ox, .47, oz], scene, .017);
+  box(1.7, .19, .065, wood, [ox, .71, oz + .21], scene, .012);
+  for (const dx of [-.7, .7]) box(.076, .47, .33, black, [ox + dx, .22, oz]);
 
   const shadow = keep(canvasMap(64, 64, ctx => {
     const ink = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
