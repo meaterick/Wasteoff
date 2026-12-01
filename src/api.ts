@@ -17,7 +17,7 @@ export type CartLine = {
 
 export type ParticipantState = {
   participant: { id: number; code: string };
-  experiment: { id: number; name: string; status: Status; period: number; day: number; dayOpen: boolean; daysPerPeriod: number; date: string; startDate: string };
+  experiment: { id: number; name: string; status: Status; period: number; day: number; dayOpen: boolean; daysPerPeriod: number; date: string; startDate: string; nextChangeAt?: string | null };
   mart: { id: number; code: string; name: string } | null;
   policy: Policy | null;
   budget: { total: number; left: number };

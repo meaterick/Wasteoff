@@ -64,7 +64,7 @@ function BasicSettings({ detail, save }: { detail: Detail; save: Save }) {
     void save('PUT', '/config', {
       name: String(form.get('name')), startDate: String(form.get('startDate')), budget: Number(form.get('budget')),
       pointCap: Number(form.get('pointCap')) / 100, pointStep: Number(form.get('pointStep')) / 100,
-      pointBudget: Number(form.get('pointBudget')), cartHoldMinutes: Number(form.get('cartHoldMinutes')),
+      pointBudget: Number(form.get('pointBudget')), cartHoldMinutes: Number(form.get('cartHoldMinutes')), stockBasisPerMart: Number(form.get('stockBasisPerMart')),
     }, '기본 설정을 저장했어요.');
   }
   return (
@@ -78,6 +78,8 @@ function BasicSettings({ detail, save }: { detail: Detail; save: Save }) {
           <label className="field">적립률 후보 간격(%p)<input name="pointStep" type="number" min={1} max={50} step={1} defaultValue={Math.round(config.pointStep * 100)} /></label>
           <label className="field">포인트 지급 예산(마트·기간당, P)<input name="pointBudget" type="number" min={0} step={1000} defaultValue={config.pointBudget} /></label>
           <label className="field">장바구니 확보 시간(분)<input name="cartHoldMinutes" type="number" min={1} max={240} defaultValue={config.cartHoldMinutes} /></label>
+          <label className="field">재고 기준 인원(마트당)<input name="stockBasisPerMart" type="number" min={0} max={10000} defaultValue={config.stockBasisPerMart ?? 0} />
+            <small>입고 계획이 이 인원 기준이에요. 시작할 때 실제 인원에 비례해 늘리거나 줄여요. 0이면 조정 안 함.</small></label>
           <div className="form-actions"><button className="btn btn-primary"><Save /> 저장</button></div>
         </fieldset>
       </form>

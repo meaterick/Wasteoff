@@ -69,3 +69,24 @@ test('sign-in is unavailable until google is configured', async () => {
     app.close();
   }
 });
+
+test('open recruitment: start assigns late sign-ups and scales stock to each mart', async () => {
+  const { app, call } = await start();
+  try {
+    await call('op', 'POST', '/api/login/google', { credential: fakeGoogleToken('boss@test.local'), as: 'operator' });
+    const [experiment] = (await call('op', 'GET', '/api/operator/experiments')).data;
+    for (let index = 1; index <= 41; index++) {
+      assert.equal((await call('s', 'POST', '/api/login/google', { credential: fakeGoogleToken(`user${index}@example.com`) })).status, 200);
+    }
+    const started = await call('op', 'POST', `/api/operator/experiments/${experiment.id}/start`, {});
+    assert.equal(started.status, 200, JSON.stringify(started.data));
+    const marts = app.store.all('SELECT m.id, COUNT(p.id) AS n FROM marts m LEFT JOIN participants p ON p.mart_id = m.id WHERE m.experiment_id = ? GROUP BY m.id', experiment.id);
+    assert.deepEqual(marts.map(m => m.n).sort(), [20, 21], 'all 41 were assigned without a separate assign step');
+    for (const mart of marts) {
+      const rows = app.store.all('SELECT l.received, p.quantity FROM lots l JOIN lot_plans p ON p.id = l.plan_id WHERE l.mart_id = ? AND l.period = 1', mart.id);
+      for (const row of rows) assert.equal(row.received, Math.max(1, Math.round(row.quantity * mart.n / 8)));
+    }
+  } finally {
+    app.close();
+  }
+});

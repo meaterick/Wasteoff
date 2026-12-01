@@ -34,6 +34,8 @@ export type ExperimentConfig = {
   costRatio: number;
   disposalCost: number;
   cartHoldMinutes: number;
+  /** 입고 계획 수량이 기준으로 삼는 마트당 인원. 실제 인원에 비례해 마트별 입고량을 늘리거나 줄입니다(0이면 조정 안 함). */
+  stockBasisPerMart?: number;
   response: ResponseParams;
   /** 'initial' 또는 예비 실험 보정 id */
   responseSource: string;
@@ -162,6 +164,7 @@ export const exampleConfig: ExperimentConfig = {
   costRatio: 0.7,
   disposalCost: 150,
   cartHoldMinutes: 20,
+  stockBasisPerMart: 8,
   response: initialResponse,
   responseSource: 'initial',
   marts: [

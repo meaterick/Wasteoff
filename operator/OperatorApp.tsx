@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  Activity, BarChart3, BookOpen, Calculator, CalendarClock, Check, ChevronDown, ExternalLink, FlaskConical, Leaf, ListTree, LogOut, Menu,
-  MonitorPlay, Play, Plus, Settings2, Shuffle, SkipForward, Square, Users, type LucideIcon,
+  Activity, BarChart3, BookOpen, Calculator, CalendarClock, Check, ChevronDown, Clock, ExternalLink, FlaskConical, Leaf, ListTree, LogOut, Menu,
+  MonitorPlay, Play, Plus, Settings2, SkipForward, Square, Users, type LucideIcon,
 } from 'lucide-react';
 import { policyFor } from '../shared/pricing.ts';
 import { api, ApiError, dateLabel, openStream } from '../src/api';
@@ -23,24 +23,24 @@ const sections: { label: string; items: { id: Tab; label: string; Icon: LucideIc
   {
     label: '운영',
     items: [
-      { id: 'dashboard', label: '현황', Icon: Activity, description: '마트별 방문·결제·장바구니·재고를 실시간으로 봐요.' },
-      { id: 'participants', label: '참가자·그룹', Icon: Users, description: '구글로 등록한 참가자와 그룹·마트 배정을 관리해요.' },
-      { id: 'plans', label: '포인트 추천 근거', Icon: Calculator, description: '매 가상일 시작에 계산한 로트별 후보 적립률과 선택 이유예요.' },
+      { id: 'dashboard', label: '현황', Icon: Activity, description: '마트별 방문, 결제, 재고를 실시간으로 봅니다.' },
+      { id: 'participants', label: '참가자·그룹', Icon: Users, description: '구글로 등록한 참가자와 마트 배정입니다.' },
+      { id: 'plans', label: '포인트 추천 근거', Icon: Calculator, description: '가상일마다 계산한 로트별 적립률과 근거입니다.' },
     ],
   },
-  { label: '구성', items: [{ id: 'settings', label: '실험 설정', Icon: Settings2, description: '상품·가격·원가·폐기비·재고·입고·할인표·포인트·예산·미션. 시작하면 고정돼요.' }] },
+  { label: '구성', items: [{ id: 'settings', label: '실험 설정', Icon: Settings2, description: '상품, 재고, 할인표, 포인트, 예산, 미션. 시작하면 고정됩니다.' }] },
   {
     label: '분석',
     items: [
-      { id: 'results', label: '결과 비교', Icon: BarChart3, description: '정책별·마트·그룹·기간 단위 결과와 교차설계 추정, CSV 내보내기.' },
-      { id: 'logs', label: '실험 기록', Icon: ListTree, description: '설정 변경·구매·적립·사용·폐기를 해시로 이은 기록이에요.' },
+      { id: 'results', label: '결과 비교', Icon: BarChart3, description: '정책별 결과, 교차설계 추정, CSV 내보내기.' },
+      { id: 'logs', label: '실험 기록', Icon: ListTree, description: '모든 변경과 거래를 해시로 이은 기록입니다.' },
     ],
   },
   {
     label: '참고',
     items: [
-      { id: 'sources', label: '데이터 출처', Icon: BookOpen, description: '원문으로 확인한 자료의 제공 항목·접근·라이선스와 가정값이에요.' },
-      { id: 'calibration', label: '예비 실험 보정', Icon: FlaskConical, description: '예비 실험 기록으로 할인·포인트 반응을 따로 추정해요.' },
+      { id: 'sources', label: '데이터 출처', Icon: BookOpen, description: '가격·원가 근거 자료와 가정값입니다.' },
+      { id: 'calibration', label: '예비 실험 보정', Icon: FlaskConical, description: '예비 실험으로 할인·포인트 반응을 추정합니다.' },
     ],
   },
 ];
@@ -53,7 +53,7 @@ function Login({ onDone }: { onDone: () => void }) {
       <section className="card login-card" aria-labelledby="operator-login">
         <span className="brand-mark brand-mark--large"><Leaf size={24} aria-hidden="true" /></span>
         <h1 id="operator-login">Wasteoff 실험 콘솔</h1>
-        <p className="muted">운영자로 지정된 구글 계정(OPERATOR_EMAILS)으로 로그인하세요.</p>
+        <p className="muted">운영자 구글 계정으로 로그인하세요.</p>
         <GoogleSignIn as="operator" onResult={result => { if (result.role === 'operator') onDone(); }} />
       </section>
     </main>
@@ -64,7 +64,7 @@ function ExperimentPicker({ experiments, selected, onSelect, onCreate, onClose }
   experiments: ExperimentSummary[]; selected?: number; onSelect: (id: number) => void; onCreate: () => void; onClose: () => void;
 }) {
   return (
-    <Modal title="실험 선택" detail="콘솔에서 볼 실험을 고르세요. 참가자는 '참가자 접속' 표시가 있는 실험으로 로그인해요." onClose={onClose} wide>
+    <Modal title="실험 선택" detail="참가자는 '모집·진행 중' 표시가 있는 실험으로 들어옵니다." onClose={onClose} wide>
       <div className="dialog-actions dialog-actions--start"><button type="button" className="btn btn-outline" onClick={onCreate}><Plus /> 새 실험</button></div>
       <div className="table-wrap card">
         <table className="table table--dense">
@@ -73,7 +73,7 @@ function ExperimentPicker({ experiments, selected, onSelect, onCreate, onClose }
             {experiments.map(item => (
               <tr key={item.id} className={item.id === selected ? 'row--selected' : undefined}>
                 <th scope="row"><button type="button" className="link-button" onClick={() => onSelect(item.id)}>{item.name}</button>
-                  {item.active && <span className="chip chip--success chip--small">참가자 접속</span>}</th>
+                  {item.active && <span className="chip chip--success chip--small">모집·진행 중</span>}</th>
                 <td className="tabular">#{item.id}</td>
                 <td>{item.kind === 'pilot' ? '예비 실험' : '본 실험'}</td>
                 <td>{statusLabel[item.status]}{item.period > 0 && item.status !== 'completed' ? ` · ${item.period}기간 ${item.day}일차` : ''}</td>
@@ -103,11 +103,11 @@ function NewExperiment({ onClose, onCreated }: { onClose: () => void; onCreated:
     }
   }
   return (
-    <Modal title="새 실험" detail="예시 데이터(소비자원 가격의 상품 18종, 할인표, 미션, 마트 A·B)로 만들고, 시작 전까지 모든 설정을 바꿀 수 있어요." onClose={onClose}>
+    <Modal title="새 실험" detail="예시 상품 18종과 마트 A·B로 만듭니다. 시작 전까지 설정을 바꿀 수 있어요." onClose={onClose}>
       <form className="form-grid" onSubmit={submit}>
         <label className="field">이름<input name="name" maxLength={60} placeholder="예: 2026 겨울 본 실험" /></label>
         <label className="field">종류<select name="kind" defaultValue="main"><option value="main">본 실험</option><option value="pilot">예비 실험(반응 보정용)</option></select></label>
-        <label className="check"><input type="checkbox" name="activate" defaultChecked /> 참가자 로그인 대상으로 지정</label>
+        <label className="check"><input type="checkbox" name="activate" defaultChecked /> 지금부터 이 실험으로 참가자 모집</label>
         {error && <Banner tone="error"><p>{error}</p></Banner>}
         <div className="dialog-actions"><button type="button" className="btn btn-text" onClick={onClose}>취소</button><button className="btn btn-primary">만들기</button></div>
       </form>
@@ -117,84 +117,148 @@ function NewExperiment({ onClose, onCreated }: { onClose: () => void; onCreated:
 
 type Confirm = { title: string; body: string; action: (reason: string) => Promise<unknown>; label: string; withReason?: boolean; danger?: boolean };
 
-function Lifecycle({ detail, onConfirm, onActivate }: { detail: Detail; onConfirm: (confirm: Confirm) => void; onActivate: () => void }) {
-  const { experiment, config, marts, participants } = detail;
+const when = new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' });
+const duration = (minutes: number) => minutes >= 1440 && minutes % 1440 === 0 ? `${minutes / 1440}일`
+  : minutes >= 60 ? `${Math.floor(minutes / 60)}시간${minutes % 60 ? ` ${Math.round(minutes % 60)}분` : ''}` : `${Math.round(minutes)}분`;
+
+function Lifecycle({ detail, onConfirm, onActivate, onSchedule }: { detail: Detail; onConfirm: (confirm: Confirm) => void; onActivate: () => void; onSchedule: () => void }) {
+  const { experiment, config, marts, participants, schedule } = detail;
   const base = `/api/operator/experiments/${experiment.id}`;
   const unassigned = participants.filter(participant => !participant.mart_id).length;
   const lastDay = experiment.day >= config.daysPerPeriod;
   const stage = experiment.status === 'setup' ? 0 : experiment.status === 'intermission' ? 2 : experiment.status === 'completed' ? 4 : experiment.period === 1 ? 1 : 3;
   const steps = [
-    { label: '설정·배정' },
-    { label: '1기간', detail: experiment.period === 1 && experiment.status === 'running' ? `${experiment.day}/${config.daysPerPeriod}일차` : undefined },
-    { label: '기간 전환' },
-    { label: '2기간', detail: experiment.period === 2 && experiment.status === 'running' ? `${experiment.day}/${config.daysPerPeriod}일차` : undefined },
+    { label: '모집' },
+    { label: '1기간', detail: experiment.period === 1 && experiment.status === 'running' ? `${experiment.day}/${config.daysPerPeriod}일` : undefined },
+    { label: '전환' },
+    { label: '2기간', detail: experiment.period === 2 && experiment.status === 'running' ? `${experiment.day}/${config.daysPerPeriod}일` : undefined },
     { label: '완료' },
   ];
   const date = experiment.period > 0 ? dateLabel(virtual(experiment.start_date, experiment.period, experiment.day, config.daysPerPeriod)) : '';
+  const live = experiment.status === 'running' || experiment.status === 'intermission';
 
   let primary: { label: string; Icon: LucideIcon; confirm: Confirm; disabled?: string } | undefined;
-  if (experiment.status === 'setup' && unassigned > 0) {
+  if (experiment.status === 'setup') {
     primary = {
-      label: '무작위 배정', Icon: Shuffle, confirm: {
-        title: '참가자 무작위 배정', label: '배정하기',
-        body: `참가자 ${participants.length}명을 무작위로 섞어 ${marts.map(mart => `${mart.name}(${mart.sequence === 'DP' ? '할인→포인트' : '포인트→할인'})`).join('와 ')}에 번갈아 배정하고, 마트 안에서 미션 유형도 번갈아 배정해요. 시드는 기록에 남아요.`,
-        action: () => api('POST', `${base}/assign`, {}),
-      },
-    };
-  } else if (experiment.status === 'setup') {
-    primary = {
-      label: '실험 시작', Icon: Play, disabled: participants.length ? undefined : '참가자가 없어요', confirm: {
-        title: '실험 시작', label: '시작하고 설정 고정',
-        body: '시작하면 상품·가격·원가·폐기비·재고·입고 일정·할인표·포인트 상한·지급 예산·반응 모수·예산·미션·배정이 고정되고 해시로 기록돼요. 1기간 1일차가 바로 열려요.',
+      label: '지금 시작', Icon: Play, disabled: participants.length >= marts.length ? undefined : `참가자가 ${marts.length}명 이상 필요해요`, confirm: {
+        title: '실험 시작', label: '시작',
+        body: `참가자 ${participants.length}명을 두 마트에 무작위로 나누고, 재고를 인원에 맞춘 뒤 1기간 1일차를 엽니다. 시작하면 설정이 고정되고 더는 참가자를 받지 않아요.`,
         action: () => api('POST', `${base}/start`, {}),
       },
     };
   } else if (experiment.status === 'running') {
     primary = {
-      label: lastDay ? `${experiment.period}기간 마감` : '다음 날로', Icon: SkipForward, confirm: {
-        title: lastDay ? `${experiment.period}기간 마감` : '다음 가상일로', label: lastDay ? '마감하기' : '다음 날 열기',
-        body: `오늘 영업을 마감해요. 담겨 있던 장바구니는 비우고, 오늘까지인 로트는 폐기로 기록해요.${lastDay ? ' 마지막 날이라 기간을 끝내요.' : ' 이어서 다음 날 입고를 받고 할인표 또는 포인트 적립률을 다시 계산해요.'}`,
+      label: lastDay ? `${experiment.period}기간 마감` : '다음 날', Icon: SkipForward, confirm: {
+        title: lastDay ? `${experiment.period}기간 마감` : '다음 날로', label: lastDay ? '마감' : '넘기기',
+        body: `오늘 영업을 마감합니다. 장바구니는 비우고 오늘까지인 상품은 폐기로 기록해요.${lastDay ? ' 마지막 날이라 기간이 끝나요.' : ''}`,
         action: () => api('POST', `${base}/advance`, {}),
       },
     };
   } else if (experiment.status === 'intermission') {
     primary = {
       label: '2기간 시작', Icon: CalendarClock, confirm: {
-        title: '2기간 시작', label: '2기간 시작',
-        body: '두 마트의 재고·예산·포인트를 기간 시작 조건으로 초기화하고, 혜택 방식을 바꿔 1일차를 열어요.',
+        title: '2기간 시작', label: '시작',
+        body: '재고, 예산, 포인트를 초기화하고 혜택 방식을 바꿔 1일차를 엽니다.',
         action: () => api('POST', `${base}/next-period`, {}),
       },
     };
   }
 
   return (
-    <section className="card lifecycle" aria-label="실험 진행 단계">
+    <section className="card lifecycle" aria-label="실험 진행">
       <div className="lifecycle-main">
         <ol className="stepper lifecycle-steps">
           {steps.map((step, index) => (
             <li key={step.label} className={index < stage ? 'is-done' : index === stage ? 'is-current' : undefined} aria-current={index === stage ? 'step' : undefined}>
               <span className="step-dot">{index < stage ? <Check aria-hidden="true" /> : index + 1}</span>
-              <span>{step.label}{step.detail && <small> · {step.detail}</small>}</span>
+              <span>{step.label}{step.detail && <small> {step.detail}</small>}</span>
             </li>
           ))}
         </ol>
         <div className="lifecycle-actions">
-          {!detail.active && <button type="button" className="btn btn-outline" onClick={onActivate}><MonitorPlay /> 참가자 접속 실험으로</button>}
-          {(experiment.status === 'running' || experiment.status === 'intermission') && <button type="button" className="btn btn-danger" onClick={() => onConfirm({
-            title: '실험 종료', label: '종료하기', withReason: true, danger: true,
-            body: '지금 실험을 끝내요. 영업 중이면 오늘 영업을 마감(장바구니 비우기, 오늘까지인 로트 폐기)하고 남은 재고를 기말 재고로 닫아요. 끝나지 않은 기간은 결과에 "진행 중 집계"로 표시돼요. 되돌릴 수 없어요.',
+          {!detail.active && experiment.status !== 'completed' && <button type="button" className="btn btn-outline" onClick={onActivate}><MonitorPlay /> 이 실험으로 모집</button>}
+          {(experiment.status === 'setup' || schedule) && experiment.status !== 'completed' && <button type="button" className="btn btn-outline" onClick={onSchedule}><Clock /> {schedule ? '일정' : '일정 예약'}</button>}
+          {live && <button type="button" className="btn btn-danger" onClick={() => onConfirm({
+            title: '실험 종료', label: '종료', withReason: true, danger: true,
+            body: '지금 실험을 끝냅니다. 영업 중이면 오늘 영업을 마감하고 남은 재고를 닫아요. 되돌릴 수 없어요.',
             action: reason => api('POST', `${base}/end`, { reason }),
-          })}><Square /> 실험 종료</button>}
+          })}><Square /> 종료</button>}
           {primary && <button type="button" className="btn btn-primary" disabled={!!primary.disabled} title={primary.disabled} onClick={() => onConfirm(primary!.confirm)}><primary.Icon /> {primary.label}</button>}
         </div>
       </div>
-      <p className="lifecycle-meta">
-        {experiment.period > 0
-          ? <>{date} · {experiment.day_open ? <span className="status status--ok"><span className="dot" aria-hidden="true" /> 영업 중</span> : '영업 마감'} · {marts.map(mart => `${mart.name} ${policyLabel[policyFor(mart.sequence, experiment.period)]}`).join(' · ')}</>
-          : <>참가자 {participants.length}명 · 미배정 {unassigned}명 · {marts.map(mart => `${mart.name}(그룹 ${mart.group_code}) ${mart.sequence === 'DP' ? '할인→포인트' : '포인트→할인'}`).join(' · ')}</>}
-        {experiment.config_hash && <span className="hash">설정 해시 {experiment.config_hash.slice(0, 12)}…</span>}
-      </p>
+      <dl className="lifecycle-facts">
+        {experiment.period > 0 ? <>
+          <div><dt>가상 날짜</dt><dd>{date} {experiment.day_open ? <span className="status status--ok"><span className="dot" aria-hidden="true" />영업 중</span> : <span className="muted">마감</span>}</dd></div>
+          {marts.map(mart => <div key={mart.id}><dt>{mart.name}</dt><dd>{policyLabel[policyFor(mart.sequence, experiment.period)]}</dd></div>)}
+        </> : <>
+          <div><dt>참가자</dt><dd>{participants.length}명{unassigned > 0 && participants.length > unassigned ? <span className="muted"> (미배정 {unassigned})</span> : null}</dd></div>
+          {marts.map(mart => <div key={mart.id}><dt>{mart.name}</dt><dd>{mart.sequence === 'DP' ? '할인 → 포인트' : '포인트 → 할인'}</dd></div>)}
+        </>}
+        {schedule && <div><dt>자동 진행</dt><dd>{when.format(new Date(schedule.startAt))} ~ {when.format(new Date(schedule.endAt))} <span className="muted">· 하루 {duration(schedule.minutesPerDay)}</span></dd></div>}
+        {schedule?.nextAt && live && <div><dt>다음 전환</dt><dd>{when.format(new Date(schedule.nextAt))}</dd></div>}
+      </dl>
+      {schedule?.error && <Banner tone="error"><p>예약한 시각에 진행하지 못했어요: {schedule.error}</p></Banner>}
     </section>
+  );
+}
+
+function toLocalInput(date: Date) {
+  const shifted = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return shifted.toISOString().slice(0, 16);
+}
+
+function ScheduleModal({ detail, onClose, onDone }: { detail: Detail; onClose: () => void; onDone: (message: string) => void }) {
+  const base = `/api/operator/experiments/${detail.experiment.id}`;
+  const days = detail.config.daysPerPeriod * 2;
+  const editable = detail.experiment.status === 'setup';
+  const nextHour = new Date(Math.ceil(Date.now() / 3600_000) * 3600_000);
+  const [start, setStart] = useState(toLocalInput(detail.schedule ? new Date(detail.schedule.startAt) : nextHour));
+  const [end, setEnd] = useState(toLocalInput(detail.schedule ? new Date(detail.schedule.endAt) : new Date(nextHour.getTime() + days * 86_400_000)));
+  const [error, setError] = useState('');
+  const minutes = (new Date(end).getTime() - new Date(start).getTime()) / 60_000 / days;
+  const preset = (perDayMinutes: number) => setEnd(toLocalInput(new Date(new Date(start).getTime() + perDayMinutes * days * 60_000)));
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    try {
+      await api('PUT', `${base}/schedule`, { startAt: new Date(start).toISOString(), endAt: new Date(end).toISOString() });
+      onDone('일정을 예약했어요.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '저장하지 못했어요.');
+    }
+  }
+  async function cancel() {
+    try {
+      await api('DELETE', `${base}/schedule`, {});
+      onDone('일정을 취소했어요. 이제 직접 진행합니다.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '취소하지 못했어요.');
+    }
+  }
+
+  return (
+    <Modal title="자동 진행 일정" detail={`시작 시각에 자동으로 시작하고, 기간을 가상일 ${days}일로 똑같이 나눠 하루씩 넘깁니다.`} onClose={onClose}>
+      <form className="form-grid" onSubmit={save}>
+        <label className="field">시작<input type="datetime-local" value={start} onChange={event => setStart(event.target.value)} required disabled={!editable} /></label>
+        <label className="field">종료<input type="datetime-local" value={end} onChange={event => setEnd(event.target.value)} required disabled={!editable} /></label>
+        {editable && <div className="field field--wide">가상일 하루 길이
+          <div className="button-row">
+            {[[60, '1시간'], [360, '6시간'], [720, '12시간'], [1440, '1일']].map(([value, label]) => (
+              <button key={value} type="button" className={'btn btn-outline btn-small' + (Math.abs(minutes - (value as number)) < 0.5 ? ' is-selected' : '')} onClick={() => preset(value as number)}>{label}</button>
+            ))}
+          </div>
+        </div>}
+        <p className="field--wide muted">{Number.isFinite(minutes) && minutes > 0 ? `가상일 하루 = ${duration(minutes)}. 1기간 ${detail.config.daysPerPeriod}일이 끝나면 바로 2기간이 열려요.` : '종료가 시작보다 뒤여야 해요.'}</p>
+        {!editable && <p className="field--wide muted">실험이 시작되어 시각은 바꿀 수 없어요. 일정을 취소하면 직접 진행합니다.</p>}
+        {error && <div className="field--wide"><Banner tone="error"><p>{error}</p></Banner></div>}
+        <div className="dialog-actions field--wide">
+          {detail.schedule && <button type="button" className="btn btn-danger" onClick={() => void cancel()}>일정 취소</button>}
+          <span className="appbar-spacer" />
+          <button type="button" className="btn btn-text" onClick={onClose}>닫기</button>
+          {editable && <button className="btn btn-primary">예약</button>}
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -207,6 +271,7 @@ export default function OperatorApp() {
   const [navOpen, setNavOpen] = useState(false);
   const [picking, setPicking] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
   const [confirm, setConfirm] = useState<Confirm>();
   const [reason, setReason] = useState('');
   const [notice, setNotice] = useState('');
@@ -313,7 +378,8 @@ export default function OperatorApp() {
 
         <main className="console-main" id="main">
           {detail && <Lifecycle detail={detail} onConfirm={next => { setReason(''); setConfirm(next); }}
-            onActivate={() => void act(() => api('POST', `/api/operator/experiments/${detail.experiment.id}/activate`, {}), '참가자가 이 실험으로 로그인해요.')} />}
+            onSchedule={() => setScheduling(true)}
+            onActivate={() => void act(() => api('POST', `/api/operator/experiments/${detail.experiment.id}/activate`, {}), '이제 참가자가 이 실험으로 들어와요.')} />}
           <div className="page-head">
             <h1>{current.label}</h1>
             <p>{current.description}</p>
@@ -329,7 +395,7 @@ export default function OperatorApp() {
             {tab === 'calibration' && <CalibrationPanel experiments={experiments} detail={detail} onError={notify} onChanged={message => { notify(message); setTick(value => value + 1); }} />}
           </>}
           {tab === 'sources' && <SourcesPanel />}
-          <footer className="console-footer"><span>Wasteoff 실험 콘솔</span><span>설정·구매·적립·사용·폐기는 해시로 이어진 기록에 남아요</span></footer>
+          
         </main>
       </div>
 
@@ -337,6 +403,7 @@ export default function OperatorApp() {
         onSelect={id => { setSelected(id); setDetail(undefined); setPicking(false); }}
         onCreate={() => { setPicking(false); setCreating(true); }} onClose={() => setPicking(false)} />}
       {creating && <NewExperiment onClose={() => setCreating(false)} onCreated={id => { setCreating(false); setSelected(id); setDetail(undefined); void act(async () => undefined, '새 실험을 만들었어요.'); }} />}
+      {scheduling && detail && <ScheduleModal detail={detail} onClose={() => setScheduling(false)} onDone={message => { setScheduling(false); void act(async () => undefined, message); }} />}
       {confirm && <Modal title={confirm.title} onClose={() => setConfirm(undefined)}>
         <p className="dialog-text">{confirm.body}</p>
         {confirm.withReason && <label className="field">종료 사유(기록에 남아요)<input value={reason} maxLength={300} onChange={event => setReason(event.target.value)} placeholder="예: 계획한 일정 완료, 기술 문제" /></label>}

@@ -1,4 +1,5 @@
 // 참가자 화면: 입장(방문), 진열 재고, 장바구니 확보, 가상 결제, 포인트, 구매 내역
+import { scheduleOf, scheduleTimeline } from './schedule.ts';
 import { evaluateMissions } from '../shared/missions.ts';
 import { checkoutTotals, policyFor, remainingDays, salePrice, type PricedLine } from '../shared/pricing.ts';
 import type { Store } from './store.ts';
@@ -81,6 +82,12 @@ function cartLines(store: Store, context: Context) {
 }
 
 /** 참가자 화면의 상단 상태(실험 단계, 가상 날짜, 예산, 포인트, 미션, 장바구니) */
+/** 일정이 있으면 다음에 하루가 넘어가거나 실험이 시작·종료되는 실제 시각 */
+function nextChangeAt(store: Store, experimentId: number, daysPerPeriod: number) {
+  const schedule = scheduleOf(store, experimentId);
+  return schedule ? scheduleTimeline(schedule, daysPerPeriod).nextAt : null;
+}
+
 export function participantState(store: Store, participantId: number) {
   const context = participantContext(store, participantId);
   const { participant, experiment, config, mart } = context;
@@ -94,6 +101,7 @@ export function participantState(store: Store, participantId: number) {
       id: experiment.id, name: experiment.name, status: experiment.status, period: experiment.period, day: experiment.day,
       dayOpen: !!experiment.day_open, daysPerPeriod: config.daysPerPeriod,
       date: virtualDate(experiment.start_date, period, day, config.daysPerPeriod), startDate: experiment.start_date,
+      nextChangeAt: nextChangeAt(store, experiment.id, config.daysPerPeriod),
     },
     mart: mart ? { id: mart.id, code: mart.code, name: mart.name } : null,
     policy,

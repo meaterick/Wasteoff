@@ -33,6 +33,7 @@ export type Detail = {
   discountRules: DiscountRule[];
   missions: MissionRow[];
   participants: ParticipantRow[];
+  schedule: { startAt: string; endAt: string; nextAt: string | null; minutesPerDay: number; error: string | null } | null;
   locked: boolean;
   active: boolean;
   calibrations: Calibration[];

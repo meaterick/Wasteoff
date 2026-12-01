@@ -7,6 +7,7 @@ import {
 import { planPoints, type LotInput } from '../shared/pointsModel.ts';
 import { discountRate, policyFor, remainingDays, type DiscountRule } from '../shared/pricing.ts';
 import type { Store } from './store.ts';
+import { scheduleOf, scheduleTimeline } from './schedule.ts';
 import { appendEvent } from './events.ts';
 import {
   HttpError, configOf, discountRulesOf, loadExperiment, martsOf, productsOf, responseOf,
@@ -83,11 +84,19 @@ export function experimentDetail(store: Store, id: number) {
     discountRules: discountRulesOf(store, id),
     missions: store.all<MissionRow>('SELECT * FROM missions WHERE experiment_id = ? ORDER BY template, use_day, id', id),
     participants,
+    schedule: scheduleView(store, id, config.daysPerPeriod),
     locked: experiment.status !== 'setup',
   };
 }
 
-type ConfigPatch = Partial<Pick<ExperimentConfig, 'budget' | 'pointCap' | 'pointStep' | 'pointBudget' | 'cartHoldMinutes' | 'response' | 'responseSource'>> & {
+export function scheduleView(store: Store, id: number, daysPerPeriod: number) {
+  const schedule = scheduleOf(store, id);
+  if (!schedule) return null;
+  const timeline = scheduleTimeline(schedule, daysPerPeriod);
+  return { startAt: schedule.start_at, endAt: schedule.end_at, nextAt: timeline.nextAt, minutesPerDay: timeline.slot / 60_000, error: schedule.last_error };
+}
+
+type ConfigPatch = Partial<Pick<ExperimentConfig, 'budget' | 'pointCap' | 'pointStep' | 'pointBudget' | 'cartHoldMinutes' | 'stockBasisPerMart' | 'response' | 'responseSource'>> & {
   name?: string;
   startDate?: string;
 };
@@ -109,6 +118,7 @@ export function updateConfig(store: Store, id: number, patch: ConfigPatch, actor
     if (patch.pointStep !== undefined) { assertNumber(patch.pointStep, '후보 간격', 0.01, 0.5); config.pointStep = patch.pointStep; }
     if (patch.pointBudget !== undefined) { assertNumber(patch.pointBudget, '지급 예산', 0, 100_000_000); config.pointBudget = Math.round(patch.pointBudget); }
     if (patch.cartHoldMinutes !== undefined) { assertNumber(patch.cartHoldMinutes, '장바구니 보관 시간', 1, 240); config.cartHoldMinutes = patch.cartHoldMinutes; }
+    if (patch.stockBasisPerMart !== undefined) { assertNumber(patch.stockBasisPerMart, '재고 기준 인원', 0, 10_000); config.stockBasisPerMart = Math.round(patch.stockBasisPerMart); }
     if (patch.response) {
       const response = { ...config.response, ...patch.response };
       assertNumber(response.discountElasticity, '할인 탄력성', 0, 10);
@@ -346,7 +356,8 @@ export function startExperiment(store: Store, id: number, actor: string) {
     requireSetup(experiment);
     const marts = martsOf(store, id);
     const unassigned = store.get<{ n: number }>('SELECT COUNT(*) AS n FROM participants WHERE experiment_id = ? AND (mart_id IS NULL OR template IS NULL)', id)!.n;
-    if (unassigned > 0) throw new HttpError(409, `배정되지 않은 참가자가 ${unassigned}명 있어요. 먼저 무작위 배정을 실행해 주세요.`);
+    // 모집 중에 새로 들어온 참가자가 있으면 시작하면서 전체를 다시 무작위 배정합니다(시드는 기록).
+    if (unassigned > 0) assignParticipants(store, id, actor);
     for (const mart of marts) {
       const count = store.get<{ n: number }>('SELECT COUNT(*) AS n FROM participants WHERE mart_id = ?', mart.id)!.n;
       if (count === 0) throw new HttpError(409, `${mart.name}에 배정된 참가자가 없어요.`);
@@ -364,19 +375,26 @@ export function startExperiment(store: Store, id: number, actor: string) {
 
 function openPeriod(store: Store, experiment: ExperimentRow, period: number, actor: string) {
   const plans = store.all<LotPlanRow>('SELECT * FROM lot_plans WHERE experiment_id = ? AND quantity > 0 ORDER BY id', experiment.id);
+  const basis = configOf(experiment).stockBasisPerMart ?? 0;
+  const scaling: { mart: string; participants: number; factor: number }[] = [];
   for (const mart of martsOf(store, experiment.id)) {
+    // 입고량을 마트 인원에 비례시킵니다. 기준 인원 8명에 실제 20명이면 2.5배.
+    const participants = store.get<{ n: number }>('SELECT COUNT(*) AS n FROM participants WHERE mart_id = ?', mart.id)!.n;
+    const factor = basis > 0 ? participants / basis : 1;
+    scaling.push({ mart: mart.code, participants, factor: Math.round(factor * 1000) / 1000 });
     for (const plan of plans) {
+      const quantity = Math.max(1, Math.round(plan.quantity * factor));
       store.run(
         `INSERT INTO lots (mart_id, period, product_id, plan_id, arrival_day, expiry_day, received, on_hand, status)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'scheduled')`,
-        mart.id, period, plan.product_id, plan.id, plan.arrival_day, plan.expiry_day, plan.quantity, plan.quantity,
+        mart.id, period, plan.product_id, plan.id, plan.arrival_day, plan.expiry_day, quantity, quantity,
       );
     }
   }
   store.run("UPDATE experiments SET status = 'running', period = ?, day = 0, day_open = 0 WHERE id = ?", period, experiment.id);
   appendEvent(store, {
     experimentId: experiment.id, period, actor, type: 'period_started',
-    payload: { period, reset: '재고·예산·포인트를 기간 시작 조건으로 초기화', policies: martsOf(store, experiment.id).map(mart => ({ mart: mart.code, policy: policyFor(mart.sequence, period) })) },
+    payload: { period, reset: '재고·예산·포인트를 기간 시작 조건으로 초기화', stockScaling: { basisPerMart: basis, marts: scaling }, policies: martsOf(store, experiment.id).map(mart => ({ mart: mart.code, policy: policyFor(mart.sequence, period) })) },
   });
   openDay(store, loadExperiment(store, experiment.id), period, 1, actor);
 }

@@ -97,6 +97,15 @@ CREATE TABLE IF NOT EXISTS google_accounts (
   PRIMARY KEY (experiment_id, sub)
 );
 
+-- 실험 일정: 실제 시작·종료 시각. 그 사이를 가상일로 나눠 자동 진행합니다.
+CREATE TABLE IF NOT EXISTS schedules (
+  experiment_id INTEGER PRIMARY KEY REFERENCES experiments(id) ON DELETE CASCADE,
+  start_at TEXT NOT NULL,
+  end_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  last_error TEXT
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   role TEXT NOT NULL CHECK (role IN ('participant', 'operator')),

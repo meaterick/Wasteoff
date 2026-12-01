@@ -27,8 +27,23 @@ export class ExperimentHub extends DurableObject<Env> {
     });
   }
 
-  override fetch(request: Request) {
-    return this.core.handle(request, request.headers.get('cf-connecting-ip') ?? 'unknown');
+  override async fetch(request: Request) {
+    const response = await this.core.handle(request, request.headers.get('cf-connecting-ip') ?? 'unknown');
+    await this.armAlarm();
+    return response;
+  }
+
+  /** 아무도 접속하지 않아도 일정 시각에 깨어나 실험을 진행합니다. */
+  override async alarm() {
+    this.core.tick();
+    await this.armAlarm();
+  }
+
+  private async armAlarm() {
+    const next = this.core.nextWakeup();
+    const current = await this.ctx.storage.getAlarm();
+    if (next === undefined) { if (current !== null) await this.ctx.storage.deleteAlarm(); return; }
+    if (current !== next + 500) await this.ctx.storage.setAlarm(next + 500);
   }
 }
 

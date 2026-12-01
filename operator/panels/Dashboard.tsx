@@ -83,7 +83,7 @@ export function DashboardPanel({ id, tick }: { id: number; tick: number }) {
             </table>
           </div>
         </Card>
-      ) : <Banner><p>실험을 시작하면 마트별 방문·결제·재고가 실시간으로 보여요. 먼저 '실험 설정'을 확인하고 위의 진행 단계에서 배정과 시작을 누르세요.</p></Banner>}
+      ) : <Banner><p>시작하면 재고가 여기에 실시간으로 보여요. 참가자에게 사이트 주소를 알려 구글로 등록하게 한 뒤, 지금 시작하거나 일정을 예약하세요.</p></Banner>}
     </div>
   );
 }

@@ -16,6 +16,17 @@ export function Stat({ icon: Icon, label, value, sub, progress }: {
   );
 }
 
+const clock = new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' });
+/** 일정이 있을 때 다음 전환까지 남은 시간 */
+export function untilText(iso?: string | null) {
+  if (!iso) return '';
+  const minutes = Math.max(0, Math.round((Date.parse(iso) - Date.now()) / 60_000));
+  if (minutes < 1) return '곧';
+  if (minutes < 60) return `${minutes}분 뒤`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)}시간 ${minutes % 60}분 뒤`;
+  return clock.format(new Date(iso));
+}
+
 /** 현재 기간의 가상 7일 진행 표시 */
 export function DayStrip({ state }: { state: ParticipantState }) {
   const { experiment } = state;
@@ -43,6 +54,7 @@ export function DayStrip({ state }: { state: ParticipantState }) {
           );
         })}
       </ol>
+      {experiment.nextChangeAt && experiment.status === 'running' && <span className="day-strip-next muted"><Clock3 size={16} aria-hidden="true" /> 다음 날 {untilText(experiment.nextChangeAt)}</span>}
     </nav>
   );
 }
@@ -73,7 +85,7 @@ export function MissionCard({ state, catalog, compact = false }: { state: Partic
           );
         })}
       </ul>
-      <p className="card-note">사용일까지 유통기한이 남은 상품을 사용일 전에 사야 인정돼요.</p>
+      <p className="card-note">사용일까지 유통기한이 남은 상품을 그 전에 사야 인정돼요.</p>
     </section>
   );
 }
@@ -86,8 +98,8 @@ export function PolicyBanner({ state }: { state: ParticipantState }) {
       <div>
         <strong>이번 기간 혜택: {policyName[state.policy]}</strong>
         {state.policy === 'discount'
-          ? <p>유통기한이 얼마 남지 않은 상품은 남은 판매일에 따라 정해진 비율로 할인돼요. 할인율은 기간 내내 같은 기준을 써요.</p>
-          : <p>유통기한이 얼마 남지 않은 일부 상품을 사면 결제한 금액의 일부를 포인트로 적립해요. 포인트는 다음 날 방문부터 모든 상품에 원하는 만큼 쓸 수 있고, 이번 기간이 끝나면 사라져요.</p>}
+          ? <p>유통기한이 임박한 상품은 남은 날짜에 따라 할인돼요.</p>
+          : <p>임박 상품을 사면 결제액 일부를 포인트로 적립해요. 다음 날부터 모든 상품에 쓸 수 있고, 기간이 끝나면 사라져요.</p>}
       </div>
     </div>
   );
@@ -101,7 +113,7 @@ export function TodayDeals({ catalog }: { catalog: Catalog }) {
     <section className="card" aria-labelledby="deals-heading">
       <div className="card-header">
         <Coins size={20} aria-hidden="true" />
-        <div><h2 id="deals-heading">오늘 혜택이 있는 임박 상품</h2><p className="card-sub">진열 수량은 같은 마트 참가자와 함께 써요</p></div>
+        <div><h2 id="deals-heading">오늘의 임박 상품</h2><p className="card-sub">진열 수량은 같은 마트 참가자와 함께 써요</p></div>
         <span className="card-actions chip chip--outline chip--small">{deals.length}개</span>
       </div>
       {deals.length === 0 ? <p className="card-body muted">오늘 혜택이 붙은 임박 상품이 없어요.</p> : (
@@ -129,21 +141,23 @@ export function Waiting({ state }: { state: ParticipantState }) {
   const { experiment, mart } = state;
   let Icon = Hourglass;
   let title = '실험 시작을 기다리고 있어요';
-  let body = '운영자가 실험을 시작하면 이 화면이 자동으로 바뀌어요.';
+  let body = '시작되면 이 화면이 자동으로 바뀌어요.';
   if (!mart) {
-    title = '참여 등록이 완료됐어요';
-    body = '운영자가 그룹(마트)을 배정하고 실험을 시작하면 이 화면이 자동으로 바뀌어요.';
+    title = '참여 등록 완료';
+    body = experiment.nextChangeAt && experiment.status === 'setup'
+      ? `${clock.format(new Date(experiment.nextChangeAt))}에 시작해요. 그때 마트가 정해지고 이 화면이 바뀌어요.`
+      : '실험이 시작되면 마트가 정해지고 이 화면이 바뀌어요.';
   } else if (experiment.status === 'running' && !experiment.dayOpen) {
     Icon = Clock3;
-    title = '다음 날 영업을 준비하고 있어요';
-    body = '운영자가 다음 가상일을 열면 다시 장을 볼 수 있어요.';
+    title = '다음 날 영업 준비 중';
+    body = '다음 가상일이 열리면 다시 장을 볼 수 있어요.';
   } else if (experiment.status === 'intermission') {
     Icon = CalendarDays;
     title = '1기간이 끝났어요';
-    body = '2기간에는 재고·예산·포인트가 처음 상태로 돌아가고, 혜택 방식이 바뀌어요. 운영자가 2기간을 시작할 때까지 기다려 주세요.';
+    body = '2기간에는 재고, 예산, 포인트가 처음으로 돌아가고 혜택 방식이 바뀌어요.';
   } else if (experiment.status === 'completed') {
     Icon = CheckCircle2;
-    title = '실험이 모두 끝났어요';
+    title = '실험이 끝났어요';
     body = '참여해 주셔서 감사합니다. 구매 내역은 위쪽 버튼에서 볼 수 있어요.';
   }
   return (

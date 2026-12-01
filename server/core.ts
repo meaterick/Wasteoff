@@ -9,6 +9,7 @@ import {
   addParticipants, advanceDay, assignParticipants, createExampleExperiment, endExperiment, experimentDetail, removeParticipant, replaceDiscountRules,
   replaceLotPlans, replaceMissions, scaleStock, startExperiment, startNextPeriod, updateConfig, updateProduct,
 } from './experiment.ts';
+import { clearSchedule, nextScheduleAt, setSchedule, syncSchedules } from './schedule.ts';
 import { createGoogleVerifier, type JwksFetcher } from './google.ts';
 import { Router, cookie, json, numberParam, parseCookies, readJson, type ApiRequest } from './http.ts';
 import {
@@ -94,7 +95,17 @@ export function createCore(options: CoreOptions) {
     broadcastExperiment(experimentId);
   }
 
+  /** 일정에 따라 실험을 자동으로 진행합니다. 요청마다, 그리고 30초마다 확인합니다. */
+  function tick() {
+    try {
+      for (const id of syncSchedules(store)) broadcastAll(id);
+    } catch (error) {
+      log('일정 진행 실패: ' + String(error));
+    }
+  }
+
   const timers = [
+    setInterval(tick, 30_000),
     setInterval(() => {
       for (const client of clients) client.write(': ping\n\n');
     }, 25_000),
@@ -334,6 +345,12 @@ export function createCore(options: CoreOptions) {
       return result ?? { ok: true };
     });
   };
+  mutate('PUT /api/operator/experiments/:id/schedule', (id, request) => {
+    const schedule = setSchedule(store, id, String(request.body.startAt ?? ''), String(request.body.endAt ?? ''), 'operator');
+    tick();
+    return schedule;
+  });
+  mutate('DELETE /api/operator/experiments/:id/schedule', id => clearSchedule(store, id, 'operator'));
   mutate('PUT /api/operator/experiments/:id/config', (id, request) => updateConfig(store, id, request.body, 'operator'));
   mutate('PUT /api/operator/experiments/:id/products/:productId', (id, request) =>
     updateProduct(store, id, numberParam(request.params.productId), request.body as never, 'operator'));
@@ -479,6 +496,7 @@ export function createCore(options: CoreOptions) {
     const url = new URL(raw.url);
     const method = raw.method;
     const request: ApiRequest = { request: raw, url, params: {}, query: url.searchParams, body: {}, cookies: parseCookies(raw.headers.get('cookie')), ip, setCookies: [] };
+    tick();
     try {
       if (url.pathname === '/api/stream' && method === 'GET') return stream(request);
       const matched = router.match(method, url.pathname);
@@ -499,6 +517,9 @@ export function createCore(options: CoreOptions) {
   return {
     handle,
     store,
+    tick,
+    /** 다음 일정 시각(ms). Cloudflare Durable Object 알람에 씁니다. */
+    nextWakeup: () => nextScheduleAt(store),
     close() {
       for (const timer of timers) clearInterval(timer);
       for (const pending of pendingStock.values()) clearTimeout(pending);
