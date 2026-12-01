@@ -65,18 +65,18 @@ function ExperimentPicker({ experiments, selected, onSelect, onCreate, onClose }
   experiments: ExperimentSummary[]; selected?: number; onSelect: (id: number) => void; onCreate: () => void; onClose: () => void;
 }) {
   return (
-    <Modal title="실험 선택" detail="참가자는 '모집·진행 중' 표시가 있는 실험으로 들어옵니다." onClose={onClose} wide>
+    <Modal title="실험 선택" detail="'공개' 표시가 있는 실험이 참가자 목록에 보여요. 여러 실험을 동시에 공개할 수 있어요." onClose={onClose} wide>
       <div className="dialog-actions dialog-actions--start"><button type="button" className="btn btn-outline" onClick={onCreate}><Plus /> 새 실험</button></div>
       <div className="table-wrap card">
         <table className="table table--dense">
-          <thead><tr><th scope="col">이름</th><th scope="col">ID</th><th scope="col">종류</th><th scope="col">상태</th><th scope="col" className="num">참가자</th><th scope="col">생성</th></tr></thead>
+          <thead><tr><th scope="col">이름</th><th scope="col">ID</th><th scope="col">설계</th><th scope="col">상태</th><th scope="col" className="num">참가자</th><th scope="col">생성</th></tr></thead>
           <tbody>
             {experiments.map(item => (
               <tr key={item.id} className={item.id === selected ? 'row--selected' : undefined}>
                 <th scope="row"><button type="button" className="link-button" onClick={() => onSelect(item.id)}>{item.name}</button>
-                  {item.active && <span className="chip chip--success chip--small">모집·진행 중</span>}</th>
+                  {item.active && <span className="chip chip--success chip--small">공개</span>}</th>
                 <td className="tabular">#{item.id}</td>
-                <td>{item.kind === 'pilot' ? '예비 실험' : '본 실험'}</td>
+                <td>{designName[(item.design ?? 'crossover') as keyof typeof designName]}{item.kind === 'pilot' ? ' · 예비' : ''}</td>
                 <td>{statusLabel[item.status]}{item.period > 0 && item.status !== 'completed' ? ` · ${item.period}기간 ${item.day}일차` : ''}</td>
                 <td className="num">{item.participants}</td>
                 <td className="tabular">{item.created_at.slice(0, 10)}</td>
@@ -89,14 +89,17 @@ function ExperimentPicker({ experiments, selected, onSelect, onCreate, onClose }
   );
 }
 
+const designDefaults: Record<string, string> = { discount: '할인 실험', points: '포인트 실험', parallel: '할인·포인트 동시 비교', crossover: '할인↔포인트 교차 비교' };
+
 function NewExperiment({ onClose, onCreated }: { onClose: () => void; onCreated: (id: number) => void }) {
   const [error, setError] = useState('');
+  const [design, setDesign] = useState('discount');
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     try {
       const result = await api<{ id: number }>('POST', '/api/operator/experiments', {
-        name: String(form.get('name') ?? ''), kind: form.get('kind'), activate: form.get('activate') === 'on',
+        name: String(form.get('name') ?? '').trim() || designDefaults[design], kind: form.get('kind'), design, activate: form.get('activate') === 'on',
       });
       onCreated(result.id);
     } catch (reason) {
@@ -104,13 +107,24 @@ function NewExperiment({ onClose, onCreated }: { onClose: () => void; onCreated:
     }
   }
   return (
-    <Modal title="새 실험" detail="예시 상품 47종과 그룹 A·B로 만듭니다. 시작 전까지 설정을 바꿀 수 있어요." onClose={onClose}>
+    <Modal title="새 실험" detail="실험마다 기간과 공개를 따로 정해요. 할인 실험과 포인트 실험을 하나씩 만들면 각각 다른 기간에, 또는 같은 기간에 동시에 열 수 있어요." onClose={onClose}>
       <form className="form-grid" onSubmit={submit}>
-        <label className="field">이름<input name="name" maxLength={60} placeholder="예: 2026 겨울 본 실험" /></label>
+        <div className="field field--wide">무엇을 실험하나요
+          <div className="choice-grid" role="radiogroup" aria-label="실험 종류">
+            {([['discount', '할인 실험', '임박 상품을 고정 할인표로 할인'], ['points', '포인트 실험', '임박 상품에 최적화한 적립률로 포인트'],
+              ['parallel', '동시 비교', '한 실험 안에서 그룹 A 할인 · 그룹 B 포인트'], ['crossover', '교차 비교', '같은 사람이 할인과 포인트를 번갈아']] as const).map(([value, title, text]) => (
+              <label key={value} className={'choice' + (design === value ? ' is-selected' : '')}>
+                <input type="radio" name="design" value={value} checked={design === value} onChange={() => setDesign(value)} />
+                <strong>{title}</strong><small>{text}</small>
+              </label>
+            ))}
+          </div>
+        </div>
+        <label className="field">이름<input name="name" maxLength={60} placeholder={designDefaults[design]} /></label>
         <label className="field">종류<select name="kind" defaultValue="main"><option value="main">본 실험</option><option value="pilot">예비 실험(반응 보정용)</option></select></label>
-        <label className="check"><input type="checkbox" name="activate" defaultChecked /> 지금부터 이 실험으로 참가자 모집</label>
-        {error && <Banner tone="error"><p>{error}</p></Banner>}
-        <div className="dialog-actions"><button type="button" className="btn btn-text" onClick={onClose}>취소</button><button className="btn btn-primary">만들기</button></div>
+        <label className="check field--wide"><input type="checkbox" name="activate" defaultChecked /> 참가자 화면에 공개(기간이 열리기 전에도 목록에 보여요)</label>
+        {error && <div className="field--wide"><Banner tone="error"><p>{error}</p></Banner></div>}
+        <div className="dialog-actions field--wide"><button type="button" className="btn btn-text" onClick={onClose}>취소</button><button className="btn btn-primary">만들기</button></div>
       </form>
     </Modal>
   );
@@ -138,7 +152,7 @@ function SoloLifecycle({ detail, onConfirm, onActivate, onSchedule }: { detail: 
           ))}
         </ol>
         <div className="lifecycle-actions">
-          {!detail.active && experiment.status !== 'completed' && <button type="button" className="btn btn-outline" onClick={onActivate}><MonitorPlay /> 이 실험으로 모집</button>}
+          {experiment.status !== 'completed' && <button type="button" className="btn btn-outline" onClick={onActivate} aria-pressed={detail.active}><MonitorPlay /> {detail.active ? '공개 중' : '참가자에게 공개'}</button>}
           {experiment.status !== 'completed' && <button type="button" className="btn btn-outline" onClick={onSchedule}><Clock /> {experiment.status === 'running' ? '기간 조정' : schedule ? '기간' : '기간 예약'}</button>}
           {experiment.status === 'running' && <button type="button" className="btn btn-danger" onClick={() => onConfirm({
             title: '참여 기간 닫기', label: '닫기', withReason: true, danger: true,
@@ -225,7 +239,7 @@ function Lifecycle({ detail, onConfirm, onActivate, onSchedule }: { detail: Deta
           ))}
         </ol>
         <div className="lifecycle-actions">
-          {!detail.active && experiment.status !== 'completed' && <button type="button" className="btn btn-outline" onClick={onActivate}><MonitorPlay /> 이 실험으로 모집</button>}
+          {experiment.status !== 'completed' && <button type="button" className="btn btn-outline" onClick={onActivate} aria-pressed={detail.active}><MonitorPlay /> {detail.active ? '공개 중' : '참가자에게 공개'}</button>}
           {(experiment.status === 'setup' || schedule) && experiment.status !== 'completed' && <button type="button" className="btn btn-outline" onClick={onSchedule}><Clock /> {schedule ? '일정' : '일정 예약'}</button>}
           {live && <button type="button" className="btn btn-danger" onClick={() => onConfirm({
             title: '실험 종료', label: '종료', withReason: true, danger: true,
@@ -484,7 +498,8 @@ export default function OperatorApp() {
         <main className="console-main" id="main">
           {detail && <Lifecycle detail={detail} onConfirm={next => { setReason(''); setConfirm(next); }}
             onSchedule={() => setScheduling(true)}
-            onActivate={() => void act(() => api('POST', `/api/operator/experiments/${detail.experiment.id}/activate`, {}), '이제 참가자가 이 실험으로 들어와요.')} />}
+            onActivate={() => void act(() => api('POST', `/api/operator/experiments/${detail.experiment.id}/activate`, { listed: !detail.active }),
+              detail.active ? '참가자 목록에서 내렸어요. 이미 참여한 사람은 계속 볼 수 있어요.' : '참가자 목록에 공개했어요.')} />}
           <div className="page-head">
             <h1>{current.label}</h1>
             <p>{current.description}</p>

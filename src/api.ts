@@ -15,6 +15,11 @@ export type CartLine = {
   pointRate: number;
 };
 
+export type OpenExperiment = {
+  id: number; name: string; status: Status; design: string; mode: string; periods: number; daysPerPeriod: number;
+  startAt: string | null; endAt: string | null; joinedAs: string | null;
+};
+
 export type ParticipantState = {
   participant: { id: number; code: string };
   experiment: { id: number; name: string; status: Status; period: number; day: number; dayOpen: boolean; daysPerPeriod: number; date: string; startDate: string; nextChangeAt?: string | null; periods?: number; design?: string };

@@ -14,7 +14,7 @@ import { clearSchedule, nextScheduleAt, setSchedule, syncSchedules } from './sch
 import { createGoogleVerifier, type JwksFetcher } from './google.ts';
 import { Router, cookie, json, numberParam, parseCookies, readJson, type ApiRequest } from './http.ts';
 import {
-  HttpError, activeExperimentId, configOf, loadExperiment, martsOf, productsOf, virtualDate,
+  HttpError, activeExperimentId, configOf, listedExperimentIds, loadExperiment, martsOf, periodsOf, productsOf, setListed, virtualDate,
   type LotRow,
 } from './model.ts';
 import { availability, catalogFor, checkout, enterStore, orderHistory, participantState, sweepCarts, updateCart } from './shop.ts';
@@ -63,7 +63,7 @@ export function createCore(options: CoreOptions) {
 
   if (options.seedExample && !store.get('SELECT id FROM experiments LIMIT 1')) {
     const id = createExampleExperiment(store, { name: '예시 실험(본 실험)', kind: 'main', participants: 0, actor: 'system' });
-    store.setMeta('active_experiment', String(id));
+    setListed(store, id, true);
   }
 
   // ---------- 실시간 알림 ----------
@@ -164,7 +164,8 @@ export function createCore(options: CoreOptions) {
 
   function participant(request: ApiRequest) {
     const session = sessionFrom(request, PARTICIPANT_COOKIE);
-    if (session?.role !== 'participant' || !session.participantId) throw new HttpError(401, '참가자 로그인이 필요해요.');
+    if (session?.role !== 'participant') throw new HttpError(401, '참가자 로그인이 필요해요.');
+    if (!session.participantId) throw new HttpError(409, '참여할 실험을 골라 주세요.');
     // 개인 진행이면 흐른 시간만큼 개인 시계를 먼저 진행합니다.
     const participantId = session.participantId;
     store.transaction(() => tickClock(store, participantId));
@@ -230,13 +231,44 @@ export function createCore(options: CoreOptions) {
       recordFailure(keys);
       throw new HttpError(403, `${identity.email}은(는) 운영자로 등록되지 않은 계정이에요.`);
     }
-    const { participantId, created, code, experimentId } = store.transaction(() => {
-      const experimentId = activeExperimentId(store);
-      if (!experimentId) throw new HttpError(409, '진행할 실험이 아직 정해지지 않았어요.');
+    // 참가자: 세션은 구글 계정에 묶고, 열린 실험을 골라 그 실험의 참가자로 들어갑니다.
+    const token = createSession('participant', null);
+    store.run('INSERT INTO session_identities (token_hash, sub, email) VALUES (?, ?, ?)', hashToken(token), identity.sub, identity.email);
+    request.setCookies.push(cookie(PARTICIPANT_COOKIE, token, SESSION_HOURS * 3600, secure(request)));
+    const choices = experimentsFor(identity.sub);
+    const wanted = Number(request.body.experimentId) || (choices.length === 1 ? choices[0].id : 0);
+    if (!wanted) return { role: 'participant', state: null, experiments: choices };
+    const participantId = enterExperiment(hashToken(token), identity, wanted);
+    return { role: 'participant', state: participantState(store, participantId), experiments: choices };
+  });
+
+  /** 이 계정에게 보여 줄 실험: 공개 중이거나 진행 중인 실험, 그리고 이미 참여한 실험 */
+  function experimentsFor(sub: string) {
+    const listed = new Set(listedExperimentIds(store));
+    const joined = new Map(store.all<{ experiment_id: number; code: string }>(
+      'SELECT g.experiment_id, p.code FROM google_accounts g JOIN participants p ON p.id = g.participant_id WHERE g.sub = ?', sub,
+    ).map(row => [row.experiment_id, row.code]));
+    return store.all<{ id: number; name: string; status: string; config: string; start_at: string | null; end_at: string | null }>(
+      'SELECT e.id, e.name, e.status, e.config, s.start_at, s.end_at FROM experiments e LEFT JOIN schedules s ON s.experiment_id = e.id ORDER BY e.id DESC',
+    ).filter(row => joined.has(row.id) || (row.status !== 'completed' && (listed.has(row.id) || row.status === 'running')))
+      .map(row => {
+        const config = JSON.parse(row.config) as ReturnType<typeof configOf>;
+        return {
+          id: row.id, name: row.name, status: row.status, design: config.design ?? 'crossover', mode: config.mode ?? 'shared',
+          periods: periodsOf(config), daysPerPeriod: config.daysPerPeriod, startAt: row.start_at, endAt: row.end_at,
+          joinedAs: joined.get(row.id) ?? null,
+        };
+      });
+  }
+
+  /** 고른 실험의 참가자로 들어갑니다. 처음이면 등록(준비 중이거나 개인 진행 기간 중일 때만). */
+  function enterExperiment(tokenHash: string, identity: { sub: string; email: string }, experimentId: number) {
+    const { participantId, created, code } = store.transaction(() => {
+      if (!experimentsFor(identity.sub).some(item => item.id === experimentId)) throw new HttpError(404, '참여할 수 있는 실험이 아니에요.');
       const linked = store.get<{ participant_id: number }>('SELECT participant_id FROM google_accounts WHERE experiment_id = ? AND sub = ?', experimentId, identity.sub);
       if (linked) {
         const row = store.get<{ code: string }>('SELECT code FROM participants WHERE id = ?', linked.participant_id)!;
-        return { participantId: linked.participant_id, created: false, code: row.code, experimentId };
+        return { participantId: linked.participant_id, created: false, code: row.code };
       }
       const target = loadExperiment(store, experimentId);
       // 개인 진행 실험은 기간 중에도 새로 참여할 수 있어요.
@@ -246,13 +278,28 @@ export function createCore(options: CoreOptions) {
       const row = store.get<{ id: number }>('SELECT id FROM participants WHERE experiment_id = ? AND code = ?', experimentId, made.code)!;
       store.run('INSERT INTO google_accounts (experiment_id, sub, email, participant_id, created_at) VALUES (?, ?, ?, ?, ?)',
         experimentId, identity.sub, identity.email, row.id, new Date().toISOString());
-      return { participantId: row.id, created: true, code: made.code, experimentId };
+      return { participantId: row.id, created: true, code: made.code };
     });
-    const token = createSession('participant', participantId);
+    store.run('UPDATE sessions SET participant_id = ? WHERE token_hash = ?', participantId, tokenHash);
     appendEvent(store, { experimentId, actor: `participant:${code}`, type: 'login', payload: { method: 'google', registered: created } });
     if (created) broadcastExperiment(experimentId, 'activity');
-    request.setCookies.push(cookie(PARTICIPANT_COOKIE, token, SESSION_HOURS * 3600, secure(request)));
-    return { role: 'participant', state: participantState(store, participantId) };
+    return participantId;
+  }
+
+  function identityOf(request: ApiRequest) {
+    const token = request.cookies[PARTICIPANT_COOKIE];
+    const session = sessionFrom(request, PARTICIPANT_COOKIE);
+    const identity = token && session?.role === 'participant'
+      ? store.get<{ sub: string; email: string }>('SELECT sub, email FROM session_identities WHERE token_hash = ?', hashToken(token)) : undefined;
+    if (!token || !identity) throw new HttpError(401, '참가자 로그인이 필요해요.');
+    return { tokenHash: hashToken(token), identity };
+  }
+
+  router.add('GET', '/api/experiments', request => experimentsFor(identityOf(request).identity.sub));
+  router.add('POST', '/api/enter', request => {
+    const { tokenHash, identity } = identityOf(request);
+    const participantId = enterExperiment(tokenHash, identity, numberParam(String(request.body.experimentId ?? ''), '실험'));
+    return participantState(store, participantId);
   });
   router.add('POST', '/api/logout', request => {
     const token = request.cookies[PARTICIPANT_COOKIE];
@@ -262,7 +309,7 @@ export function createCore(options: CoreOptions) {
   });
   router.add('GET', '/api/session', request => {
     const session = sessionFrom(request, PARTICIPANT_COOKIE);
-    return { loggedIn: session?.role === 'participant' && !!session.participantId };
+    return { loggedIn: session?.role === 'participant', chosen: !!session?.participantId };
   });
   router.add('GET', '/api/me', request => participantState(store, participant(request)));
   // 개인 진행: start(시작), tick(시간 반영), speed(배속), skip(다음 날로), next-period(2기간 시작)
@@ -322,10 +369,10 @@ export function createCore(options: CoreOptions) {
   });
   router.add('GET', '/api/operator/experiments', request => {
     operator(request);
-    const active = activeExperimentId(store);
-    return store.all<{ id: number; name: string; kind: string; status: string; period: number; day: number; created_at: string }>(
-      'SELECT id, name, kind, status, period, day, created_at FROM experiments ORDER BY id DESC',
-    ).map(row => ({ ...row, active: row.id === active, participants: store.get<{ n: number }>('SELECT COUNT(*) AS n FROM participants WHERE experiment_id = ?', row.id)!.n }));
+    const listed = new Set(listedExperimentIds(store));
+    return store.all<{ id: number; name: string; kind: string; status: string; period: number; day: number; created_at: string; config: string }>(
+      'SELECT id, name, kind, status, period, day, created_at, config FROM experiments ORDER BY id DESC',
+    ).map(({ config, ...row }) => ({ ...row, design: (JSON.parse(config) as { design?: string }).design ?? 'crossover', active: listed.has(row.id), participants: store.get<{ n: number }>('SELECT COUNT(*) AS n FROM participants WHERE experiment_id = ?', row.id)!.n }));
   });
   router.add('POST', '/api/operator/experiments', request => {
     operator(request);
@@ -333,23 +380,27 @@ export function createCore(options: CoreOptions) {
     const name = String(request.body.name ?? '').trim().slice(0, 60) || (kind === 'pilot' ? '예비 실험' : '본 실험');
     const participants = Number(request.body.participants ?? 0);
     if (!Number.isInteger(participants) || participants < 0 || participants > 500) throw new HttpError(400, '참가자 수가 올바르지 않아요.');
-    const id = createExampleExperiment(store, { name, kind, participants, actor: 'operator' });
-    if (request.body.activate !== false) store.setMeta('active_experiment', String(id));
+    const design = ['crossover', 'parallel', 'discount', 'points'].includes(String(request.body.design)) ? String(request.body.design) as 'crossover' : undefined;
+    const periods = request.body.periods === 1 || request.body.periods === 2 ? request.body.periods : undefined;
+    const id = createExampleExperiment(store, { name, kind, participants, actor: 'operator', design, periods });
+    if (request.body.activate !== false) setListed(store, id, true);
     return { id };
   });
   router.add('POST', '/api/operator/experiments/:id/activate', request => {
     operator(request);
     const id = numberParam(request.params.id);
     loadExperiment(store, id);
-    store.setMeta('active_experiment', String(id));
-    appendEvent(store, { experimentId: id, actor: 'operator', type: 'experiment_activated', payload: {} });
+    // 여러 실험을 동시에 공개할 수 있어요. listed=false면 공개를 끕니다(이미 참여한 사람은 계속 볼 수 있음).
+    const listed = request.body.listed !== false;
+    setListed(store, id, listed);
+    appendEvent(store, { experimentId: id, actor: 'operator', type: listed ? 'experiment_listed' : 'experiment_unlisted', payload: {} });
     broadcastAll(id);
     return { ok: true };
   });
   router.add('GET', '/api/operator/experiments/:id', request => {
     operator(request);
     const id = numberParam(request.params.id);
-    return { ...experimentDetail(store, id), active: activeExperimentId(store) === id, calibrations: listCalibrations(store) };
+    return { ...experimentDetail(store, id), active: listedExperimentIds(store).includes(id), calibrations: listCalibrations(store) };
   });
   const mutate = (path: string, work: (id: number, request: ApiRequest) => unknown) => {
     router.add(path.startsWith('PUT ') ? 'PUT' : path.startsWith('DELETE ') ? 'DELETE' : 'POST', path.replace(/^(PUT|DELETE|POST) /, ''), request => {

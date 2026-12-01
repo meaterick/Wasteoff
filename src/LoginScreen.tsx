@@ -3,7 +3,7 @@ import type { ParticipantState } from './api';
 import { GoogleSignIn } from './GoogleSignIn';
 import { ThemeToggle } from './ThemeToggle';
 
-export function LoginScreen({ onSignedIn }: { onSignedIn: (state: ParticipantState) => void }) {
+export function LoginScreen({ onSignedIn }: { onSignedIn: (state: ParticipantState | null) => void }) {
   return (
     <main className="login-screen" id="main">
       <div className="login-theme"><ThemeToggle /></div>

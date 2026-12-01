@@ -4,7 +4,8 @@ import {
   Snowflake, Store as StoreIcon, Wallet, Wifi, WifiOff,
 } from 'lucide-react';
 import { policyName, pointsText, won } from '../shared/pricing.ts';
-import { api, ApiError, dateLabel, openStream, type Catalog, type Lot, type ParticipantState, type Product, type Receipt } from './api';
+import { api, ApiError, dateLabel, openStream, type Catalog, type Lot, type OpenExperiment, type ParticipantState, type Product, type Receipt } from './api';
+import { ExperimentChooser } from './ExperimentChooser';
 import { departments, toItem, type Department, type Destination } from './catalog';
 import { DayStrip, EntryCard, MissionCard, PolicyBanner, SoloClock, SoloGate, Stat, TodayDeals, Waiting } from './HomeScreens';
 import { LoginScreen } from './LoginScreen';
@@ -26,6 +27,7 @@ type Panel =
 
 export default function App() {
   const [state, setState] = useState<ParticipantState | null>();
+  const [choosing, setChoosing] = useState<OpenExperiment[]>();
   const [catalog, setCatalog] = useState<Catalog>();
   const [panel, setPanel] = useState<Panel>();
   const [mode, setMode] = useState<CameraMode>('first');
@@ -45,11 +47,16 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const session = await api<{ loggedIn: boolean }>('GET', '/api/session');
+      const session = await api<{ loggedIn: boolean; chosen: boolean }>('GET', '/api/session');
       if (!session.loggedIn) {
         setState(null);
         return;
       }
+      if (!session.chosen) {
+        setChoosing(await api<OpenExperiment[]>('GET', '/api/experiments'));
+        return;
+      }
+      setChoosing(undefined);
       const me = await api<ParticipantState>('GET', '/api/me');
       setState(me);
       if (me.mart && me.experiment.period > 0) setCatalog(await api<Catalog>('GET', '/api/catalog'));
@@ -139,8 +146,11 @@ export default function App() {
     return () => { window.clearInterval(timer); window.clearTimeout(soon); };
   }, [soloRunning, state?.solo?.remainingMs, state?.experiment.day]);
 
+  if (choosing) return <ExperimentChooser experiments={choosing}
+    onEnter={async id => { const next = await api<ParticipantState>('POST', '/api/enter', { experimentId: id }); setCatalog(undefined); setChoosing(undefined); setState(next); void refresh(); }}
+    onLogout={() => void api('POST', '/api/logout', {}).finally(() => { setChoosing(undefined); setState(null); })} />;
   if (state === undefined) return <main className="login-screen" id="main"><p role="status" className="loading">불러오는 중…</p></main>;
-  if (state === null) return <LoginScreen onSignedIn={next => { setState(next); void refresh(); }} />;
+  if (state === null) return <LoginScreen onSignedIn={next => { if (next) setState(next); void refresh(); }} />;
 
   const { experiment } = state;
   const shopping = experiment.status === 'running' && experiment.dayOpen && !!state.mart;
@@ -237,6 +247,7 @@ export default function App() {
           {experiment.period > 0 && <span className="chip chip--outline appbar-phase"><CalendarDays aria-hidden="true" />{experiment.period}기간 · {experiment.day}/{experiment.daysPerPeriod}일차 · {dateLabel(experiment.date)}</span>}
           <span className="appbar-spacer" />
           <div className="appbar-actions">
+            <button type="button" className="btn btn-text" onClick={() => void api<OpenExperiment[]>('GET', '/api/experiments').then(setChoosing)}>실험 목록</button>
             <ThemeToggle />
             <button type="button" className="icon-btn" title="구매 내역" aria-label="구매 내역" onClick={() => void openHistory()}><History /></button>
             <span className="account-chip" title="참가자 코드"><span className="avatar" aria-hidden="true">{state.participant.code.slice(0, 1)}</span><span>{state.participant.code}</span></span>

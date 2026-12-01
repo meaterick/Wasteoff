@@ -81,3 +81,35 @@ test('crossover stays two periods even if one period is requested', async () => 
     app.close();
   }
 });
+
+test('a discount experiment and a points experiment can be open at the same time with their own periods, and one person can join both', async () => {
+  const { app, call, id: seeded } = await start();
+  try {
+    await call('op', 'POST', `/api/operator/experiments/${seeded}/activate`, { listed: false });
+    const discount = (await call('op', 'POST', '/api/operator/experiments', { name: '할인 실험', kind: 'main', design: 'discount' })).data.id;
+    const points = (await call('op', 'POST', '/api/operator/experiments', { name: '포인트 실험', kind: 'main', design: 'points' })).data.id;
+    const now = Date.now();
+    await call('op', 'PUT', `/api/operator/experiments/${discount}/schedule`, { startAt: new Date(now - 1000).toISOString(), endAt: new Date(now + 3 * 86_400_000).toISOString() });
+    await call('op', 'PUT', `/api/operator/experiments/${points}/schedule`, { startAt: new Date(now + 86_400_000).toISOString(), endAt: new Date(now + 9 * 86_400_000).toISOString() });
+    await call('op', 'GET', '/api/health');
+
+    const login = (await call('u', 'POST', '/api/login/google', { credential: fakeGoogleToken('u@example.com') })).data;
+    assert.equal(login.state, null, 'two experiments are offered, so the participant chooses');
+    const offered = Object.fromEntries(login.experiments.map(item => [item.name, item]));
+    assert.equal(offered['할인 실험'].status, 'running');
+    assert.equal(offered['포인트 실험'].status, 'setup');
+    assert.equal(offered['할인 실험'].periods, 1, 'single-policy experiments default to one period');
+
+    const inDiscount = (await call('u', 'POST', '/api/enter', { experimentId: discount })).data;
+    const started = (await call('u', 'POST', '/api/clock', { action: 'start' })).data;
+    assert.equal(started.policy, 'discount');
+    assert.equal(app.store.get('SELECT COUNT(*) AS n FROM personal_marts p JOIN marts m ON m.id = p.group_mart_id WHERE m.experiment_id = ? AND m.code = ?', discount, 'A').n, 1, 'no split into groups');
+
+    const inPoints = (await call('u', 'POST', '/api/enter', { experimentId: points })).data;
+    assert.notEqual(inPoints.participant.id, inDiscount.participant.id, 'separate participant record per experiment');
+    assert.equal(inPoints.solo.canStart, false, 'points experiment opens tomorrow');
+    assert.equal((await call('u', 'POST', '/api/enter', { experimentId: discount })).data.policy, 'discount', 'can switch back');
+  } finally {
+    app.close();
+  }
+});

@@ -46,12 +46,14 @@ export function joinSolo(store: Store, participantId: number) {
     if (!isSolo(config)) throw new HttpError(409, '개인 진행 실험이 아니에요.');
     if (clockOf(store, participantId)) return;
     if (experiment.status !== 'running') throw new HttpError(409, experiment.status === 'completed' ? '실험 기간이 끝났어요.' : '아직 실험 기간이 아니에요.');
-    const groups = martsOf(store, experiment.id).map(mart => ({
+    // 한 방식만 하는 실험은 그룹을 나누지 않고 모두 첫 그룹(A)에 넣습니다.
+    const single = config.design === 'discount' || config.design === 'points';
+    const groups = martsOf(store, experiment.id).slice(0, single ? 1 : undefined).map(mart => ({
       mart, members: store.get<{ n: number }>('SELECT COUNT(*) AS n FROM personal_marts WHERE group_mart_id = ?', mart.id)!.n,
     }));
     const fewest = Math.min(...groups.map(group => group.members));
     const candidates = groups.filter(group => group.members === fewest);
-    const { mart: group, members } = candidates[randomInt(0, candidates.length)];
+    const { mart: group, members } = candidates[candidates.length > 1 ? randomInt(0, candidates.length) : 0];
     const template = config.templates[members % config.templates.length].id;
     const martId = store.run('INSERT INTO marts (experiment_id, code, name, group_code, sequence) VALUES (?, ?, ?, ?, ?)',
       experiment.id, `${group.code}-${participant.code}`, group.name, group.group_code, group.base_sequence ?? group.sequence).id;
@@ -62,7 +64,7 @@ export function joinSolo(store: Store, participantId: number) {
     const mart = martById(store, martId)!;
     appendEvent(store, {
       experimentId: experiment.id, martId, period: 1, day: 1, actor: `participant:${participant.code}`, type: 'solo_joined',
-      payload: { group: group.code, sequence: group.sequence, template, method: '인원이 적은 그룹, 같으면 무작위', virtualShoppers: personalOf(store, config, martId)!.bots },
+      payload: { group: group.code, sequence: group.sequence, template, method: single ? '한 방식 실험: 그룹 하나' : '인원이 적은 그룹, 같으면 무작위', virtualShoppers: personalOf(store, config, martId)!.bots },
     });
     stockMart(store, experiment, mart, 1, 1);
     openMartDay(store, experiment, mart, 1, 1, 'system');

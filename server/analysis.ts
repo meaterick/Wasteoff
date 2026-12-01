@@ -387,7 +387,8 @@ function limitations(experiment: ExperimentRow, marts: MartRow[], cells: CellMet
 export function analyze(store: Store, experimentId: number) {
   const experiment = loadExperiment(store, experimentId);
   const config = configOf(experiment);
-  const marts = martsOf(store, experimentId);
+  const single = config.design === 'discount' || config.design === 'points';
+  const marts = martsOf(store, experimentId).slice(0, single ? 1 : undefined);
   const missions = store.all<MissionRow>('SELECT * FROM missions WHERE experiment_id = ?', experimentId);
   const cells: CellMetrics[] = [];
   const people: ParticipantMetrics[] = [];

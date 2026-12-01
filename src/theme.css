@@ -350,3 +350,14 @@ dialog::backdrop { background: var(--scrim); }
   .snackbar { bottom: 12px; }
   .login-card { padding: 28px 20px 20px; }
 }
+
+/* 실험 고르기 */
+.chooser { width: min(34rem, 100%); padding: 28px 24px 20px; display: grid; gap: 12px; }
+.chooser h1 { font-size: 1.375rem; font-weight: 700; margin-top: 6px; }
+.chooser-list { list-style: none; padding: 0; margin: 4px 0 0; display: grid; gap: 8px; }
+.chooser-item { width: 100%; display: flex; align-items: center; gap: 8px; padding: 12px 12px 12px 14px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); text-align: left; }
+.chooser-item:hover:not(:disabled) { border-color: var(--primary); background: var(--surface-2); }
+.chooser-item > svg { color: var(--text-3); width: 18px; height: 18px; }
+.chooser-main { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.chooser-main strong { font-weight: 650; }
+.chooser-main small { color: var(--text-2); font-size: .75rem; }

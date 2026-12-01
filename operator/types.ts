@@ -6,7 +6,7 @@ import type { Assumption, SourceRecord } from '../shared/sources.ts';
 
 export type Status = 'setup' | 'running' | 'intermission' | 'completed';
 
-export type ExperimentSummary = { id: number; name: string; kind: 'pilot' | 'main'; status: Status; period: number; day: number; created_at: string; active: boolean; participants: number };
+export type ExperimentSummary = { id: number; name: string; kind: 'pilot' | 'main'; status: Status; period: number; day: number; created_at: string; active: boolean; participants: number; design?: string };
 
 export type ExperimentRow = {
   id: number; name: string; kind: 'pilot' | 'main'; status: Status; period: number; day: number; day_open: number; start_date: string;

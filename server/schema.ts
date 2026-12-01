@@ -149,6 +149,13 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at TEXT NOT NULL
 );
 
+-- 참가자 세션의 구글 계정. 한 사람이 여러 실험에 따로 참여할 수 있어, 세션은 계정에 묶고 고른 실험의 참가자로 들어갑니다.
+CREATE TABLE IF NOT EXISTS session_identities (
+  token_hash TEXT PRIMARY KEY,
+  sub TEXT NOT NULL,
+  email TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS lots (
   id INTEGER PRIMARY KEY,
   mart_id INTEGER NOT NULL REFERENCES marts(id) ON DELETE CASCADE,

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, type ParticipantState } from './api';
 
-export type SignInResult = { role: 'operator' } | { role: 'participant'; state: ParticipantState };
+export type SignInResult = { role: 'operator' } | { role: 'participant'; state: ParticipantState | null };
 type Config = { googleClientId: string | null; operatorsConfigured: boolean };
 type Gis = { accounts: { id: {
   initialize: (options: { client_id: string; callback: (response: { credential: string }) => void }) => void;

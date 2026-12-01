@@ -19,7 +19,7 @@ test('a scheduled experiment starts, advances day by day, switches period and en
     await call('op', 'POST', '/api/login/google', { credential: fakeGoogleToken('operator@test.local'), as: 'operator' });
     const { id } = (await call('op', 'POST', '/api/operator/experiments', { name: '예약 실험', kind: 'main' })).data;
     await call('op', 'PUT', `/api/operator/experiments/${id}/config`, { mode: 'shared' });
-    for (let index = 1; index <= 6; index++) await call(`p${index}`, 'POST', '/api/login/google', { credential: fakeGoogleToken(`s${index}@example.com`) });
+    for (let index = 1; index <= 6; index++) await call(`p${index}`, 'POST', '/api/login/google', { credential: fakeGoogleToken(`s${index}@example.com`), experimentId: id });
 
     const start = Date.now() + 60 * 60_000;
     const end = start + 14 * 60 * 60_000; // 가상일 하나 = 1시간

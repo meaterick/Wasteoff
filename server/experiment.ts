@@ -17,6 +17,12 @@ import {
 
 const now = () => new Date().toISOString();
 
+/** 실제로 쓰는 그룹 마트: 한 방식만 하는 실험은 그룹 A 하나만 씁니다. */
+export function groupMartsOf(store: Store, experiment: ExperimentRow) {
+  const design = configOf(experiment).design;
+  return martsOf(store, experiment.id).slice(0, design === 'discount' || design === 'points' ? 1 : undefined);
+}
+
 export function requireSetup(experiment: ExperimentRow) {
   if (experiment.status !== 'setup') {
     throw new HttpError(409, '실험이 시작되어 비교 조건에 영향을 주는 설정을 바꿀 수 없어요.');
@@ -28,9 +34,12 @@ function makePin() {
 }
 
 /** 예시 데이터로 새 실험을 만듭니다. 판매가는 소비자원 실제 가격, 나머지는 가정값입니다. */
-export function createExampleExperiment(store: Store, options: { name: string; kind: 'pilot' | 'main'; participants: number; startDate?: string; actor: string }) {
+export function createExampleExperiment(store: Store, options: { name: string; kind: 'pilot' | 'main'; participants: number; startDate?: string; actor: string; design?: ExperimentConfig['design']; periods?: number }) {
   return store.transaction(() => {
     const config: ExperimentConfig = structuredClone(exampleConfig);
+    if (options.design) config.design = options.design;
+    // 한 방식만 하는 실험은 기본 1기간(7일)
+    config.periods = options.periods ?? (config.design === 'discount' || config.design === 'points' ? 1 : config.periods);
     const experimentId = store.run(
       'INSERT INTO experiments (name, kind, status, start_date, config, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       options.name, options.kind, 'setup', options.startDate ?? nextMonday(), JSON.stringify(config), now(),
@@ -333,7 +342,7 @@ export function assignParticipants(store: Store, id: number, actor: string) {
     requireSetup(experiment);
     if (isSolo(configOf(experiment))) throw new HttpError(409, '개인 진행 실험은 참가자가 시작할 때 그룹이 정해져요.');
     const config = configOf(experiment);
-    const marts = martsOf(store, id);
+    const marts = groupMartsOf(store, experiment);
     const participants = store.all<ParticipantRow>('SELECT * FROM participants WHERE experiment_id = ? ORDER BY code', id);
     if (participants.length < marts.length) throw new HttpError(409, `참가자가 마트 수(${marts.length})보다 적어요.`);
     const seed = randomInt(0, 2 ** 31);
@@ -382,7 +391,7 @@ export function startExperiment(store: Store, id: number, actor: string) {
     const experiment = loadExperiment(store, id);
     requireSetup(experiment);
     if (isSolo(configOf(experiment))) return startSolo(store, experiment, actor);
-    const marts = martsOf(store, id);
+    const marts = groupMartsOf(store, experiment);
     const unassigned = store.get<{ n: number }>('SELECT COUNT(*) AS n FROM participants WHERE experiment_id = ? AND (mart_id IS NULL OR template IS NULL)', id)!.n;
     // 모집 중에 새로 들어온 참가자가 있으면 시작하면서 전체를 다시 무작위 배정합니다(시드는 기록).
     if (unassigned > 0) assignParticipants(store, id, actor);
@@ -427,7 +436,7 @@ function startSolo(store: Store, experiment: ExperimentRow, actor: string) {
 function openPeriod(store: Store, experiment: ExperimentRow, period: number, actor: string) {
   const basis = configOf(experiment).stockBasisPerMart ?? 0;
   const scaling: { mart: string; participants: number; factor: number }[] = [];
-  for (const mart of martsOf(store, experiment.id)) {
+  for (const mart of groupMartsOf(store, experiment)) {
     // 입고량을 마트 인원에 비례시킵니다. 기준 인원 8명에 실제 20명이면 2.5배.
     const participants = store.get<{ n: number }>('SELECT COUNT(*) AS n FROM participants WHERE mart_id = ?', mart.id)!.n;
     const factor = basis > 0 ? participants / basis : 1;

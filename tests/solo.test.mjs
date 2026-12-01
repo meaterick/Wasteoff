@@ -87,7 +87,10 @@ test('personal mode: each participant gets an own mart, clock, virtual shoppers 
     syncSchedules(app.store, Date.now() + 5000);
     assert.equal(app.store.get('SELECT status FROM experiments WHERE id = ?', id).status, 'completed');
     assert.ok(app.store.all('SELECT status FROM participant_clocks').every(row => row.status === 'completed'), 'everyone is stopped at the end');
-    assert.equal((await call('c', 'POST', '/api/login/google', { credential: fakeGoogleToken('c@example.com') })).status, 403);
+    const lateLogin = await call('c', 'POST', '/api/login/google', { credential: fakeGoogleToken('c@example.com') });
+    assert.equal(lateLogin.data.state, null, 'a newcomer after the end gets no experiment');
+    assert.deepEqual(lateLogin.data.experiments, []);
+    assert.equal((await call('c', 'POST', '/api/enter', { experimentId: id })).status, 404);
 
     const results = (await call('op', 'GET', `/api/operator/experiments/${id}/results`)).data;
     const groupOfA = app.store.get('SELECT m.group_code FROM marts m WHERE m.id = ?', me.mart.id).group_code;

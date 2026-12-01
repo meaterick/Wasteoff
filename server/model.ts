@@ -175,6 +175,21 @@ export function discountRulesOf(store: Store, experimentId: number): DiscountRul
   ).map(rule => ({ remainingDays: rule.remaining_days, rate: rule.rate, basis: rule.basis }));
 }
 
+/** 참가자에게 공개한 실험 목록(운영자가 켜고 끔). 예전 '참가자 접속 실험' 하나도 포함합니다. */
+export function listedExperimentIds(store: Store) {
+  let ids: number[] = [];
+  try { ids = JSON.parse(store.meta('listed_experiments') ?? '[]') as number[]; } catch { ids = []; }
+  const legacy = activeExperimentId(store);
+  if (legacy && !store.meta('listed_experiments')) ids.push(legacy);
+  return [...new Set(ids.filter(id => Number.isInteger(id)))];
+}
+
+export function setListed(store: Store, id: number, listed: boolean) {
+  const ids = listedExperimentIds(store).filter(item => item !== id);
+  if (listed) ids.push(id);
+  store.setMeta('listed_experiments', JSON.stringify(ids));
+}
+
 export function activeExperimentId(store: Store) {
   const value = store.meta('active_experiment');
   return value ? Number(value) : undefined;

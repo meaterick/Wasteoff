@@ -2,7 +2,7 @@
 // 시각이 되면 자동으로 시작하고 하루씩 넘기고 기간을 바꾸고 끝냅니다. 수동 진행과 같은 함수를 써서 기록·폐기 처리가 같습니다.
 import { appendEvent } from './events.ts';
 import { advanceDay, endExperiment, startExperiment, startNextPeriod } from './experiment.ts';
-import { HttpError, configOf, loadExperiment, periodsOf } from './model.ts';
+import { HttpError, configOf, loadExperiment, periodsOf, setListed } from './model.ts';
 import type { Store } from './store.ts';
 import type { ExperimentConfig } from '../shared/exampleData.ts';
 
@@ -47,10 +47,8 @@ export function setSchedule(store: Store, experimentId: number, startAt: string,
     store.run('DELETE FROM schedules WHERE experiment_id = ?', experimentId);
     store.run('INSERT INTO schedules (experiment_id, start_at, end_at, created_at, last_error) VALUES (?, ?, ?, ?, NULL)',
       experimentId, row.start_at, row.end_at, new Date().toISOString());
-    // 지금 진행 중인 실험이 없으면 이 실험으로 참가자 모집을 엽니다.
-    const active = Number(store.meta('active_experiment') ?? 0);
-    const activeStatus = active ? store.get<{ status: string }>('SELECT status FROM experiments WHERE id = ?', active)?.status : undefined;
-    if (activeStatus !== 'running' && activeStatus !== 'intermission') store.setMeta('active_experiment', String(experimentId));
+    // 일정을 정한 실험은 참가자에게 공개합니다(여러 실험을 동시에 공개할 수 있어요).
+    setListed(store, experimentId, true);
     appendEvent(store, { experimentId, actor, type: existing ? 'schedule_changed' : 'schedule_set', payload: { ...row, before: existing ? { start_at: existing.start_at, end_at: existing.end_at } : null, mode: solo ? 'solo' : 'shared', ...(solo ? {} : { virtualDays: days, minutesPerDay: Math.round((end - start) / days / 6000) / 10 }) } });
     return scheduleOf(store, experimentId)!;
   });
@@ -76,7 +74,7 @@ export function syncSchedules(store: Store, now = Date.now()) {
       if (configOf(target).mode === 'solo') {
         // 개인 진행: 시작 시각에 기간을 열고, 종료 시각에 닫습니다. 날짜는 참가자가 각자 넘깁니다.
         if (target.status === 'setup') {
-          store.setMeta('active_experiment', String(target.id));
+          setListed(store, target.id, true);
           startExperiment(store, target.id, 'schedule');
           changed.push(target.id);
         }
@@ -94,7 +92,7 @@ export function syncSchedules(store: Store, now = Date.now()) {
         const { step, total } = scheduleTimeline(schedule, config.daysPerPeriod, now, periodsOf(config));
         if (experiment.status === 'completed') break;
         if (experiment.status === 'setup') {
-          store.setMeta('active_experiment', String(experiment.id));
+          setListed(store, experiment.id, true);
           startExperiment(store, experiment.id, 'schedule');
           moved = true;
           continue;
