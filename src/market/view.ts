@@ -97,7 +97,8 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   scene.add(fill);
 
   let dirty = true;
-  const world = buildWorld(scene, items, () => { dirty = true; });
+  // 텍스처·모델이 들어오면 다시 그리고, 그림자도 새로 굽습니다.
+  const world = buildWorld(scene, items, () => { dirty = true; renderer.shadowMap.needsUpdate = true; });
   let others: (OtherShopper & { shownX: number; shownZ: number; shownYaw: number })[] = [];
   let lastPose = { x: NaN, z: NaN, yaw: NaN, at: 0 };
   const camera = new THREE.PerspectiveCamera(66, 1, .055, 90);

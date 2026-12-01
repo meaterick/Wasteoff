@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import atlasUrl from '../assets/package-labels.webp';
 import { departments, type Destination, type Item } from '../catalog';
 import { makeAvatar } from './avatar';
-import { counter, fixtures, room, S } from './layout';
+import { counter, fixtures, props, room, S } from './layout';
 import { canvasMap, labelMap, priceMap, signMap, type ShelfTag } from './textures';
 
 export type Target = { type: 'item'; sku: string } | { type: 'area'; id: Destination };
@@ -204,11 +206,6 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
     for (let oy = 1.1; oy < h - .15; oy += .81) for (let ox = -1.05; ox <= 1.1; ox += .66) {
       if (Math.floor((ox + 3) * 10 + oy * 17 + i * 5) % 3) box(.32, .35, .02, windowLight, [x + ox, oy, street - 1.16], scene, .01, false);
     }
-  }
-  for (const x of [room.left + .8, room.right - .8]) {
-    box(.081, 3.45, .08, black, [x, 1.72, room.front + 3.4], scene, 0, false);
-    box(.49, .10, .23, steel, [x, 3.43, room.front + 3.3], scene, .02, false);
-    box(.34, .022, .16, light, [x, 3.36, room.front + 3.3], scene, .01, false);
   }
   for (let i = -7; i <= 7; i++) box(1.0, .006, .08, coat('#c9ab70'), [i * 2.66, -.136, room.front + 6], scene, 0, false);
 
@@ -420,11 +417,6 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
 
   const registerSign = sign('CHECKOUT', '계산대  ·  POS', 1.46, .35, [0, .76, -.556], till, '#264b3c', '#e8f4d8');
   registerSign.rotation.y = Math.PI;
-  box(.41, .095, .31, black, [-.58, 1.20, .08], till, .028);
-  box(.075, .20, .086, black, [-.58, 1.32, .09], till, .017);
-  box(.64, .417, .115, black, [-.58, 1.54, .092], till, .035);
-  const posScreen = sign('WELCOME', 'SCAN YOUR ITEMS', .555, .327, [-.58, 1.545, .027], till, '#1b3027', '#c8e3a4');
-  posScreen.rotation.y = Math.PI;
   box(.21, .082, .26, black, [.43, 1.196, -.173], till, .026);
   box(.158, .010, .175, coat('#233c36', { emissive: '#427764', emissiveIntensity: .29 }), [.43, 1.241, -.182], till, .016);
   box(.36, .035, .27, steel, [.95, 1.172, -.071], till, .018);
@@ -488,6 +480,53 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
     mark.visible = false;
     return { avatar, mark, phase: 0, last: { x: 0, z: 0 } };
   });
+
+  // 실사 소품 모델(Poly Haven CC0): 모델마다 한 번 받아 위치마다 복제합니다. 실패해도 매장은 그대로 씁니다.
+  const gltf = new GLTFLoader();
+  gltf.setMeshoptDecoder(MeshoptDecoder);
+  const placed = new THREE.Group();
+  scene.add(placed);
+  const models = new Map<string, Promise<THREE.Object3D | null>>();
+  const modelOf = (name: string) => {
+    if (!models.has(name)) {
+      models.set(name, gltf.loadAsync(`/models/${name}.glb`).then(result => {
+        result.scene.traverse(child => {
+          const mesh = child as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const material of materials) {
+            resources.add(material);
+            for (const value of Object.values(material)) if (value instanceof THREE.Texture) resources.add(value);
+          }
+          resources.add(mesh.geometry);
+        });
+        return result.scene;
+      }).catch(() => null));
+    }
+    return models.get(name)!;
+  };
+  // 계산대 위 실물 금전등록기
+  void modelOf('CashRegister_01').then(model => {
+    if (!model) return;
+    const register = model.clone();
+    register.position.set(-.6, 1.16, .05);
+    register.rotation.y = Math.PI;
+    till.add(register);
+    onTexturesReady();
+  });
+  for (const prop of props) {
+    void modelOf(prop.model).then(model => {
+      if (!model) return;
+      const copy = model.clone();
+      copy.position.set(prop.x, prop.y ?? 0, prop.z);
+      copy.rotation.y = prop.rotation;
+      copy.scale.setScalar(prop.scale);
+      placed.add(copy);
+      onTexturesReady();
+    });
+  }
 
   return {
     player,

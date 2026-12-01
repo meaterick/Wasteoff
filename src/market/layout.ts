@@ -50,7 +50,40 @@ export const destinations: Record<Destination, Pose> = {
   register: front(counter, -.07, -1.46, Math.PI),
 };
 
+/**
+ * 실사 3D 소품(Poly Haven CC0 모델, public/models/*.glb). 장식용이며 살 수 없습니다.
+ * footprint는 바닥에서 차지하는 크기(m)로, 걸을 때 부딪힘에 씁니다(0이면 통과).
+ */
+export type Prop = { model: string; x: number; z: number; y?: number; rotation: number; scale: number; footprint: [number, number] };
+const stockX = room.right - .3;
+export const props: Prop[] = [
+  // 오른쪽 벽 재고 선반 두 칸과 그 위 상자
+  { model: 'steel_frame_shelves_01', x: stockX, z: 1.2, rotation: -Math.PI / 2, scale: .1, footprint: [.52, 1.12] },
+  { model: 'steel_frame_shelves_01', x: stockX, z: 2.4, rotation: -Math.PI / 2, scale: .1, footprint: [.52, 1.12] },
+  ...[[1.0, .03], [1.4, .03], [2.2, .74], [2.65, .74], [1.25, 1.46], [2.45, 1.46]].map(([z, y]) => ({ model: 'cardboard_box_01', x: stockX + .02, z, y, rotation: Math.PI / 2, scale: 1, footprint: [0, 0] as [number, number] })),
+  // 베이커리 앞 상자 진열(플라스틱 상자 3단)
+  ...[0, .27, .54].map(y => ({ model: 'plastic_crate_01', x: room.left + 1.45, z: sc(2.2), y, rotation: .15, scale: 1, footprint: [.36, .46] as [number, number] })),
+  ...[0, .27].map(y => ({ model: 'plastic_crate_01', x: room.left + 1.45, z: sc(2.2) + .5, y, rotation: -.1, scale: 1, footprint: [.36, .46] as [number, number] })),
+  // 직원 문 옆 손수레와 상자
+  { model: 'hand_truck', x: 1.25, z: room.rear + .55, rotation: -.4, scale: 1, footprint: [.62, .7] },
+  { model: 'cardboard_box_01', x: -1.15, z: room.rear + .42, rotation: .2, scale: 1, footprint: [.42, .5] },
+  { model: 'cardboard_box_01', x: -1.15, z: room.rear + .42, y: .33, rotation: -.25, scale: 1, footprint: [0, 0] },
+  // 통로의 미끄럼 주의 표지, 입구 화분, 천장 보안 카메라, 바깥 가로등
+  { model: 'WetFloorSign_01', x: 1.0, z: sc(-3.2), rotation: .6, scale: 1, footprint: [.34, .4] },
+  { model: 'potted_plant_02', x: -2.05, z: room.front - .65, rotation: 0, scale: 1.25, footprint: [.8, .8] },
+  { model: 'potted_plant_02', x: 2.05, z: room.front - .65, rotation: 2.4, scale: 1.25, footprint: [.8, .8] },
+  { model: 'security_camera_01', x: room.left + .4, y: room.ceiling - .35, z: room.rear + .4, rotation: Math.PI * .75, scale: 1, footprint: [0, 0] },
+  { model: 'security_camera_01', x: room.right - .4, y: room.ceiling - .35, z: room.front - .5, rotation: -Math.PI * .25, scale: 1, footprint: [0, 0] },
+  { model: 'street_lamp_01', x: room.left + .8, z: room.front + 3.4, rotation: Math.PI / 2, scale: 1, footprint: [.3, .3] },
+  { model: 'street_lamp_01', x: room.right - .8, z: room.front + 3.4, rotation: -Math.PI / 2, scale: 1, footprint: [.3, .3] },
+];
+
 export const colliders: Rectangle[] = [
+  ...props.filter(prop => prop.footprint[0] > 0 && (prop.y ?? 0) < .1).map(prop => {
+    const turned = Math.abs(Math.sin(prop.rotation)) > .7;
+    const [w, d] = prop.footprint;
+    return { x: prop.x, z: prop.z, width: turned ? d : w, depth: turned ? w : d, height: 1.2 };
+  }),
   ...Object.values(fixtures), counter, ...fixturesOutside,
   // 앞쪽 유리벽(가운데 출입구 2.2m만 열림)
   { x: (room.left - 1.1) / 2, z: room.front, width: -1.1 - room.left, depth: 0.20, height: room.ceiling },
