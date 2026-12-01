@@ -321,6 +321,8 @@ dialog::backdrop { background: var(--scrim); }
 .login-card .field { color: var(--text); font-size: .875rem; }
 .login-foot { display: flex; gap: 8px; align-items: flex-start; color: var(--text-2); font-size: .75rem; line-height: 1.5; margin-top: 8px; }
 .google-button { min-height: 44px; display: flex; justify-content: center; margin-top: 8px; }
+/* 다크 모드에서 구글 버튼 iframe이 흰 사각형 배경으로 그려지지 않도록, iframe 쪽 색 체계를 라이트로 맞춥니다. */
+.google-button, .google-button iframe { color-scheme: light; }
 .login-hint { color: var(--text-2); font-size: .75rem; line-height: 1.5; text-align: center; word-break: keep-all; }
 .login-divider { display: flex; align-items: center; gap: 12px; color: var(--text-2); font-size: .75rem; margin: 4px 0 -4px; }
 .login-divider::before, .login-divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
