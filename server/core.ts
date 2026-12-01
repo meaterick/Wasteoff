@@ -1,5 +1,5 @@
 // HTTP API와 실시간 재고 스트림(SSE). 표준 Request/Response만 써서 Node 서버와 Cloudflare Durable Object가 함께 씁니다.
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { assumptions, checkedOn, sources } from '../shared/sources.ts';
 import { analyze, exportCsv, exportNames, type ExportName } from './analysis.ts';
 import { calibrate, listCalibrations } from './calibration.ts';
@@ -13,13 +13,14 @@ import { createGoogleVerifier, type JwksFetcher } from './google.ts';
 import { Router, cookie, json, numberParam, parseCookies, readJson, type ApiRequest } from './http.ts';
 import {
   HttpError, activeExperimentId, configOf, loadExperiment, martsOf, productsOf, virtualDate,
-  type LotRow, type ParticipantRow,
+  type LotRow,
 } from './model.ts';
 import { availability, catalogFor, checkout, enterStore, orderHistory, participantState, sweepCarts, updateCart } from './shop.ts';
 
 export type CoreOptions = {
   store: Store;
-  operatorPassword?: string;
+  /** 운영자로 들어올 구글 계정 이메일(쉼표 구분 또는 배열). 그 밖의 구글 계정은 참가자입니다. */
+  operatorEmails?: string | string[];
   seedExample?: boolean;
   log?: (message: string) => void;
   /** Cloudflare Tunnel 등 프록시 뒤에서 실행할 때 true: 접속자 IP와 HTTPS 여부를 프록시 헤더에서 읽습니다. */
@@ -43,16 +44,6 @@ function hashToken(token: string) {
   return createHash('sha256').update(token).digest('hex');
 }
 
-function passwordHash(password: string, salt = randomBytes(16).toString('hex')) {
-  return `${salt}:${scryptSync(password, salt, 32).toString('hex')}`;
-}
-
-function passwordMatches(password: string, stored: string) {
-  const [salt, expected] = stored.split(':');
-  const actual = scryptSync(password, salt, 32);
-  const target = Buffer.from(expected, 'hex');
-  return actual.length === target.length && timingSafeEqual(actual, target);
-}
 
 export function createCore(options: CoreOptions) {
   const log = options.log ?? (() => {});
@@ -62,19 +53,14 @@ export function createCore(options: CoreOptions) {
   const avatars = new Map<number, Avatar>();
   const pendingStock = new Map<number, ReturnType<typeof setTimeout>>();
   const loginAttempts = new Map<string, { count: number; since: number }>();
-  let generatedPassword: string | undefined;
   const googleClientId = options.googleClientId?.trim() || undefined;
   const verifyGoogle = googleClientId ? createGoogleVerifier(googleClientId, options.googleKeys) : undefined;
 
-  // 운영자 비밀번호: 환경변수 > 저장된 해시 > 새로 생성(콘솔에 한 번 표시)
-  if (options.operatorPassword) store.setMeta('operator_hash', passwordHash(options.operatorPassword));
-  else if (!store.meta('operator_hash')) {
-    generatedPassword = randomBytes(9).toString('base64url');
-    store.setMeta('operator_hash', passwordHash(generatedPassword));
-  }
+  const operatorEmails = new Set((Array.isArray(options.operatorEmails) ? options.operatorEmails : (options.operatorEmails ?? '').split(','))
+    .map(email => email.trim().toLowerCase()).filter(Boolean));
 
   if (options.seedExample && !store.get('SELECT id FROM experiments LIMIT 1')) {
-    const id = createExampleExperiment(store, { name: '예시 실험(본 실험)', kind: 'main', participants: 16, actor: 'system' });
+    const id = createExampleExperiment(store, { name: '예시 실험(본 실험)', kind: 'main', participants: 0, actor: 'system' });
     store.setMeta('active_experiment', String(id));
   }
 
@@ -171,7 +157,7 @@ export function createCore(options: CoreOptions) {
   }
 
   // 실패한 로그인만 셉니다. 실험실처럼 여러 참가자가 한 공용 IP를 쓰는 경우에도 정상 로그인은 막지 않고,
-  // 같은 코드에 대한 PIN 대입(5분에 8회 실패)과 한 IP의 대량 실패(5분에 60회)만 막습니다.
+  // 한 IP의 반복 실패(5분에 60회)만 막습니다.
   function blocked(keys: string[]) {
     const now = Date.now();
     return keys.some(key => {
@@ -205,37 +191,29 @@ export function createCore(options: CoreOptions) {
 
   // ---------- 공개 ----------
   router.add('GET', '/api/health', () => ({ ok: true }));
-  router.add('GET', '/api/config', () => ({ googleClientId: googleClientId ?? null }));
+  router.add('GET', '/api/config', () => ({ googleClientId: googleClientId ?? null, operatorsConfigured: operatorEmails.size > 0 }));
   router.add('GET', '/api/sources', () => ({ checkedOn, sources, assumptions }));
 
   // ---------- 참가자 ----------
-  router.add('POST', '/api/login', request => {
-    const code = String(request.body.code ?? '').trim().toUpperCase();
-    const pin = String(request.body.pin ?? '').trim();
-    const keys = throttleKeys(request, 'participant:' + code);
-    if (blocked(keys)) throw new HttpError(429, '로그인 시도가 너무 많아요. 5분 뒤에 다시 시도해 주세요.');
-    const experimentId = activeExperimentId(store);
-    if (!experimentId) throw new HttpError(409, '진행할 실험이 아직 정해지지 않았어요.');
-    const found = store.get<ParticipantRow>('SELECT * FROM participants WHERE experiment_id = ? AND code = ?', experimentId, code);
-    const ok = !!found && found.pin.length === pin.length && timingSafeEqual(Buffer.from(found.pin), Buffer.from(pin));
-    if (!found || !ok) {
-      recordFailure(keys);
-      throw new HttpError(401, '참가자 코드와 PIN을 확인해 주세요.');
-    }
-    const token = createSession('participant', found.id);
-    appendEvent(store, { experimentId, actor: `participant:${found.code}`, type: 'login', payload: {} });
-    request.setCookies.push(cookie(PARTICIPANT_COOKIE, token, SESSION_HOURS * 3600, secure(request)));
-    return participantState(store, found.id);
-  });
-  // 구글 로그인: 처음이면 실험 준비 단계에서만 참가자를 새로 만들고, 이후에는 같은 참가자로 들어옵니다.
+  // 구글 로그인 하나로 역할을 나눕니다. 운영자 이메일이면 운영자, 아니면 참가자(처음이면 실험 준비 단계에서만 자동 등록).
   router.add('POST', '/api/login/google', async request => {
-    if (!verifyGoogle) throw new HttpError(404, '구글 로그인이 설정되지 않았어요.');
+    if (!verifyGoogle) throw new HttpError(503, '구글 로그인이 설정되지 않았어요. 운영자에게 문의해 주세요.');
     const keys = throttleKeys(request, 'google');
     if (blocked(keys)) throw new HttpError(429, '로그인 시도가 너무 많아요. 5분 뒤에 다시 시도해 주세요.');
     let identity;
     try { identity = await verifyGoogle(String(request.body.credential ?? '')); } catch (error) {
       if (error instanceof HttpError && error.status === 401) recordFailure(keys);
       throw error;
+    }
+    if (operatorEmails.has(identity.email.toLowerCase())) {
+      const token = createSession('operator', null);
+      appendEvent(store, { experimentId: activeExperimentId(store) ?? null, actor: 'operator', type: 'operator_login', payload: { method: 'google' } });
+      request.setCookies.push(cookie(OPERATOR_COOKIE, token, SESSION_HOURS * 3600, secure(request)));
+      return { role: 'operator' };
+    }
+    if (request.body.as === 'operator') {
+      recordFailure(keys);
+      throw new HttpError(403, `${identity.email}은(는) 운영자로 등록되지 않은 계정이에요.`);
     }
     const { participantId, created, code, experimentId } = store.transaction(() => {
       const experimentId = activeExperimentId(store);
@@ -256,7 +234,7 @@ export function createCore(options: CoreOptions) {
     appendEvent(store, { experimentId, actor: `participant:${code}`, type: 'login', payload: { method: 'google', registered: created } });
     if (created) broadcastExperiment(experimentId, 'activity');
     request.setCookies.push(cookie(PARTICIPANT_COOKIE, token, SESSION_HOURS * 3600, secure(request)));
-    return participantState(store, participantId);
+    return { role: 'participant', state: participantState(store, participantId) };
   });
   router.add('POST', '/api/logout', request => {
     const token = request.cookies[PARTICIPANT_COOKIE];
@@ -307,19 +285,6 @@ export function createCore(options: CoreOptions) {
   });
 
   // ---------- 운영자 ----------
-  router.add('POST', '/api/operator/login', request => {
-    const keys = throttleKeys(request, 'operator');
-    if (blocked(keys)) throw new HttpError(429, '로그인 시도가 너무 많아요. 5분 뒤에 다시 시도해 주세요.');
-    const stored = store.meta('operator_hash');
-    if (!stored || !passwordMatches(String(request.body.password ?? ''), stored)) {
-      recordFailure(keys);
-      throw new HttpError(401, '운영자 비밀번호가 맞지 않아요.');
-    }
-    const token = createSession('operator', null);
-    appendEvent(store, { experimentId: activeExperimentId(store) ?? null, actor: 'operator', type: 'operator_login', payload: {} });
-    request.setCookies.push(cookie(OPERATOR_COOKIE, token, SESSION_HOURS * 3600, secure(request)));
-    return { ok: true };
-  });
   router.add('POST', '/api/operator/logout', request => {
     const token = request.cookies[OPERATOR_COOKIE];
     if (token) store.run('DELETE FROM sessions WHERE token_hash = ?', hashToken(token));
@@ -340,7 +305,7 @@ export function createCore(options: CoreOptions) {
     operator(request);
     const kind = request.body.kind === 'pilot' ? 'pilot' : 'main';
     const name = String(request.body.name ?? '').trim().slice(0, 60) || (kind === 'pilot' ? '예비 실험' : '본 실험');
-    const participants = Number(request.body.participants ?? 16);
+    const participants = Number(request.body.participants ?? 0);
     if (!Number.isInteger(participants) || participants < 0 || participants > 500) throw new HttpError(400, '참가자 수가 올바르지 않아요.');
     const id = createExampleExperiment(store, { name, kind, participants, actor: 'operator' });
     if (request.body.activate !== false) store.setMeta('active_experiment', String(id));
@@ -377,8 +342,6 @@ export function createCore(options: CoreOptions) {
   mutate('POST /api/operator/experiments/:id/scale-stock', (id, request) => scaleStock(store, id, Number(request.body.factor), 'operator'));
   mutate('PUT /api/operator/experiments/:id/discount-rules', (id, request) => replaceDiscountRules(store, id, request.body.rules as never, 'operator'));
   mutate('PUT /api/operator/experiments/:id/missions', (id, request) => replaceMissions(store, id, request.body.missions as never, 'operator'));
-  mutate('POST /api/operator/experiments/:id/participants', (id, request) =>
-    ({ created: addParticipants(store, id, Number(request.body.count), String(request.body.prefix ?? 'P'), 'operator') }));
   mutate('DELETE /api/operator/experiments/:id/participants/:participantId', (id, request) =>
     removeParticipant(store, id, numberParam(request.params.participantId), 'operator'));
   mutate('POST /api/operator/experiments/:id/assign', id => ({ assignment: assignParticipants(store, id, 'operator') }));
@@ -536,7 +499,6 @@ export function createCore(options: CoreOptions) {
   return {
     handle,
     store,
-    generatedPassword,
     close() {
       for (const timer of timers) clearInterval(timer);
       for (const pending of pendingStock.values()) clearTimeout(pending);

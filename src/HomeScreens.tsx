@@ -131,7 +131,8 @@ export function Waiting({ state }: { state: ParticipantState }) {
   let title = '실험 시작을 기다리고 있어요';
   let body = '운영자가 실험을 시작하면 이 화면이 자동으로 바뀌어요.';
   if (!mart) {
-    title = '마트 배정을 기다리고 있어요';
+    title = '참여 등록이 완료됐어요';
+    body = '운영자가 그룹(마트)을 배정하고 실험을 시작하면 이 화면이 자동으로 바뀌어요.';
   } else if (experiment.status === 'running' && !experiment.dayOpen) {
     Icon = Clock3;
     title = '다음 날 영업을 준비하고 있어요';

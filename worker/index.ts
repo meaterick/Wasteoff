@@ -7,7 +7,7 @@ import { DurableStore } from './durableStore.ts';
 export interface Env {
   ASSETS: Fetcher;
   EXPERIMENT: DurableObjectNamespace<ExperimentHub>;
-  OPERATOR_PASSWORD?: string;
+  OPERATOR_EMAILS?: string;
   SEED_EXAMPLE?: string;
   GOOGLE_CLIENT_ID?: string;
 }
@@ -19,13 +19,12 @@ export class ExperimentHub extends DurableObject<Env> {
     super(ctx, env);
     this.core = createCore({
       store: new DurableStore(ctx.storage),
-      operatorPassword: env.OPERATOR_PASSWORD,
+      operatorEmails: env.OPERATOR_EMAILS,
       seedExample: env.SEED_EXAMPLE !== '0',
       trustProxy: true,
       googleClientId: env.GOOGLE_CLIENT_ID,
       log: message => console.error(message),
     });
-    if (this.core.generatedPassword) console.log(`운영자 비밀번호(처음 한 번만 표시): ${this.core.generatedPassword}`);
   }
 
   override fetch(request: Request) {

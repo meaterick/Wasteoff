@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { policyFor } from '../shared/pricing.ts';
 import { api, ApiError, dateLabel, openStream } from '../src/api';
+import { GoogleSignIn } from '../src/GoogleSignIn';
 import { ThemeToggle } from '../src/ThemeToggle';
 import { CalibrationPanel } from './panels/Calibration';
 import { DashboardPanel } from './panels/Dashboard';
@@ -23,7 +24,7 @@ const sections: { label: string; items: { id: Tab; label: string; Icon: LucideIc
     label: '운영',
     items: [
       { id: 'dashboard', label: '현황', Icon: Activity, description: '마트별 방문·결제·장바구니·재고를 실시간으로 봐요.' },
-      { id: 'participants', label: '참가자·그룹', Icon: Users, description: '참가자 코드·PIN, 그룹과 마트 배정을 관리해요.' },
+      { id: 'participants', label: '참가자·그룹', Icon: Users, description: '구글로 등록한 참가자와 그룹·마트 배정을 관리해요.' },
       { id: 'plans', label: '포인트 추천 근거', Icon: Calculator, description: '매 가상일 시작에 계산한 로트별 후보 적립률과 선택 이유예요.' },
     ],
   },
@@ -46,32 +47,14 @@ const sections: { label: string; items: { id: Tab; label: string; Icon: LucideIc
 const allItems = sections.flatMap(section => section.items);
 
 function Login({ onDone }: { onDone: () => void }) {
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      await api('POST', '/api/operator/login', { password: String(new FormData(event.currentTarget).get('password') ?? '') });
-      onDone();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '로그인하지 못했어요.');
-      setBusy(false);
-    }
-  }
   return (
     <main className="login-screen" id="main">
       <div className="login-theme"><ThemeToggle /></div>
       <section className="card login-card" aria-labelledby="operator-login">
         <span className="brand-mark brand-mark--large"><Leaf size={24} aria-hidden="true" /></span>
         <h1 id="operator-login">Wasteoff 실험 콘솔</h1>
-        <p className="muted">실험 서버를 처음 실행할 때 콘솔에 표시된 비밀번호, 또는 OPERATOR_PASSWORD 환경변수 값을 입력하세요.</p>
-        <form onSubmit={submit}>
-          <label className="field">운영자 비밀번호<input name="password" type="password" autoComplete="current-password" required readOnly={busy} /></label>
-          {error && <Banner tone="error"><p>{error}</p></Banner>}
-          <button className="btn btn-primary btn-block btn-large" disabled={busy}>{busy ? '확인 중…' : '로그인'}</button>
-        </form>
+        <p className="muted">운영자로 지정된 구글 계정(OPERATOR_EMAILS)으로 로그인하세요.</p>
+        <GoogleSignIn as="operator" onResult={result => { if (result.role === 'operator') onDone(); }} />
       </section>
     </main>
   );
@@ -112,7 +95,7 @@ function NewExperiment({ onClose, onCreated }: { onClose: () => void; onCreated:
     const form = new FormData(event.currentTarget);
     try {
       const result = await api<{ id: number }>('POST', '/api/operator/experiments', {
-        name: String(form.get('name') ?? ''), kind: form.get('kind'), participants: Number(form.get('participants')), activate: form.get('activate') === 'on',
+        name: String(form.get('name') ?? ''), kind: form.get('kind'), activate: form.get('activate') === 'on',
       });
       onCreated(result.id);
     } catch (reason) {
@@ -124,7 +107,6 @@ function NewExperiment({ onClose, onCreated }: { onClose: () => void; onCreated:
       <form className="form-grid" onSubmit={submit}>
         <label className="field">이름<input name="name" maxLength={60} placeholder="예: 2026 겨울 본 실험" /></label>
         <label className="field">종류<select name="kind" defaultValue="main"><option value="main">본 실험</option><option value="pilot">예비 실험(반응 보정용)</option></select></label>
-        <label className="field">참가자 수<input name="participants" type="number" min={2} max={500} defaultValue={16} /></label>
         <label className="check"><input type="checkbox" name="activate" defaultChecked /> 참가자 로그인 대상으로 지정</label>
         {error && <Banner tone="error"><p>{error}</p></Banner>}
         <div className="dialog-actions"><button type="button" className="btn btn-text" onClick={onClose}>취소</button><button className="btn btn-primary">만들기</button></div>

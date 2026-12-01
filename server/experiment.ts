@@ -70,8 +70,8 @@ export function createExampleExperiment(store: Store, options: { name: string; k
 export function experimentDetail(store: Store, id: number) {
   const experiment = loadExperiment(store, id);
   const config = configOf(experiment);
-  const participants = store.all<ParticipantRow & { mart_code: string | null; google_email: string | null }>(
-    'SELECT p.*, m.code AS mart_code, g.email AS google_email FROM participants p LEFT JOIN marts m ON m.id = p.mart_id LEFT JOIN google_accounts g ON g.participant_id = p.id WHERE p.experiment_id = ? ORDER BY p.code', id,
+  const participants = store.all<Omit<ParticipantRow, 'pin'> & { mart_code: string | null; google_email: string | null }>(
+    'SELECT p.id, p.experiment_id, p.code, p.mart_id, p.template, p.created_at, m.code AS mart_code, g.email AS google_email FROM participants p LEFT JOIN marts m ON m.id = p.mart_id LEFT JOIN google_accounts g ON g.participant_id = p.id WHERE p.experiment_id = ? ORDER BY p.code', id,
   );
   return {
     experiment: { ...experiment, config: undefined },
@@ -269,6 +269,7 @@ export function removeParticipant(store: Store, id: number, participantId: numbe
     requireSetup(loadExperiment(store, id));
     const participant = store.get<ParticipantRow>('SELECT * FROM participants WHERE id = ? AND experiment_id = ?', participantId, id);
     if (!participant) throw new HttpError(404, '참가자를 찾을 수 없어요.');
+    store.run('DELETE FROM google_accounts WHERE participant_id = ?', participantId);
     store.run('DELETE FROM participants WHERE id = ?', participantId);
     appendEvent(store, { experimentId: id, actor, type: 'participant_removed', payload: { code: participant.code } });
   });

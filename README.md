@@ -18,10 +18,10 @@ npm ci
 npm start
 ```
 
-`npm start`는 화면을 빌드한 뒤 실험 서버를 `http://127.0.0.1:8787`에서 실행합니다. 처음 실행하면 예시 실험(참가자 16명, 마트 A·B)이 만들어지고, 콘솔에 운영자 비밀번호가 한 번 표시됩니다. 비밀번호를 직접 정하려면 환경변수를 씁니다.
+`npm start`는 화면을 빌드한 뒤 실험 서버를 `http://127.0.0.1:8787`에서 실행합니다. 처음 실행하면 참가자가 없는 예시 실험(마트 A·B)이 만들어집니다. 로그인은 구글 계정으로만 하므로 구글 OAuth 클라이언트 ID와 운영자 이메일을 넣어 실행합니다(아래 '구글 로그인 설정', 승인된 JavaScript 원본에 `http://localhost:8787` 추가 후 `localhost`로 접속).
 
 ```bash
-OPERATOR_PASSWORD=원하는비밀번호 npm start
+GOOGLE_CLIENT_ID=….apps.googleusercontent.com OPERATOR_EMAILS=me@example.com npm start
 ```
 
 | 화면 | 주소 |
@@ -29,7 +29,7 @@ OPERATOR_PASSWORD=원하는비밀번호 npm start
 | 고객(참가자) | `http://127.0.0.1:8787/` |
 | 점주·운영자 | `http://127.0.0.1:8787/operator` |
 
-참가자 코드(P01~P16)와 PIN은 운영자 화면 '참가자·그룹'에서 확인하고 로그인 카드 CSV로 내려받습니다. 같은 네트워크의 다른 기기에서 접속하려면 `HOST=0.0.0.0 npm start`로 실행합니다. 데이터는 `data/wasteoff.sqlite`에 저장되며 `WASTEOFF_DB`로 위치를 바꿀 수 있습니다.
+참가자는 참가자 화면에서 구글로 로그인하면 자동 등록되어 `G01`, `G02`…를 받고, 운영자 화면 '참가자·그룹'에 이메일과 함께 나타납니다. 같은 네트워크의 다른 기기에서 접속하려면 `HOST=0.0.0.0 npm start`로 실행합니다. 데이터는 `data/wasteoff.sqlite`에 저장되며 `WASTEOFF_DB`로 위치를 바꿀 수 있습니다.
 
 ### 화면 디자인
 
@@ -58,14 +58,10 @@ OPERATOR_PASSWORD=원하는비밀번호 npm start
 ### 운영자가 할 일(처음 한 번)
 
 1. Cloudflare 계정을 만듭니다(무료 플랜으로 시작 가능). Durable Objects의 SQLite 저장소는 무료 플랜에서도 쓸 수 있습니다.
-2. 이 저장소에서 로그인하고 운영자 비밀번호를 비밀값으로 넣습니다.
+2. 아래 '구글 로그인 설정'대로 `GOOGLE_CLIENT_ID`와 `OPERATOR_EMAILS`를 Workers → wasteoff → Settings → Variables and Secrets에 넣고, 이 저장소에서 로그인합니다.
 
 ```bash
 npx wrangler login
-```
-
-```bash
-npx wrangler secret put OPERATOR_PASSWORD
 ```
 
 3. 배포합니다. 끝나면 `https://wasteoff.<계정 하위 도메인>.workers.dev` 주소가 나옵니다. 운영자 화면은 주소 뒤에 `/operator`입니다.
@@ -75,25 +71,26 @@ npm run cf:deploy
 ```
 
 4. (선택) main에 합칠 때마다 자동 배포하는 방법은 둘 중 하나만 고릅니다(둘 다 하면 두 번 배포됩니다).
-   - Cloudflare Workers Builds: 대시보드 Workers → wasteoff → Settings → Build에서 저장소를 연결하고 Production branch `main`, Build command `npm run build`, Deploy command `npx wrangler deploy`, Build variable `NODE_VERSION=22`로 둡니다. 운영자 비밀번호는 Build가 아닌 Settings → Variables and Secrets에 Secret으로 넣습니다. 빌드 로그에 "Detected Project Settings"가 나오면 `wrangler.jsonc`가 없는 브랜치를 빌드하고 있는 것이니 브랜치 설정을 확인하세요.
+   - Cloudflare Workers Builds: 대시보드 Workers → wasteoff → Settings → Build에서 저장소를 연결하고 Production branch `main`, Build command `npm run build`, Deploy command `npx wrangler deploy`, Build variable `NODE_VERSION=22`로 둡니다. `GOOGLE_CLIENT_ID`·`OPERATOR_EMAILS`는 Build가 아닌 Settings → Variables and Secrets에 넣습니다. 빌드 로그에 "Detected Project Settings"가 나오면 `wrangler.jsonc`가 없는 브랜치를 빌드하고 있는 것이니 브랜치 설정을 확인하세요.
    - GitHub Actions: 저장소 Settings → Secrets and variables → Actions에 `CLOUDFLARE_API_TOKEN`(Edit Cloudflare Workers 권한 토큰)과 `CLOUDFLARE_ACCOUNT_ID`를 넣습니다. 없으면 CI는 테스트·빌드만 합니다.
 5. (선택) 자기 도메인을 쓰려면 Cloudflare 대시보드의 Workers → wasteoff → Settings → Domains에서 연결합니다. `/operator`에 Cloudflare Zero Trust Access(이메일 인증)를 걸면 운영자 화면을 한 번 더 막을 수 있습니다.
 
-### (선택) 구글 로그인으로 참가자 자동 등록
+### 구글 로그인 설정(필수)
 
-`GOOGLE_CLIENT_ID`를 넣으면 참가자 로그인 화면에 "Google 계정으로 계속" 버튼이 생깁니다. 실험이 준비 단계일 때 처음 로그인한 구글 계정은 참가자(`G01`, `G02`…)로 자동 등록되고, 다음부터는 같은 참가자로 들어옵니다. 실험을 시작한 뒤에는 이미 등록한 계정만 들어올 수 있습니다. 새로 등록된 참가자는 미배정 상태이므로 시작 전에 무작위 배정을 다시 실행하세요. 운영자 화면 참가자 목록에는 이메일이 보이지만 분석 CSV에는 들어가지 않습니다. 코드·PIN 로그인도 그대로 쓸 수 있습니다.
+로그인은 구글 계정 하나로만 합니다. `OPERATOR_EMAILS`(쉼표로 여러 개)에 있는 이메일이면 운영자, 그 밖의 계정은 참가자입니다. 운영자 계정은 참가자 화면에서 로그인해도 운영자 화면으로 보내지고 참가자로 등록되지 않습니다. 실험이 준비 단계일 때 처음 로그인한 참가자 계정은 `G01`, `G02`…로 자동 등록되고, 다음부터는 같은 참가자로 들어옵니다. 실험을 시작한 뒤에는 이미 등록한 계정만 들어올 수 있습니다. 새로 등록된 참가자는 미배정 상태이므로 시작 전에 무작위 배정을 (다시) 실행하세요. 운영자 화면 참가자 목록에는 이메일이 보이지만 분석 CSV에는 들어가지 않습니다.
 
 1. Google Cloud Console → API 및 서비스 → OAuth 동의 화면을 만듭니다(외부, 앱 이름·지원 이메일만 입력, 범위 추가 없음). 테스트 상태로 두면 테스트 사용자로 등록한 계정만 로그인되니, 참가자를 받으려면 "앱 게시"를 누릅니다.
 2. 사용자 인증 정보 → 사용자 인증 정보 만들기 → OAuth 클라이언트 ID → 웹 애플리케이션. "승인된 JavaScript 원본"에 배포 주소(`https://wasteoff.<하위도메인>.workers.dev`)를 넣습니다. 리디렉션 URI는 필요 없습니다.
 3. 만들어진 클라이언트 ID(`….apps.googleusercontent.com`)를 Cloudflare Workers → wasteoff → Settings → Variables and Secrets에 `GOOGLE_CLIENT_ID`로 넣습니다(공개값이라 Text로 충분). Node 서버는 같은 이름의 환경변수를 씁니다.
+4. 같은 곳에 `OPERATOR_EMAILS`를 운영자 구글 이메일(예: `me@gmail.com,co@gmail.com`)로 넣습니다. 바꾸면 다음 배포·재시작부터 적용됩니다.
 
-처음 배포하면 예시 실험(참가자 16명)이 자동으로 만들어집니다. 데이터는 Cloudflare의 Durable Object 저장소에 남고, 운영자 화면의 CSV 7종으로 내려받습니다.
+처음 배포하면 참가자가 없는 예시 실험이 자동으로 만들어지고, 참가자는 구글 로그인으로 들어옵니다. 데이터는 Cloudflare의 Durable Object 저장소에 남고, 운영자 화면의 CSV 7종으로 내려받습니다.
 
-로컬에서 Cloudflare와 같은 런타임으로 확인하려면 `.dev.vars` 파일에 `OPERATOR_PASSWORD=...`를 적고 `npm run cf:dev`를 실행합니다(`http://127.0.0.1:8787`).
+로컬에서 Cloudflare와 같은 런타임으로 확인하려면 `.dev.vars` 파일에 `GOOGLE_CLIENT_ID=...`와 `OPERATOR_EMAILS=...`를 적고 `npm run cf:dev`를 실행합니다(`http://127.0.0.1:8787`).
 
 ### 다른 방법: 내 컴퓨터 + Cloudflare Tunnel
 
-서버 컴퓨터에서 `OPERATOR_PASSWORD=긴비밀번호 TRUST_PROXY=1 npm start`로 켜고 다른 터미널에서 `npm run tunnel`을 실행하면 `https://….trycloudflare.com` 주소가 생깁니다(cloudflared 설치 필요, 주소는 실행마다 바뀜). 데이터는 그 컴퓨터의 `data/wasteoff.sqlite`에 남습니다. `TRUST_PROXY=1`은 터널을 쓸 때만 켜세요.
+서버 컴퓨터에서 `GOOGLE_CLIENT_ID=… OPERATOR_EMAILS=… TRUST_PROXY=1 npm start`로 켜고 다른 터미널에서 `npm run tunnel`을 실행하면 `https://….trycloudflare.com` 주소가 생깁니다(cloudflared 설치 필요, 주소는 실행마다 바뀜). 데이터는 그 컴퓨터의 `data/wasteoff.sqlite`에 남습니다. `TRUST_PROXY=1`은 터널을 쓸 때만 켜세요.
 
 ## 실험 설계
 

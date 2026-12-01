@@ -1,21 +1,10 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign } from 'node:crypto';
 import test from 'node:test';
 import { createApp } from '../server/app.ts';
+import { fakeGoogleOptions, fakeGoogleToken } from '../scripts/fakeGoogle.ts';
 
-const CLIENT_ID = 'test-client.apps.googleusercontent.com';
-const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1' };
-const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
-
-function token(claims, kid = 'k1') {
-  const head = b64({ alg: 'RS256', kid, typ: 'JWT' });
-  const body = b64({ iss: 'https://accounts.google.com', aud: CLIENT_ID, exp: Math.floor(Date.now() / 1000) + 600, email_verified: true, ...claims });
-  return `${head}.${body}.${sign('sha256', Buffer.from(`${head}.${body}`), privateKey).toString('base64url')}`;
-}
-
-async function start() {
-  const app = createApp({ dbFile: ':memory:', operatorPassword: 'op', seedExample: true, googleClientId: CLIENT_ID, googleKeys: async () => ({ keys: [jwk], maxAgeSeconds: 60 }) });
+async function start(options = fakeGoogleOptions('Boss@Test.local, second@test.local')) {
+  const app = createApp({ dbFile: ':memory:', seedExample: true, ...options });
   await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${app.server.address().port}`;
   const jars = new Map();
@@ -25,53 +14,57 @@ async function start() {
     if (setCookie) jars.set(who, setCookie.split(';')[0]);
     return { status: response.status, data: await response.json() };
   }
-  await call('op', 'POST', '/api/operator/login', { password: 'op' });
-  const [experiment] = (await call('op', 'GET', '/api/operator/experiments')).data;
-  return { app, call, id: experiment.id };
+  return { app, call };
 }
 
-test('google login registers a participant once, then only lets known accounts in after start', async () => {
-  const { app, call, id } = await start();
+test('one google sign-in separates operators from participants', async () => {
+  const { app, call } = await start();
   try {
-    assert.equal((await call('x', 'GET', '/api/config')).data.googleClientId, CLIENT_ID);
+    const config = (await call('x', 'GET', '/api/config')).data;
+    assert.equal(config.operatorsConfigured, true);
 
-    const first = await call('a', 'POST', '/api/login/google', { credential: token({ sub: 'alice', email: 'alice@example.com' }) });
-    assert.equal(first.status, 200);
-    assert.equal(first.data.participant.code, 'G01');
-    const again = await call('a2', 'POST', '/api/login/google', { credential: token({ sub: 'alice', email: 'alice@example.com' }) });
-    assert.equal(again.data.participant.code, 'G01');
-    assert.equal((await call('a2', 'GET', '/api/me')).status, 200);
+    const boss = await call('op', 'POST', '/api/login/google', { credential: fakeGoogleToken('boss@test.local'), as: 'operator' });
+    assert.deepEqual(boss.data, { role: 'operator' });
+    const [experiment] = (await call('op', 'GET', '/api/operator/experiments')).data;
+    const id = experiment.id;
+    assert.equal(experiment.participants, 0, 'the example starts empty; people join by signing in');
+    // 운영자 이메일은 참가자 화면에서 로그인해도 참가자로 등록되지 않습니다.
+    assert.equal((await call('op2', 'POST', '/api/login/google', { credential: fakeGoogleToken('second@test.local') })).data.role, 'operator');
+
+    const first = await call('a', 'POST', '/api/login/google', { credential: fakeGoogleToken('alice@example.com') });
+    assert.equal(first.data.role, 'participant');
+    assert.equal(first.data.state.participant.code, 'G01');
+    assert.equal((await call('a', 'GET', `/api/operator/experiments/${id}`)).status, 401, 'participants get no operator access');
+    assert.equal((await call('a', 'POST', '/api/login/google', { credential: fakeGoogleToken('alice@example.com'), as: 'operator' })).status, 403);
+    assert.equal((await call('a2', 'POST', '/api/login/google', { credential: fakeGoogleToken('alice@example.com') })).data.state.participant.code, 'G01');
+    await call('b', 'POST', '/api/login/google', { credential: fakeGoogleToken('bob@example.com') });
 
     const detail = (await call('op', 'GET', `/api/operator/experiments/${id}`)).data;
-    assert.equal(detail.participants.length, 17);
-    assert.equal(detail.participants.find(p => p.code === 'G01').google_email, 'alice@example.com');
+    assert.deepEqual(detail.participants.map(p => [p.code, p.google_email]), [['G01', 'alice@example.com'], ['G02', 'bob@example.com']]);
 
-    // 위조·다른 앱용·만료 토큰은 거부
-    const forged = token({ sub: 'eve', email: 'e@example.com' }).replace(/\.[^.]+$/, '.AAAA');
-    assert.equal((await call('e', 'POST', '/api/login/google', { credential: forged })).status, 401);
-    assert.equal((await call('e', 'POST', '/api/login/google', { credential: token({ sub: 'eve', email: 'e@example.com', aud: 'other' }) })).status, 401);
-    assert.equal((await call('e', 'POST', '/api/login/google', { credential: token({ sub: 'eve', email: 'e@example.com', exp: 1 }) })).status, 401);
-    assert.equal((await call('e', 'POST', '/api/login/google', { credential: token({ sub: 'eve', email: 'e@example.com', email_verified: false }) })).status, 401);
+    for (const bad of [
+      fakeGoogleToken('eve@example.com').replace(/\.[^.]+$/, '.AAAA'),
+      fakeGoogleToken('eve@example.com', { aud: 'other-app' }),
+      fakeGoogleToken('eve@example.com', { exp: 1 }),
+      fakeGoogleToken('eve@example.com', { email_verified: false }),
+      fakeGoogleToken('boss@test.local', { iss: 'https://evil.example' }),
+    ]) assert.equal((await call('e', 'POST', '/api/login/google', { credential: bad })).status, 401);
 
     await call('op', 'POST', `/api/operator/experiments/${id}/assign`, {});
     assert.equal((await call('op', 'POST', `/api/operator/experiments/${id}/start`, {})).status, 200);
-    const late = await call('b', 'POST', '/api/login/google', { credential: token({ sub: 'bob', email: 'bob@example.com' }) });
-    assert.equal(late.status, 403);
-    assert.equal((await call('a3', 'POST', '/api/login/google', { credential: token({ sub: 'alice', email: 'alice@example.com' }) })).status, 200);
-
+    assert.equal((await call('c', 'POST', '/api/login/google', { credential: fakeGoogleToken('carol@example.com') })).status, 403, 'no new sign-ups after start');
+    assert.equal((await call('a3', 'POST', '/api/login/google', { credential: fakeGoogleToken('alice@example.com') })).status, 200);
   } finally {
     app.close();
   }
 });
 
-test('google login is off without a client id', async () => {
-  const app = createApp({ dbFile: ':memory:', operatorPassword: 'op', seedExample: true });
-  await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
+test('sign-in is unavailable until google is configured', async () => {
+  const { app, call } = await start({});
   try {
-    const base = `http://127.0.0.1:${app.server.address().port}`;
-    assert.equal((await (await fetch(base + '/api/config')).json()).googleClientId, null);
-    const response = await fetch(base + '/api/login/google', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"credential":"x"}' });
-    assert.equal(response.status, 404);
+    const config = (await call('x', 'GET', '/api/config')).data;
+    assert.deepEqual(config, { googleClientId: null, operatorsConfigured: false });
+    assert.equal((await call('x', 'POST', '/api/login/google', { credential: 'x' })).status, 503);
   } finally {
     app.close();
   }

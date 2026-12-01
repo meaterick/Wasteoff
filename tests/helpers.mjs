@@ -1,7 +1,8 @@
 import { createApp } from '../server/app.ts';
+import { fakeGoogleOptions, fakeGoogleToken } from '../scripts/fakeGoogle.ts';
 
 export async function startServer() {
-  const app = createApp({ dbFile: ':memory:', operatorPassword: 'operator-test', seedExample: true });
+  const app = createApp({ dbFile: ':memory:', ...fakeGoogleOptions(), seedExample: true });
   await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${app.server.address().port}`;
   const jars = new Map();
@@ -26,9 +27,12 @@ export async function startServer() {
     return result.data;
   }
 
-  await ok('operator', 'POST', '/api/operator/login', { password: 'operator-test' });
+  await ok('operator', 'POST', '/api/login/google', { credential: fakeGoogleToken('operator@test.local') });
   const [experiment] = await ok('operator', 'GET', '/api/operator/experiments');
   const id = experiment.id;
+  // 예시 실험에 참가자 16명이 구글 로그인으로 등록합니다(G01…G16).
+  for (let index = 1; index <= 16; index++) await ok('signup', 'POST', '/api/login/google', { credential: fakeGoogleToken(`p${index}@test.local`) });
+  jars.delete('signup');
 
   return {
     app, base, id, request, ok,
@@ -41,7 +45,7 @@ export async function startServer() {
       return (await ok('operator', 'GET', `/api/operator/experiments/${id}`)).participants;
     },
     async enter(participant) {
-      await ok(participant.code, 'POST', '/api/login', { code: participant.code, pin: participant.pin });
+      await ok(participant.code, 'POST', '/api/login/google', { credential: fakeGoogleToken(participant.google_email) });
       await ok(participant.code, 'POST', '/api/visit', {});
       return participant.code;
     },

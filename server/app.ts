@@ -76,7 +76,6 @@ export function createApp(options: AppOptions) {
   return {
     server,
     store: core.store,
-    generatedPassword: core.generatedPassword,
     close() {
       core.close();
       server.closeAllConnections?.();

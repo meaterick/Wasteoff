@@ -12,7 +12,7 @@ const host = process.env.HOST ?? '127.0.0.1';
 mkdirSync(dirname(dbFile), { recursive: true });
 const app = createApp({
   dbFile,
-  operatorPassword: process.env.OPERATOR_PASSWORD,
+  operatorEmails: process.env.OPERATOR_EMAILS,
   staticDir: resolve(root, 'dist'),
   seedExample: process.env.WASTEOFF_SEED !== '0',
   log: message => console.error(message),
@@ -25,9 +25,8 @@ app.server.listen(port, host, () => {
   console.log(`  고객(참가자) 화면: http://${host}:${port}/`);
   console.log(`  점주·운영자 화면: http://${host}:${port}/operator`);
   console.log(`  데이터베이스: ${dbFile}`);
-  if (app.generatedPassword) {
-    console.log(`  운영자 비밀번호(처음 한 번만 표시): ${app.generatedPassword}`);
-    console.log('  OPERATOR_PASSWORD 환경변수로 직접 정할 수 있어요.');
+  if (!process.env.GOOGLE_CLIENT_ID || !process.env.OPERATOR_EMAILS) {
+    console.log('  주의: GOOGLE_CLIENT_ID와 OPERATOR_EMAILS를 설정해야 구글 로그인(운영자·참가자)을 쓸 수 있어요.');
   }
 });
 

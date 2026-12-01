@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
+import { fakeGoogleOptions, fakeGoogleToken } from './fakeGoogle.ts';
 import { createApp } from '../server/app.ts';
 
 type Lot = { id: number; expiryDay: number; available: number; discountRate: number; pointRate: number; unitPrice: number };
@@ -29,7 +30,7 @@ function random() {
 }
 
 const directory = mkdtempSync(join(tmpdir(), 'wasteoff-sim-'));
-const app = createApp({ dbFile: join(directory, 'sim.sqlite'), operatorPassword: 'simulation', seedExample: false });
+const app = createApp({ dbFile: join(directory, 'sim.sqlite'), ...fakeGoogleOptions(), seedExample: false });
 await new Promise<void>(resolve => app.server.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 const jars = new Map<string, string>();
@@ -108,15 +109,17 @@ async function shop(code: string) {
 }
 
 async function runExperiment(kind: 'pilot' | 'main', responseSource?: string) {
-  const { id } = await ok<{ id: number }>('operator', 'POST', '/api/operator/experiments', { name: kind === 'pilot' ? '봇 예비 실험' : '봇 본 실험', kind, participants: 16 });
+  const { id } = await ok<{ id: number }>('operator', 'POST', '/api/operator/experiments', { name: kind === 'pilot' ? '봇 예비 실험' : '봇 본 실험', kind, participants: 0 });
   if (responseSource) await ok('operator', 'PUT', `/api/operator/experiments/${id}/config`, { responseSource });
+  // 봇 16명이 구글 로그인으로 스스로 등록합니다.
+  for (let index = 1; index <= 16; index++) {
+    const email = `bot${index}-${kind}@sim.local`;
+    const login = await ok<{ state: { participant: { code: string } } }>(email, 'POST', '/api/login/google', { credential: fakeGoogleToken(email) });
+    jars.set(login.state.participant.code, jars.get(email)!);
+  }
   await ok('operator', 'POST', `/api/operator/experiments/${id}/assign`, {});
   await ok('operator', 'POST', `/api/operator/experiments/${id}/start`, {});
-  const detail = await ok<{ participants: { code: string; pin: string }[] }>('operator', 'GET', `/api/operator/experiments/${id}`);
-  for (const participant of detail.participants) {
-    jars.delete(participant.code);
-    await ok(participant.code, 'POST', '/api/login', { code: participant.code, pin: participant.pin });
-  }
+  const detail = await ok<{ participants: { code: string }[] }>('operator', 'GET', `/api/operator/experiments/${id}`);
   for (let period = 1; period <= 2; period++) {
     for (let day = 1; day <= 7; day++) {
       await Promise.all(detail.participants.map(participant => shop(participant.code)));
@@ -133,7 +136,7 @@ function check(label: string, pass: boolean, detail = '') {
 }
 
 try {
-  await ok('operator', 'POST', '/api/operator/login', { password: 'simulation' });
+  await ok('operator', 'POST', '/api/login/google', { credential: fakeGoogleToken('operator@test.local') });
   console.log('1) 봇 예비 실험 진행 중…');
   const pilot = await runExperiment('pilot');
   const calibration = await ok<{ id: number; params: Record<string, number>; diagnostics: { notes: string[] } }>('operator', 'POST', '/api/operator/calibrations', { sourceExperimentId: pilot });

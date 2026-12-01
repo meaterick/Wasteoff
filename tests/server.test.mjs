@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { key, lotOf, startServer } from './helpers.mjs';
+import { fakeGoogleToken } from '../scripts/fakeGoogle.ts';
 
 test('settings that affect the comparison are locked once the experiment starts', async () => {
   const server = await startServer();
@@ -14,7 +15,6 @@ test('settings that affect the comparison are locked once the experiment starts'
       ['PUT', `/api/operator/experiments/${server.id}/products/${product.id}`, { price: 999 }],
       ['PUT', `/api/operator/experiments/${server.id}/config`, { pointCap: 0.5 }],
       ['PUT', `/api/operator/experiments/${server.id}/discount-rules`, { rules: [] }],
-      ['POST', `/api/operator/experiments/${server.id}/participants`, { count: 1 }],
       ['POST', `/api/operator/experiments/${server.id}/assign`, {}],
     ]) {
       const response = await server.request('operator', method, path, body);
@@ -235,15 +235,16 @@ test('participants and outsiders cannot use operator endpoints', async () => {
     assert.equal(denied.status, 401);
     const anonymous = await server.request('nobody', 'GET', '/api/me');
     assert.equal(anonymous.status, 401);
-    const wrongPin = await server.request('guess', 'POST', '/api/login', { code: participant.code, pin: '00000' });
-    assert.equal(wrongPin.status, 401);
-    for (let attempt = 0; attempt < 8; attempt++) await server.request('guess', 'POST', '/api/login', { code: participant.code, pin: '99999' });
-    const locked = await server.request('guess', 'POST', '/api/login', { code: participant.code, pin: participant.pin });
-    assert.equal(locked.status, 429, 'repeated wrong PINs for one code are throttled');
-    const others = await Promise.all((await server.detail()).participants.slice(1, 13).map(item => server.request(item.code, 'POST', '/api/login', { code: item.code, pin: item.pin })));
+    const notOperator = await server.request(who, 'POST', '/api/login/google', { credential: fakeGoogleToken(participant.google_email), as: 'operator' });
+    assert.equal(notOperator.status, 403, 'a participant account cannot sign in as operator');
+    assert.equal((await server.request(who, 'POST', `/api/operator/experiments/${server.id}/advance`, {})).status, 401);
+    const others = await Promise.all((await server.detail()).participants.slice(1, 13).map(item => server.request(item.code, 'POST', '/api/login/google', { credential: fakeGoogleToken(item.google_email) })));
     assert.ok(others.every(response => response.status === 200), 'many correct logins from one shared address still work');
-    const form = await fetch(`${server.base}/api/operator/login`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'password=x' });
+    assert.ok((await server.detail()).participants.every(item => item.pin === undefined), 'no PIN is exposed');
+    const form = await fetch(`${server.base}/api/login/google`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'credential=x' });
     assert.equal(form.status, 415);
+    assert.equal((await fetch(`${server.base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"code":"G01","pin":"1234"}' })).status, 404, 'code and PIN login is gone');
+    assert.equal((await fetch(`${server.base}/api/operator/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"x"}' })).status, 404, 'password login is gone');
   } finally {
     server.close();
   }
