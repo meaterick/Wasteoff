@@ -4,7 +4,7 @@ import atlasUrl from '../assets/package-labels.webp';
 import { departments, type Destination, type Item } from '../catalog';
 import { makeAvatar } from './avatar';
 import { counter, fixtures, room, S } from './layout';
-import { canvasMap, labelMap, priceMap, repeatedSurface, signMap, type ShelfTag } from './textures';
+import { canvasMap, labelMap, priceMap, signMap, type ShelfTag } from './textures';
 
 export type Target = { type: 'item'; sku: string } | { type: 'area'; id: Destination };
 export type OtherShopper = { id: number; x: number; z: number; yaw: number };
@@ -20,12 +20,14 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
   const coat = (color: string, options: THREE.MeshStandardMaterialParameters = {}) =>
     keep(new THREE.MeshStandardMaterial({ color, roughness: 0.66, ...options }));
   const flat = (options: THREE.MeshBasicMaterialParameters) => keep(new THREE.MeshBasicMaterial({ toneMapped: false, ...options }));
+  const loader = new THREE.TextureLoader();
+  const sources = new Map<string, Promise<Record<'diff' | 'nor_gl' | 'arm', THREE.Texture>>>();
   const walls = coat('#e9e9df');
   const trim = coat('#dedfd4', { roughness: 0.49 });
   const black = coat('#272f2e');
   const pine = coat('#264b3c', { roughness: 0.5 });
   const green = coat('#66816c');
-  const steel = coat('#b9c3be', { metalness: 0.25, roughness: 0.38 });
+  const steel = pbr('metal_plate', 1, 1, { tint: '#d4dbd8', metalness: 0.85, roughness: 0.4, envMapIntensity: 1.2, normal: .4, detailOnly: true });
   const shades = coat('#a9b3a5');
   const lateShelf = coat('#bd8747', { roughness: 0.51 });
   const shelfWhite = coat('#e4e8dc', { roughness: 0.45 });
@@ -78,10 +80,49 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
     targets.push(hit);
   }
 
+  // 실사 재질(Poly Haven CC0, 1k): 색·노멀·AO/거칠기/금속(arm) 맵. 불러오는 동안은 단색으로 보입니다.
+  function source(id: string) {
+    if (!sources.has(id)) {
+      const load = (kind: 'diff' | 'nor_gl' | 'arm') => new Promise<THREE.Texture>(resolve => {
+        const texture = keep(loader.load(`/textures/${id}_${kind}.webp`, () => resolve(texture), undefined, () => resolve(texture)));
+        texture.wrapS = THREE.RepeatWrapping;
+        texture.wrapT = THREE.RepeatWrapping;
+        texture.anisotropy = 8;
+        if (kind === 'diff') texture.colorSpace = THREE.SRGBColorSpace;
+      });
+      sources.set(id, Promise.all([load('diff'), load('nor_gl'), load('arm')]).then(([diff, nor_gl, arm]) => ({ diff, nor_gl, arm })));
+    }
+    return sources.get(id)!;
+  }
+  /** boost: 스캔 색이 어두울 때 밝히는 배율, detailOnly: 색은 쓰지 않고 요철·거칠기만 씁니다. */
+  function pbr(id: string, u: number, v: number, options: THREE.MeshStandardMaterialParameters & { tint?: string; normal?: number; boost?: number; detailOnly?: boolean } = {}) {
+    const { tint = '#ffffff', normal = 1, boost = 1, detailOnly = false, ...rest } = options;
+    const material = keep(new THREE.MeshStandardMaterial({ color: tint, roughness: 1, metalness: 0, ...rest }));
+    material.color.multiplyScalar(boost);
+    void source(id).then(maps => {
+      const repeat = (texture: THREE.Texture) => {
+        const copy = keep(texture.clone());
+        copy.repeat.set(u, v);
+        copy.needsUpdate = true;
+        return copy;
+      };
+      if (!detailOnly) material.map = repeat(maps.diff);
+      material.normalMap = repeat(maps.nor_gl);
+      material.normalScale.set(normal, normal);
+      const arm = repeat(maps.arm);
+      material.aoMap = arm;
+      material.aoMapIntensity = .6;
+      material.roughnessMap = arm;
+      material.metalnessMap = rest.metalness ? arm : null;
+      material.needsUpdate = true;
+      onTexturesReady();
+    });
+    return material;
+  }
   function surface(kind: 'porcelain' | 'pavement' | 'asphalt', u: number, v: number) {
-    const map = keep(repeatedSurface(kind));
-    map.repeat.set(u, v);
-    return coat('#ffffff', { map, roughness: kind === 'porcelain' ? 0.22 : 0.86, envMapIntensity: kind === 'porcelain' ? 1.4 : 1 });
+    if (kind === 'porcelain') return pbr('long_white_tiles', u / 3.2, v / 3.2, { tint: '#f4f2ec', roughness: .55, envMapIntensity: 1.3, normal: .8 });
+    if (kind === 'pavement') return pbr('concrete_tiles', u / 2.2, v / 2.2, { roughness: 1 });
+    return pbr('asphalt_02', u / 1.6, v / 1.6, { tint: '#8d9096' });
   }
 
   const zc = (room.rear + room.front) / 2;
@@ -90,13 +131,15 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
   horizontal(floorWidth + 4.5, 3.75, surface('pavement', 16 * S, 2.9), [0, -0.041, room.front + 1.8]);
   horizontal(54 * S, 28, surface('asphalt', 27 * S, 14), [0, -0.15, room.front + 15.25]);
   box(floorWidth + 10, 0.12, 0.32, trim, [0, -0.092, room.front + 3.75], scene, 0.02);
-  box(floorWidth + 0.26, top, 0.18, walls, [0, top / 2, room.rear - 0.03]);
+  const plasterBack = pbr('white_plaster_02', (floorWidth + .26) / 2.4, top / 2.4, { tint: '#f2f0e8', normal: .6, boost: 1.75 });
+  const plasterSide = pbr('white_plaster_02', (floorDepth + .08) / 2.4, top / 2.4, { tint: '#f2f0e8', normal: .6, boost: 1.75 });
+  box(floorWidth + 0.26, top, 0.18, plasterBack, [0, top / 2, room.rear - 0.03]);
   for (const x of [room.left - .06, room.right + .06]) {
-    box(0.19, top, floorDepth + 0.08, walls, [x, top / 2, zc]);
+    box(0.19, top, floorDepth + 0.08, plasterSide, [x, top / 2, zc]);
     box(0.054, 0.20, floorDepth, pine, [x < 0 ? x + 0.116 : x - 0.116, .14, zc]);
     box(0.041, 0.09, floorDepth, green, [x < 0 ? x + 0.108 : x - 0.108, top - .56, zc]);
   }
-  box(floorWidth, .11, floorDepth + .24, coat('#f1f0e8', { emissive: '#d9d7c9', emissiveIntensity: .18 }), [0, top + 0.045, zc], scene, 0, false);
+  box(floorWidth, .11, floorDepth + .24, pbr('ceiling_interior', floorWidth / 3, floorDepth / 3, { tint: '#fbfaf4', emissive: '#d9d7c9', emissiveIntensity: .12, normal: .5, boost: 2.0 }), [0, top + 0.045, zc], scene, 0, false);
   // 천장 격자와 조명: 매장 크기에 맞춰 일정 간격으로 놓습니다.
   for (let x = Math.ceil(room.left / 1.45) * 1.45; x < room.right; x += 1.45) box(.018, .022, floorDepth, shades, [x, top - .012, zc], scene, 0, false);
   for (let z = Math.ceil(room.rear / 1.45) * 1.45; z < room.front; z += 1.45) box(floorWidth, .023, .016, shades, [0, top - .012, z], scene, 0, false);

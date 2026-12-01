@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -66,9 +67,21 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   scene.background = new THREE.Color('#0f1a24');
   scene.fog = new THREE.Fog('#16222d', 34, 70);
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  let environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = environment;
   scene.environmentIntensity = 0.32;
+  // 실내 매장 HDRI(Poly Haven CC0)로 반사·간접광을 바꿉니다. 받기 전에는 기본 실내 환경을 씁니다.
+  new RGBELoader().load('/textures/decor_shop_1k.hdr', hdr => {
+    if (disposed) { hdr.dispose(); return; }
+    const next = pmrem.fromEquirectangular(hdr).texture;
+    hdr.dispose();
+    environment.dispose();
+    environment = next;
+    scene.environment = next;
+    scene.environmentIntensity = 0.55;
+    renderer.shadowMap.needsUpdate = true;
+    dirty = true;
+  });
   scene.add(new THREE.HemisphereLight('#fff6e8', '#8d978c', 0.95));
   const overhead = new THREE.DirectionalLight('#fff4e0', 1.9);
   overhead.position.set(-3, 11, 5);

@@ -59,7 +59,8 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
   useEffect(() => { pose.current = onPose; }, [onPose]);
   useEffect(() => { toggle.current = () => onMode(mode === 'first' ? 'third' : 'first'); }, [mode, onMode]);
   useEffect(() => {
-    function lost() {
+    function lost(event?: Event) {
+      if (event) console.error('WebGL 컨텍스트를 잃었어요', event);
       world.current?.dispose();
       world.current = undefined;
       setFailed(true);
@@ -69,7 +70,8 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
         canvas: canvas.current!, viewport: viewport.current!, items, onPose: next => pose.current(next), onAim: setAim,
         onInspect: target => inspect.current(target), onMode: () => toggle.current(), onLost: lost, quality,
       });
-    } catch {
+    } catch (error) {
+      console.error('3D 매장을 열지 못했어요', error);
       lost();
     }
     return () => {
