@@ -289,8 +289,13 @@ export function createCore(options: CoreOptions) {
   function identityOf(request: ApiRequest) {
     const token = request.cookies[PARTICIPANT_COOKIE];
     const session = sessionFrom(request, PARTICIPANT_COOKIE);
-    const identity = token && session?.role === 'participant'
+    let identity = token && session?.role === 'participant'
       ? store.get<{ sub: string; email: string }>('SELECT sub, email FROM session_identities WHERE token_hash = ?', hashToken(token)) : undefined;
+    // 이전 버전에서 만든 세션: 참가자 기록에서 구글 계정을 찾아 이어 붙입니다.
+    if (token && !identity && session?.role === 'participant' && session.participantId) {
+      identity = store.get<{ sub: string; email: string }>('SELECT sub, email FROM google_accounts WHERE participant_id = ?', session.participantId);
+      if (identity) store.run('INSERT OR IGNORE INTO session_identities (token_hash, sub, email) VALUES (?, ?, ?)', hashToken(token), identity.sub, identity.email);
+    }
     if (!token || !identity) throw new HttpError(401, '참가자 로그인이 필요해요.');
     return { tokenHash: hashToken(token), identity };
   }
