@@ -27,6 +27,8 @@ type Props = {
   paused: boolean;
   navigation?: Navigation;
   hud: Hud;
+  /** 참가자 화면 전체를 3D 매장으로 쓰고, 정보는 위에 띄웁니다. */
+  immersive?: boolean;
 };
 const pad = [
   { id: 'forward', label: '앞으로 이동', Icon: ArrowUp },
@@ -35,7 +37,7 @@ const pad = [
   { id: 'right', label: '오른쪽으로 이동', Icon: ArrowRight },
 ] as const;
 
-export default function WalkStage({ items, tags, others, onPose, storeName, mode, onMode, onInspect, inventory, carrying, clock, paused, navigation, hud }: Props) {
+export default function WalkStage({ items, tags, others, onPose, storeName, mode, onMode, onInspect, inventory, carrying, clock, paused, navigation, hud, immersive = false }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const world = useRef<ReturnType<typeof mountWorld>>();
@@ -116,7 +118,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
   }
 
   return (
-    <div className={'walk-stage' + (fullscreen ? ' walk-stage--game' : '')} ref={viewport} data-camera={mode}>
+    <div className={'walk-stage' + (fullscreen ? ' walk-stage--game' : '') + (immersive ? ' walk-stage--immersive' : '')} ref={viewport} data-camera={mode}>
       <canvas className="walk-canvas" tabIndex={failed ? -1 : 0} ref={canvas} hidden={failed}
         aria-label="3D 매장. 매장을 선택한 뒤 WASD로 이동하고 E로 상호작용하세요." />
       <div className="scene-head">
@@ -140,14 +142,14 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
       ) : (
         <>
           <span className={'reticle' + (aim ? ' reticle--active' : '')} aria-hidden="true" />
-          <div className="hud-map"><Minimap pose={readPose} size={fullscreen ? 196 : 132} /></div>
-          {fullscreen && <>
-            <div className="hud-top"><strong>{storeName}</strong><span>{clock}</span>{hud.countdown && <span className="hud-countdown">{hud.countdown}</span>}</div>
+          <div className="hud-map"><Minimap pose={readPose} size={fullscreen || immersive ? 184 : 132} /></div>
+          {(fullscreen || immersive) && <>
+            {!immersive && <div className="hud-top"><strong>{storeName}</strong><span>{clock}</span>{hud.countdown && <span className="hud-countdown">{hud.countdown}</span>}</div>}
             <div className="hud-left">
               <span><Wallet size={18} aria-hidden="true" /><small>예산</small><strong>{hud.budget}</strong></span>
               <span><Coins size={18} aria-hidden="true" /><small>포인트</small><strong>{hud.points}</strong></span>
             </div>
-            <div className="hud-right"><ShoppingBasket size={22} aria-hidden="true" /><span><strong>{hud.cartCount}</strong><small>개 · {hud.cartTotal}</small></span></div>
+            {!immersive && <div className="hud-right"><ShoppingBasket size={22} aria-hidden="true" /><span><strong>{hud.cartCount}</strong><small>개 · {hud.cartTotal}</small></span></div>}
           </>}
           {!locked && mode === 'first' && !help && !paused && <button type="button" className="play-hint" onClick={() => void world.current?.lock()}>
             <Mouse size={16} aria-hidden="true" /> 클릭해서 매장 둘러보기 <small>WASD 이동 · Shift 달리기 · E 집기 · Esc 해제</small></button>}

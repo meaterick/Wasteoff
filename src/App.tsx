@@ -29,6 +29,8 @@ export default function App() {
   const [state, setState] = useState<ParticipantState | null>();
   const [choosing, setChoosing] = useState<OpenExperiment[]>();
   const [loadError, setLoadError] = useState('');
+  // 휴대폰에서는 미션·장바구니 패널을 접은 채로 시작합니다.
+  const [phone] = useState(() => typeof matchMedia === 'function' && matchMedia('(max-width: 720px)').matches);
   const [catalog, setCatalog] = useState<Catalog>();
   const [panel, setPanel] = useState<Panel>();
   const [mode, setMode] = useState<CameraMode>('first');
@@ -257,6 +259,108 @@ export default function App() {
   const names = new Map(catalog?.products.map(item => [item.id, item]));
   const mission = state.mission;
 
+  const dialogs = (
+    <>
+      {catalog && panel?.kind === 'shelf' && <ShelfDialog department={panel.department} catalog={catalog} onClose={closePanel}
+        onInspect={item => setPanel({ kind: 'item', productId: item.id })} />}
+      {product && <ItemDialog product={product} busy={busy} onClose={closePanel} onChange={(lot, delta) => void changeCart(lot, delta)}
+        onBack={() => setPanel({ kind: 'shelf', department: toItem(product).department })} />}
+      {catalog && panel?.kind === 'checkout' && <CheckoutDialog state={state} catalog={catalog} busy={busy} receipt={panel.receipt}
+        onClose={closePanel} onPay={(points, key) => void pay(points, key)} />}
+      {panel?.kind === 'history' && <HistoryDialog receipts={panel.receipts} onClose={closePanel} />}
+      <div className={'snackbar' + (notice ? ' snackbar--shown' : '')} role="status" aria-live="polite">{notice}</div>
+    </>
+  );
+
+  const cartList = cartCount === 0 ? (
+    <div className="cart-empty"><ShoppingBasket size={28} aria-hidden="true" /><strong>장바구니가 비어 있어요</strong>
+      <span>진열대 앞에서 상품을 보고 E 또는 클릭으로 담아요.</span></div>
+  ) : (
+    <ul className="list cart-list">
+      {state.cart.map(line => {
+        const item = names.get(line.productId) as Product | undefined;
+        const lot = item?.lots.find(entry => entry.id === line.lotId);
+        return <li key={line.lotId} className="list-item">
+          {item ? <Packaging product={item} /> : <span />}
+          <span><strong>{item?.name}</strong><small>{won(line.unitPrice)} × {line.quantity}{lot ? ` · ${expiryText(lot, !item?.perishable)}` : ''}</small></span>
+          <span className="qty">
+            <button type="button" className="icon-btn icon-btn--small" aria-label={`${item?.name} 1개 빼기`} disabled={busy} onClick={() => lot && void changeCart(lot, -1)}><Minus /></button>
+            <output>{line.quantity}</output>
+            <button type="button" className="icon-btn icon-btn--small qty-add" aria-label={`${item?.name} 1개 더 담기`} disabled={busy || !lot || lot.available === 0} onClick={() => lot && void changeCart(lot, 1)}><Plus /></button>
+          </span>
+        </li>;
+      })}
+    </ul>
+  );
+
+  // 영업 중이면 참가자 화면 전체를 3D 매장으로 쓰고, 실험에 필요한 정보와 조작을 그 위에 띄웁니다.
+  if (shopping && catalog) {
+    const entered = state.visitedToday;
+    return (
+      <div className={'immersive' + (entered ? '' : ' immersive--outside')}>
+        <a href="#main" className="skip-link">본문으로 건너뛰기</a>
+        <main className="immersive-stage" id="main" ref={stage} aria-label="3D 마트">
+          <Suspense fallback={<div className="walk-stage scene-unavailable" role="status"><StoreIcon size={26} /> 매장에 입장하는 중…</div>}>
+            <WalkStage items={items} tags={tags} others={others} onPose={reportPose} storeName={state.mart?.name ?? '마트'}
+              mode={mode} onMode={setMode} onInspect={inspect} inventory={inventory}
+              carrying={cartCount > 0} clock={`${experiment.period}기간 ${experiment.day}일차 · ${dateLabel(experiment.date)}`}
+              paused={!!panel || !entered} navigation={navigation} immersive
+              hud={{ budget: won(state.budget.left), points: pointsText(state.points.usable), cartCount, cartTotal: won(cartTotal) }} />
+          </Suspense>
+        </main>
+
+        <header className="imm-top" aria-label="오늘의 실험">
+          <div className="imm-day">
+            <strong>{state.mart?.name ?? '마트'}</strong>
+            <span>{(experiment.periods ?? 2) > 1 ? `${experiment.period}기간 · ` : ''}{experiment.day}/{experiment.daysPerPeriod}일차 · {dateLabel(experiment.date)}</span>
+            {state.policy && <span className={'imm-policy imm-policy--' + state.policy}>{policyName[state.policy]}</span>}
+          </div>
+          {state.solo && <SoloClock state={state} busy={busy} onAction={(action, speed) => void clockAction(action, speed)} />}
+        </header>
+
+        <nav className="imm-menu" aria-label="메뉴">
+          {!connected && <span className="chip chip--warning chip--small"><WifiOff aria-hidden="true" /> 재연결 중</span>}
+          <button type="button" className="imm-icon" title="구매 내역" aria-label="구매 내역" onClick={() => void openHistory()}><History /></button>
+          <button type="button" className="imm-icon" title="실험 목록" aria-label="실험 목록" onClick={() => void api<OpenExperiment[]>('GET', '/api/experiments').then(setChoosing)}><ListChecks /></button>
+          <button type="button" className="imm-icon" title="로그아웃" aria-label="로그아웃" onClick={() => void logout()}><LogOut /></button>
+        </nav>
+
+        {mission && <details className="imm-panel imm-mission" open={!phone}>
+          <summary><ListChecks size={18} aria-hidden="true" /> 미션 <span className="tabular">{mission.fulfilled}/{mission.required}</span></summary>
+          <MissionCard state={state} catalog={catalog} compact />
+        </details>}
+
+        <details className="imm-panel imm-cart" open={cartCount > 0 && !phone}>
+          <summary><ShoppingBasket size={18} aria-hidden="true" /> 장바구니 <span className="tabular">{cartCount}개 · {won(cartTotal)}</span></summary>
+          {cartList}
+          <div className="imm-cart-foot">
+            <button className="btn btn-primary btn-block" type="button" disabled={cartCount === 0} onClick={() => visit('register')}>계산대로 가서 결제</button>
+          </div>
+        </details>
+
+        <nav className="imm-dock" aria-label="코너 바로가기">
+          <button type="button" onClick={() => visit('entrance')}><DoorOpen aria-hidden="true" /><span>입구</span></button>
+          {departments.map(({ id, name }) => {
+            const Icon = departmentIcon[id];
+            const offer = catalog.products.some(item => item.department === id && item.lots.some(lot => (lot.discountRate > 0 || lot.pointRate > 0) && lot.available > 0));
+            return <button key={id} type="button" onClick={() => visit(id)}>
+              <Icon aria-hidden="true" /><span>{name.split('·')[0]}</span>{offer && <i className="imm-offer" aria-label="혜택 있음" />}
+            </button>;
+          })}
+          <button type="button" onClick={() => visit('register')}><Wallet aria-hidden="true" /><span>계산대</span></button>
+        </nav>
+
+        {!entered && <div className="imm-entry">
+          <EntryCard state={state} busy={busy} onEnter={() => void enter()} />
+          <PolicyBanner state={state} />
+        </div>}
+
+        {dialogs}
+        <div className={'snackbar' + (notice ? ' snackbar--shown' : '')} role="status" aria-live="polite">{notice}</div>
+      </div>
+    );
+  }
+
   return (
     <>
       <a href="#main" className="skip-link">본문으로 건너뛰기</a>
@@ -380,14 +484,7 @@ export default function App() {
         <footer className="page-footer"><span>Wasteoff 가상 마트</span><span>가상 예산으로 진행하는 연구용 장보기 실험 · 실제 결제 없음</span></footer>
       </main>
 
-      {catalog && panel?.kind === 'shelf' && <ShelfDialog department={panel.department} catalog={catalog} onClose={closePanel}
-        onInspect={item => setPanel({ kind: 'item', productId: item.id })} />}
-      {product && <ItemDialog product={product} busy={busy} onClose={closePanel} onChange={(lot, delta) => void changeCart(lot, delta)}
-        onBack={() => setPanel({ kind: 'shelf', department: toItem(product).department })} />}
-      {catalog && panel?.kind === 'checkout' && <CheckoutDialog state={state} catalog={catalog} busy={busy} receipt={panel.receipt}
-        onClose={closePanel} onPay={(points, key) => void pay(points, key)} />}
-      {panel?.kind === 'history' && <HistoryDialog receipts={panel.receipts} onClose={closePanel} />}
-      <div className={'snackbar' + (notice ? ' snackbar--shown' : '')} role="status" aria-live="polite">{notice}</div>
+      {dialogs}
     </>
   );
 }

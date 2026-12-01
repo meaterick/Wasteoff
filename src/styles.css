@@ -214,3 +214,104 @@ kbd { display: inline-grid; place-items: center; min-width: 1.4rem; height: 1.4r
 .walk-stage--game .reticle { width: 22px; height: 22px; }
 .walk-stage--game .key-legend { opacity: .8; }
 @media (max-width: 720px) { .hud-map { display: none; } }
+
+/* ---------- 몰입형 매장: 3D가 화면 전체, 정보는 위에 띄움 ---------- */
+.immersive { position: fixed; inset: 0; z-index: 10; background: #0d1217; color: #f2f4f6; overflow: hidden; }
+.immersive-stage { position: absolute; inset: 0; }
+.immersive .walk-stage, .immersive .walk-stage.scene-unavailable { height: 100% !important; }
+.immersive--outside .walk-canvas { filter: blur(3px) brightness(.72); }
+.immersive .scene-location { display: none; }
+.immersive .scene-head { top: 60px; right: 16px; left: auto; justify-content: flex-end; }
+.immersive .scene-foot { left: auto; right: 16px; bottom: 16px; inset-inline: auto 16px; }
+.immersive .key-legend { display: none; }
+.immersive .hud-map { top: 16px; left: 16px; }
+.immersive .hud-left { bottom: 16px; }
+.immersive .play-hint { bottom: 104px; }
+
+.imm-glass, .imm-top > .imm-day, .imm-panel, .imm-dock, .imm-menu, .immersive .solo-clock {
+  background: rgba(14, 19, 25, .74); border: 1px solid rgba(255, 255, 255, .08); border-radius: 8px; color: #f2f4f6;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 6px 24px rgba(0, 0, 0, .28);
+}
+.imm-top { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: grid; justify-items: center; gap: 8px; z-index: 3; width: min(640px, calc(100% - 460px)); }
+.imm-day { display: flex; align-items: center; gap: 12px; padding: 7px 14px; white-space: nowrap; font-size: .875rem; }
+.imm-day strong { font-weight: 700; }
+.imm-day > span { color: #c4cad2; }
+.imm-policy { padding: 2px 8px; border-radius: 4px; font-size: .75rem; font-weight: 700; color: #fff !important; }
+.imm-policy--discount { background: #0b5cd5; }
+.imm-policy--points { background: #d9690a; }
+.immersive .solo-clock { width: 100%; padding: 8px 12px; gap: 12px; }
+.immersive .solo-clock-time > span:first-child { color: #c4cad2; }
+.immersive .solo-clock .progress { background: rgba(255, 255, 255, .14); }
+.immersive .segmented { border-color: rgba(255, 255, 255, .2); }
+.immersive .segmented > button { background: transparent; color: #c4cad2; border-left-color: rgba(255, 255, 255, .12); }
+.immersive .segmented > button[aria-pressed="true"] { background: rgba(243, 128, 32, .22); color: #fff; }
+.immersive .solo-clock .btn-outline { background: rgba(255, 255, 255, .08); color: #fff; border-color: rgba(255, 255, 255, .24); }
+
+.imm-menu { position: absolute; top: 14px; right: 16px; display: flex; align-items: center; gap: 2px; padding: 3px; z-index: 3; }
+.imm-icon { width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: #dfe3e8; }
+.imm-icon:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+.imm-icon svg { width: 18px; height: 18px; }
+
+.imm-panel { position: absolute; z-index: 2; width: 300px; max-height: calc(100% - 330px); display: flex; flex-direction: column; overflow: hidden; }
+.imm-panel > summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 10px 14px; cursor: pointer; font-weight: 700; font-size: .875rem; user-select: none; }
+.imm-panel > summary::-webkit-details-marker { display: none; }
+.imm-panel > summary span { margin-left: auto; color: #c4cad2; font-weight: 600; font-size: .8125rem; }
+.imm-panel[open] > summary { border-bottom: 1px solid rgba(255, 255, 255, .1); }
+.imm-mission { left: 16px; top: 214px; }
+.imm-cart { right: 16px; top: 110px; }
+/* 패널 안의 기존 카드는 어두운 유리 위에 맞춥니다. */
+.imm-panel .card { background: transparent; border: 0; color: inherit; }
+.imm-panel .card-header { display: none; }
+.imm-panel .mission-progress { padding-top: 10px; }
+.imm-panel .list { overflow-y: auto; max-height: 40vh; }
+.imm-panel .list-item { border-top-color: rgba(255, 255, 255, .08); }
+.imm-panel .list-item small, .imm-panel .muted, .imm-panel .card-note { color: #aeb5be; }
+.imm-panel .card-note { border-top-color: rgba(255, 255, 255, .08); }
+.imm-panel .progress { background: rgba(255, 255, 255, .14); }
+.imm-panel .cart-empty { color: #aeb5be; }
+.imm-panel .cart-empty strong { color: #fff; }
+.imm-panel .qty { border-color: rgba(255, 255, 255, .2); }
+.imm-panel .icon-btn { color: #dfe3e8; }
+.imm-cart-foot { padding: 10px 12px 12px; border-top: 1px solid rgba(255, 255, 255, .08); }
+
+.imm-dock { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 2px; padding: 4px; z-index: 3; max-width: calc(100% - 520px); overflow-x: auto; scrollbar-width: none; }
+.imm-dock > button { position: relative; display: grid; justify-items: center; gap: 3px; min-width: 62px; padding: 7px 8px 6px; border: 0; border-radius: 6px; background: transparent; color: #dfe3e8; font-size: .6875rem; font-weight: 600; white-space: nowrap; }
+.imm-dock > button:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+.imm-dock svg { width: 20px; height: 20px; }
+.imm-offer { position: absolute; top: 5px; right: 12px; width: 8px; height: 8px; border-radius: 50%; background: #f38020; box-shadow: 0 0 0 2px rgba(14, 19, 25, .8); }
+
+.imm-entry { position: absolute; inset: 0; z-index: 4; display: grid; place-content: center; gap: 12px; padding: 24px; width: min(560px, 100%); margin: 0 auto; }
+.imm-entry .card, .imm-entry .banner { box-shadow: 0 12px 40px rgba(0, 0, 0, .35); }
+.immersive--outside .imm-dock, .immersive--outside .imm-cart { opacity: .4; pointer-events: none; }
+
+@media (max-width: 1100px) {
+  .imm-top { width: min(560px, calc(100% - 32px)); top: 210px; }
+  .imm-dock { max-width: calc(100% - 32px); bottom: 70px; }
+}
+@media (max-width: 720px) {
+  .imm-top { top: 60px; }
+  .imm-day { font-size: .75rem; gap: 8px; padding: 6px 10px; }
+  .imm-panel { width: calc(100% - 32px); max-height: 45%; }
+  .imm-mission { top: auto; bottom: 140px; left: 16px; }
+  .imm-cart { top: auto; bottom: 140px; right: 16px; }
+  .imm-mission:not([open]) { width: auto; }
+  .imm-cart:not([open]) { width: auto; left: auto; }
+  .imm-dock > button { min-width: 52px; }
+  .immersive .hud-left { display: none; }
+}
+.imm-entry .card, .imm-entry .banner { color: var(--text); }
+.immersive .camera-group, .immersive .scene-tools { background: rgba(14, 19, 25, .74); border: 1px solid rgba(255, 255, 255, .08); box-shadow: 0 6px 24px rgba(0, 0, 0, .28); backdrop-filter: blur(8px); }
+.immersive .camera-group > button, .immersive .scene-tools > button, .immersive .quality-select select { color: #c4cad2; }
+.immersive .camera-group > button[aria-pressed="true"] { background: rgba(255, 255, 255, .14); color: #fff; }
+.immersive .camera-group > button:hover:not([aria-pressed="true"]):not(:disabled), .immersive .scene-tools > button:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+.immersive .quality-select option { color: #1f2328; }
+@media (max-width: 720px) {
+  .imm-mission { top: 262px; bottom: auto; max-height: calc(100% - 420px); }
+  .imm-cart { top: auto; bottom: 72px; max-height: 40%; }
+  .imm-dock { left: 168px; right: 8px; bottom: 12px; transform: none; max-width: none; }
+  .immersive .scene-foot { bottom: auto; top: 60px; right: auto; left: 16px; inset-inline: 16px auto; }
+  .immersive .scene-head { top: 14px; right: auto; left: 16px; }
+  .imm-menu { top: 14px; }
+  .imm-top { top: 108px; }
+  .immersive .scene-tools > button:not(.lock-button):not([aria-expanded]) { display: none; }
+}
