@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Box, Camera, ChevronRight, Crosshair, Hand, Keyboard, Mouse, Store as StoreIcon, UserRound,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Box, Camera, ChevronRight, Coins, Crosshair, Hand, Keyboard, Maximize, Minimize, Mouse, ShoppingBasket, Store as StoreIcon, UserRound, Wallet,
 } from 'lucide-react';
 import { departments, type Destination, type Item } from './catalog';
 import type { Pose } from './market/layout';
 import type { ShelfTag } from './market/textures';
 import { aimLabel, defaultQuality, mountWorld, type CameraMode, type Movement, type Quality } from './market/view';
 import type { OtherShopper, Target } from './market/world';
+import { Minimap } from './Minimap';
+
+export type Hud = { budget: string; points: string; cartCount: number; cartTotal: string; countdown?: string };
 
 export type Navigation = { destination: Destination; sequence: number };
 type Props = {
@@ -23,6 +26,7 @@ type Props = {
   clock: string;
   paused: boolean;
   navigation?: Navigation;
+  hud: Hud;
 };
 const pad = [
   { id: 'forward', label: '앞으로 이동', Icon: ArrowUp },
@@ -31,7 +35,7 @@ const pad = [
   { id: 'right', label: '오른쪽으로 이동', Icon: ArrowRight },
 ] as const;
 
-export default function WalkStage({ items, tags, others, onPose, storeName, mode, onMode, onInspect, inventory, carrying, clock, paused, navigation }: Props) {
+export default function WalkStage({ items, tags, others, onPose, storeName, mode, onMode, onInspect, inventory, carrying, clock, paused, navigation, hud }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const world = useRef<ReturnType<typeof mountWorld>>();
@@ -42,6 +46,22 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
   const [failed, setFailed] = useState(false);
   const [help, setHelp] = useState(false);
   const [locked, setLocked] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const readPose = useCallback(() => world.current?.pose(), []);
+  useEffect(() => {
+    const change = () => setFullscreen(document.fullscreenElement === viewport.current);
+    document.addEventListener('fullscreenchange', change);
+    return () => document.removeEventListener('fullscreenchange', change);
+  }, []);
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else {
+        await viewport.current?.requestFullscreen({ navigationUI: 'hide' });
+        await world.current?.lock();
+      }
+    } catch { /* 전체 화면을 막은 브라우저는 창 안에서 계속 */ }
+  }
   const [quality, setQuality] = useState<Quality>(() => {
     try { return (localStorage.getItem('wasteoff-quality') as Quality | null) ?? defaultQuality(); } catch { return defaultQuality(); }
   });
@@ -84,7 +104,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
   useEffect(() => { world.current?.changeCamera(mode); }, [mode]);
   useEffect(() => { world.current?.setTags(tags); }, [tags]);
   useEffect(() => { world.current?.setOthers(others); }, [others]);
-  useEffect(() => { world.current?.setInventory(inventory, carrying); }, [inventory, carrying]);
+  useEffect(() => { world.current?.setInventory(inventory, carrying, hud.cartCount); }, [inventory, carrying, hud.cartCount]);
   useEffect(() => { world.current?.setPaused(paused || help); }, [paused, help]);
   useEffect(() => {
     if (navigation) world.current?.go(navigation.destination);
@@ -96,7 +116,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
   }
 
   return (
-    <div className="walk-stage" ref={viewport} data-camera={mode}>
+    <div className={'walk-stage' + (fullscreen ? ' walk-stage--game' : '')} ref={viewport} data-camera={mode}>
       <canvas className="walk-canvas" tabIndex={failed ? -1 : 0} ref={canvas} hidden={failed}
         aria-label="3D 매장. 매장을 선택한 뒤 WASD로 이동하고 E로 상호작용하세요." />
       <div className="scene-head">
@@ -120,6 +140,15 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
       ) : (
         <>
           <span className={'reticle' + (aim ? ' reticle--active' : '')} aria-hidden="true" />
+          <div className="hud-map"><Minimap pose={readPose} size={fullscreen ? 196 : 132} /></div>
+          {fullscreen && <>
+            <div className="hud-top"><strong>{storeName}</strong><span>{clock}</span>{hud.countdown && <span className="hud-countdown">{hud.countdown}</span>}</div>
+            <div className="hud-left">
+              <span><Wallet size={18} aria-hidden="true" /><small>예산</small><strong>{hud.budget}</strong></span>
+              <span><Coins size={18} aria-hidden="true" /><small>포인트</small><strong>{hud.points}</strong></span>
+            </div>
+            <div className="hud-right"><ShoppingBasket size={22} aria-hidden="true" /><span><strong>{hud.cartCount}</strong><small>개 · {hud.cartTotal}</small></span></div>
+          </>}
           {!locked && mode === 'first' && !help && !paused && <button type="button" className="play-hint" onClick={() => void world.current?.lock()}>
             <Mouse size={16} aria-hidden="true" /> 클릭해서 매장 둘러보기 <small>WASD 이동 · Shift 달리기 · E 집기 · Esc 해제</small></button>}
           {!!targetName && <button className="aim-action" type="button" onClick={() => world.current?.interact()}>
@@ -147,6 +176,8 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
           <div className="scene-foot">
             <div className="key-legend"><Keyboard size={17} aria-hidden="true" /><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동</span><span><kbd>Shift</kbd> 달리기</span><span><kbd>Space</kbd> 점프</span><span><kbd>C</kbd> 앉기</span><span><kbd>E</kbd> 집기</span></div>
             <div className="scene-tools">
+              <button type="button" onClick={() => void toggleFullscreen()} title={fullscreen ? '전체 화면 끝내기' : '게임 모드(전체 화면)'} aria-label={fullscreen ? '전체 화면 끝내기' : '게임 모드(전체 화면)'}>
+                {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />} {fullscreen ? '창 모드' : '게임 모드'}</button>
               <button type="button" className="lock-button" onClick={() => void world.current?.lock()}
                 title="마우스 고정 · Esc로 해제" aria-label="마우스 고정"><Crosshair size={17} /></button>
               <label className="quality-select"><span className="sr-only">그래픽 품질</span>

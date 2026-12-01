@@ -299,7 +299,8 @@ export default function App() {
                 <WalkStage items={items} tags={tags} others={others} onPose={reportPose} storeName={state.mart?.name ?? '마트'}
                   mode={mode} onMode={setMode} onInspect={inspect} inventory={inventory}
                   carrying={cartCount > 0} clock={`${experiment.period}기간 ${experiment.day}일차 · ${dateLabel(experiment.date)}`}
-                  paused={!!panel} navigation={navigation} />
+                  paused={!!panel} navigation={navigation}
+                  hud={{ budget: won(state.budget.left), points: pointsText(state.points.usable), cartCount, cartTotal: won(cartTotal) }} />
               </Suspense>
             </section>
 
