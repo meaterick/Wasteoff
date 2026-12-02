@@ -372,6 +372,8 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       lastPose = { x: position.x, z: position.z, yaw: position.yaw, at: time };
       onPose({ ...position });
     }
+    // 사람 모델이 보이면(3인칭·다른 참가자·직원) 동작을 위해 매 프레임 그립니다.
+    if (world.animate(dt)) dirty = true;
     if (!dirty && !walking && !movingLast && !doorMoving && !othersMoving) return;
     movingLast = Boolean(walking);
     world.setOthers(others.map(other => ({ id: other.id, x: other.shownX, z: other.shownZ, yaw: other.shownYaw })), dt);

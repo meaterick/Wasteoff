@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Box, Camera, ChevronRight, Coins, Crosshair, Hand, Keyboard, Maximize, Minimize, Mouse, ShoppingBasket, Store as StoreIcon, UserRound, Wallet,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Box, Camera, Menu, ChevronRight, Coins, Crosshair, Hand, Keyboard, Maximize, Minimize, Mouse, ShoppingBasket, Store as StoreIcon, UserRound, Wallet,
 } from 'lucide-react';
 import { departments, type Destination, type Item } from './catalog';
 import type { Pose } from './market/layout';
@@ -29,6 +29,8 @@ type Props = {
   hud: Hud;
   /** 참가자 화면 전체를 3D 매장으로 쓰고, 정보는 위에 띄웁니다. */
   immersive?: boolean;
+  /** 몰입형 메뉴(≡)에 덧붙일 항목 */
+  menuExtra?: React.ReactNode;
 };
 const pad = [
   { id: 'forward', label: '앞으로 이동', Icon: ArrowUp },
@@ -37,7 +39,8 @@ const pad = [
   { id: 'right', label: '오른쪽으로 이동', Icon: ArrowRight },
 ] as const;
 
-export default function WalkStage({ items, tags, others, onPose, storeName, mode, onMode, onInspect, inventory, carrying, clock, paused, navigation, hud, immersive = false }: Props) {
+export default function WalkStage({ items, tags, others, onPose, storeName, mode, onMode, onInspect, inventory, carrying, clock, paused, navigation, hud, immersive = false, menuExtra }: Props) {
+  const [menu, setMenu] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const world = useRef<ReturnType<typeof mountWorld>>();
@@ -51,7 +54,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
   const [fullscreen, setFullscreen] = useState(false);
   const readPose = useCallback(() => world.current?.pose(), []);
   useEffect(() => {
-    const change = () => setFullscreen(document.fullscreenElement === viewport.current);
+    const change = () => setFullscreen(!!document.fullscreenElement && (document.fullscreenElement === viewport.current || document.fullscreenElement === document.documentElement));
     document.addEventListener('fullscreenchange', change);
     return () => document.removeEventListener('fullscreenchange', change);
   }, []);
@@ -59,7 +62,8 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       else {
-        await viewport.current?.requestFullscreen({ navigationUI: 'hide' });
+        // 몰입형은 화면 위 정보까지 함께 보이도록 문서 전체를 전체 화면으로 씁니다.
+        await (immersive ? document.documentElement : viewport.current)?.requestFullscreen({ navigationUI: 'hide' });
         await world.current?.lock();
       }
     } catch { /* 전체 화면을 막은 브라우저는 창 안에서 계속 */ }
@@ -121,7 +125,20 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
     <div className={'walk-stage' + (fullscreen ? ' walk-stage--game' : '') + (immersive ? ' walk-stage--immersive' : '')} ref={viewport} data-camera={mode}>
       <canvas className="walk-canvas" tabIndex={failed ? -1 : 0} ref={canvas} hidden={failed}
         aria-label="3D 매장. 매장을 선택한 뒤 WASD로 이동하고 E로 상호작용하세요." />
-      <div className="scene-head">
+      {immersive && !failed && <div className="imm-menu-wrap">
+        <button type="button" className="imm-icon" aria-label="메뉴" aria-expanded={menu} onClick={() => setMenu(!menu)}><Menu /></button>
+        {menu && <div className="imm-menu-pop" role="menu" onClick={() => setMenu(false)}>
+          <button type="button" role="menuitem" onClick={() => onMode(mode === 'first' ? 'third' : 'first')}>{mode === 'first' ? <UserRound size={16} /> : <Camera size={16} />} {mode === 'first' ? '3인칭으로 보기' : '1인칭으로 보기'}</button>
+          <button type="button" role="menuitem" onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize size={16} /> : <Maximize size={16} />} {fullscreen ? '전체 화면 끝내기' : '전체 화면'}</button>
+          <label className="imm-menu-row" onClick={event => event.stopPropagation()}><Box size={16} /> 그래픽
+            <select value={quality} onChange={event => setQuality(event.target.value as Quality)}>
+              <option value="high">높음</option><option value="medium">보통</option><option value="low">낮음</option>
+            </select></label>
+          <button type="button" role="menuitem" onClick={() => setHelp(true)}><Hand size={16} /> 조작법</button>
+          {menuExtra}
+        </div>}
+      </div>}
+      {!immersive && <div className="scene-head">
         <div className="scene-location">
           <span className="location-icon"><StoreIcon size={18} aria-hidden="true" /></span>
           <span><strong>{storeName}</strong><small>{clock}</small></span>
@@ -132,7 +149,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
           <button type="button" aria-pressed={mode === 'third'} disabled={failed}
             onClick={() => { onMode('third'); canvas.current?.focus({ preventScroll: true }); }}><UserRound size={16} /> 3인칭</button>
         </div>
-      </div>
+      </div>}
       {failed ? (
         <div className="scene-unavailable" role="status">
           <Box size={32} aria-hidden="true" />
@@ -142,8 +159,8 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
       ) : (
         <>
           <span className={'reticle' + (aim ? ' reticle--active' : '')} aria-hidden="true" />
-          <div className="hud-map"><Minimap pose={readPose} size={fullscreen || immersive ? 184 : 132} /></div>
-          {(fullscreen || immersive) && <>
+          {!immersive && <div className="hud-map"><Minimap pose={readPose} size={fullscreen ? 184 : 132} /></div>}
+          {fullscreen && !immersive && <>
             {!immersive && <div className="hud-top"><strong>{storeName}</strong><span>{clock}</span>{hud.countdown && <span className="hud-countdown">{hud.countdown}</span>}</div>}
             <div className="hud-left">
               <span><Wallet size={18} aria-hidden="true" /><small>예산</small><strong>{hud.budget}</strong></span>
@@ -175,7 +192,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
               ><Icon size={18} aria-hidden="true" /></button>
             ))}
           </div>
-          <div className="scene-foot">
+          {!immersive && <div className="scene-foot">
             <div className="key-legend"><Keyboard size={17} aria-hidden="true" /><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동</span><span><kbd>Shift</kbd> 달리기</span><span><kbd>Space</kbd> 점프</span><span><kbd>C</kbd> 앉기</span><span><kbd>E</kbd> 집기</span></div>
             <div className="scene-tools">
               <button type="button" onClick={() => void toggleFullscreen()} title={fullscreen ? '전체 화면 끝내기' : '게임 모드(전체 화면)'} aria-label={fullscreen ? '전체 화면 끝내기' : '게임 모드(전체 화면)'}>
@@ -188,7 +205,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
                 </select></label>
               <button type="button" aria-expanded={help} onClick={() => setHelp(!help)}><Hand size={15} /> 조작</button>
             </div>
-          </div>
+          </div>}
           {help && <div className="scene-help">
             <strong>매장 조작</strong>
             <p><Mouse size={15} /> 화면을 클릭하면 마우스가 잠겨 게임처럼 시선을 돌려요. Esc로 풀어요.</p>

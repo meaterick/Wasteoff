@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import atlasUrl from '../assets/package-labels.webp';
 import { departments, type Destination, type Item } from '../catalog';
 import { makeAvatar } from './avatar';
+import { loadHumans, type Human, type HumanKit } from './human';
 import { counter, fixtures, props, room, S } from './layout';
 import { canvasMap, labelMap, priceMap, signMap, type ShelfTag } from './textures';
 
@@ -528,8 +529,35 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
     });
   }
 
+  // 실사풍 사람: 불러오면 단순 모델 대신 씁니다(플레이어·직원·다른 참가자).
+  const humans: { slot: { object: THREE.Object3D; pose: (phase: number, walking: number, carrying: boolean) => void }; human: Human }[] = [];
+  let kit: HumanKit | null = null;
+  const slots = [player, clerk, ...others.map(slot => slot.avatar)];
+  void loadHumans().then(loaded => {
+    if (!loaded) return;
+    kit = loaded;
+    slots.forEach((slot, index) => {
+      const human = loaded.make(index);
+      for (const child of [...slot.object.children]) child.visible = false;
+      slot.object.add(human.object);
+      slot.pose = (_phase: number, walking: number) => human.setWalking(walking > 0);
+      humans.push({ slot, human });
+    });
+    onTexturesReady();
+  });
+
   return {
     player,
+    /** 사람 동작을 진행합니다. 움직이는 사람이 보이면 true(계속 다시 그리기). */
+    animate(dt: number) {
+      let visible = false;
+      for (const { slot, human } of humans) {
+        if (!slot.object.visible) continue;
+        visible = true;
+        human.update(dt);
+      }
+      return visible;
+    },
     playerShadow,
     targets,
     /** 다른 참가자의 위치(같은 마트)를 표시합니다. */
@@ -580,6 +608,7 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
       }
     },
     dispose() {
+      kit?.dispose();
       resources.forEach(resource => resource.dispose());
     },
   };

@@ -6,6 +6,7 @@ import {
 import { policyName, pointsText, won } from '../shared/pricing.ts';
 import { api, ApiError, dateLabel, openStream, type Catalog, type Lot, type OpenExperiment, type ParticipantState, type Product, type Receipt } from './api';
 import { ExperimentChooser } from './ExperimentChooser';
+import { Timeline } from './Timeline';
 import { departments, toItem, type Department, type Destination } from './catalog';
 import { DayStrip, EntryCard, MissionCard, PolicyBanner, SoloClock, SoloGate, Stat, TodayDeals, Waiting } from './HomeScreens';
 import { LoginScreen } from './LoginScreen';
@@ -29,8 +30,7 @@ export default function App() {
   const [state, setState] = useState<ParticipantState | null>();
   const [choosing, setChoosing] = useState<OpenExperiment[]>();
   const [loadError, setLoadError] = useState('');
-  // 휴대폰에서는 미션·장바구니 패널을 접은 채로 시작합니다.
-  const [phone] = useState(() => typeof matchMedia === 'function' && matchMedia('(max-width: 720px)').matches);
+  const [sheet, setSheet] = useState<'mission' | 'cart'>();
   const [catalog, setCatalog] = useState<Catalog>();
   const [panel, setPanel] = useState<Panel>();
   const [mode, setMode] = useState<CameraMode>('first');
@@ -305,50 +305,43 @@ export default function App() {
               mode={mode} onMode={setMode} onInspect={inspect} inventory={inventory}
               carrying={cartCount > 0} clock={`${experiment.period}기간 ${experiment.day}일차 · ${dateLabel(experiment.date)}`}
               paused={!!panel || !entered} navigation={navigation} immersive
-              hud={{ budget: won(state.budget.left), points: pointsText(state.points.usable), cartCount, cartTotal: won(cartTotal) }} />
+              hud={{ budget: won(state.budget.left), points: pointsText(state.points.usable), cartCount, cartTotal: won(cartTotal) }}
+              menuExtra={<>
+                <button type="button" role="menuitem" onClick={() => void openHistory()}><History size={16} /> 구매 내역</button>
+                <button type="button" role="menuitem" onClick={() => void api<OpenExperiment[]>('GET', '/api/experiments').then(setChoosing)}><ListChecks size={16} /> 실험 목록</button>
+                <button type="button" role="menuitem" onClick={() => void logout()}><LogOut size={16} /> 로그아웃</button>
+              </>} />
           </Suspense>
         </main>
 
-        <header className="imm-top" aria-label="오늘의 실험">
-          <div className="imm-day">
-            <strong>{state.mart?.name ?? '마트'}</strong>
-            <span>{(experiment.periods ?? 2) > 1 ? `${experiment.period}기간 · ` : ''}{experiment.day}/{experiment.daysPerPeriod}일차 · {dateLabel(experiment.date)}</span>
-            {state.policy && <span className={'imm-policy imm-policy--' + state.policy}>{policyName[state.policy]}</span>}
+        <Timeline state={state} busy={busy} onAction={clockAction} />
+
+        <div className="imm-corner imm-corner--left">
+          {mission && <div className="imm-pop-wrap">
+            <button type="button" className="imm-chip" aria-expanded={sheet === 'mission'} onClick={() => setSheet(sheet === 'mission' ? undefined : 'mission')}>
+              <ListChecks size={16} aria-hidden="true" /> 미션 <b className="tabular">{mission.fulfilled}/{mission.required}</b></button>
+            {sheet === 'mission' && <div className="imm-pop imm-pop--up"><MissionCard state={state} catalog={catalog} compact /></div>}
+          </div>}
+          <div className="imm-money">
+            <span><small>예산</small><b className="tabular">{won(state.budget.left)}</b></span>
+            <span><small>포인트</small><b className="tabular">{pointsText(state.points.usable)}</b>{state.points.pending > 0 && <small> +{pointsText(state.points.pending)} 내일</small>}</span>
           </div>
-          {state.solo && <SoloClock state={state} busy={busy} onAction={(action, speed) => void clockAction(action, speed)} />}
-        </header>
+        </div>
 
-        <nav className="imm-menu" aria-label="메뉴">
-          {!connected && <span className="chip chip--warning chip--small"><WifiOff aria-hidden="true" /> 재연결 중</span>}
-          <button type="button" className="imm-icon" title="구매 내역" aria-label="구매 내역" onClick={() => void openHistory()}><History /></button>
-          <button type="button" className="imm-icon" title="실험 목록" aria-label="실험 목록" onClick={() => void api<OpenExperiment[]>('GET', '/api/experiments').then(setChoosing)}><ListChecks /></button>
-          <button type="button" className="imm-icon" title="로그아웃" aria-label="로그아웃" onClick={() => void logout()}><LogOut /></button>
-        </nav>
-
-        {mission && <details className="imm-panel imm-mission" open={!phone}>
-          <summary><ListChecks size={18} aria-hidden="true" /> 미션 <span className="tabular">{mission.fulfilled}/{mission.required}</span></summary>
-          <MissionCard state={state} catalog={catalog} compact />
-        </details>}
-
-        <details className="imm-panel imm-cart" open={cartCount > 0 && !phone}>
-          <summary><ShoppingBasket size={18} aria-hidden="true" /> 장바구니 <span className="tabular">{cartCount}개 · {won(cartTotal)}</span></summary>
-          {cartList}
-          <div className="imm-cart-foot">
-            <button className="btn btn-primary btn-block" type="button" disabled={cartCount === 0} onClick={() => visit('register')}>계산대로 가서 결제</button>
+        <div className="imm-corner imm-corner--right">
+          <div className="imm-pop-wrap">
+            {sheet === 'cart' && <div className="imm-pop imm-pop--up imm-pop--right">
+              {cartList}
+              <div className="imm-cart-foot">
+                <button className="btn btn-primary btn-block" type="button" disabled={cartCount === 0} onClick={() => { setSheet(undefined); visit('register'); }}>계산대로 가서 결제</button>
+              </div>
+            </div>}
+            <button type="button" className="imm-cart-button" aria-expanded={sheet === 'cart'} onClick={() => setSheet(sheet === 'cart' ? undefined : 'cart')}>
+              <ShoppingBasket size={20} aria-hidden="true" /><b className="tabular">{cartCount}</b><span className="tabular">{won(cartTotal)}</span></button>
           </div>
-        </details>
+        </div>
 
-        <nav className="imm-dock" aria-label="코너 바로가기">
-          <button type="button" onClick={() => visit('entrance')}><DoorOpen aria-hidden="true" /><span>입구</span></button>
-          {departments.map(({ id, name }) => {
-            const Icon = departmentIcon[id];
-            const offer = catalog.products.some(item => item.department === id && item.lots.some(lot => (lot.discountRate > 0 || lot.pointRate > 0) && lot.available > 0));
-            return <button key={id} type="button" onClick={() => visit(id)}>
-              <Icon aria-hidden="true" /><span>{name.split('·')[0]}</span>{offer && <i className="imm-offer" aria-label="혜택 있음" />}
-            </button>;
-          })}
-          <button type="button" onClick={() => visit('register')}><Wallet aria-hidden="true" /><span>계산대</span></button>
-        </nav>
+        {!connected && <span className="imm-offline chip chip--warning chip--small"><WifiOff aria-hidden="true" /> 재연결 중</span>}
 
         {!entered && <div className="imm-entry">
           <EntryCard state={state} busy={busy} onEnter={() => void enter()} />
