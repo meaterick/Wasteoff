@@ -482,7 +482,7 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
           (SELECT COALESCE(SUM(points_used), 0) FROM orders o WHERE o.mart_id = d.mart_id AND o.period = d.period AND o.day = d.day) AS points_used,
           (SELECT COALESCE(SUM(quantity), 0) FROM waste w WHERE w.mart_id = d.mart_id AND w.period = d.period AND w.day = d.day) AS waste_units,
           SUM(CASE WHEN d.discount_rate > 0 OR d.point_rate > 0 THEN 1 ELSE 0 END) AS incentive_lots
-         FROM lot_days d JOIN marts m ON m.id = d.mart_id WHERE m.experiment_id = ? GROUP BY d.mart_id, d.period, d.day ORDER BY d.mart_id, d.period, d.day`,
+         FROM lot_days d JOIN marts m ON m.id = d.mart_id WHERE m.experiment_id = ? AND m.id NOT IN (SELECT mart_id FROM personal_marts WHERE participant_id IN (SELECT participant_id FROM test_participants)) GROUP BY d.mart_id, d.period, d.day ORDER BY d.mart_id, d.period, d.day`,
         experimentId,
       );
       return toCsv(rows.map(row => ({
@@ -498,7 +498,7 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
         `SELECT l.*, (SELECT COALESCE(SUM(quantity), 0) FROM order_lines x WHERE x.lot_id = l.id) AS sold,
           (SELECT COALESCE(SUM(quantity), 0) FROM order_lines x WHERE x.lot_id = l.id AND (x.discount_rate > 0 OR x.point_rate > 0)) AS sold_with_incentive,
           (SELECT COALESCE(SUM(quantity), 0) FROM waste w WHERE w.lot_id = l.id) AS wasted
-         FROM lots l JOIN marts m ON m.id = l.mart_id WHERE m.experiment_id = ? ORDER BY l.mart_id, l.period, l.product_id, l.expiry_day`, experimentId,
+         FROM lots l JOIN marts m ON m.id = l.mart_id WHERE m.experiment_id = ? AND m.id NOT IN (SELECT mart_id FROM personal_marts WHERE participant_id IN (SELECT participant_id FROM test_participants)) ORDER BY l.mart_id, l.period, l.product_id, l.expiry_day`, experimentId,
       );
       return toCsv(rows.map(row => {
         const product = products.get(Number(row.product_id))!;
@@ -515,13 +515,13 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
                 o.cash_paid, o.points_earned, o.points_capped, o.created_at, l.lot_id, pr.sku, l.quantity, l.list_price, l.unit_price, l.discount_rate,
                 l.point_rate, l.expiry_day, l.remaining_days, l.unit_cost, l.points_earned AS line_points
          FROM orders o JOIN order_lines l ON l.order_id = o.id JOIN participants p ON p.id = o.participant_id JOIN products pr ON pr.id = l.product_id
-         JOIN marts m ON m.id = o.mart_id WHERE m.experiment_id = ? ORDER BY o.id, l.id`, experimentId,
+         JOIN marts m ON m.id = o.mart_id WHERE m.experiment_id = ? AND m.id NOT IN (SELECT mart_id FROM personal_marts WHERE participant_id IN (SELECT participant_id FROM test_participants)) ORDER BY o.id, l.id`, experimentId,
       );
       return toCsv(rows.map(row => ({ ...row, mart_id: undefined, mart: martCode.get(Number(row.mart_id)) })));
     }
     case 'point_plans': {
       const plans = store.all<{ mart_id: number; period: number; day: number; detail: string; remaining_budget: number; expected_issued: number }>(
-        'SELECT p.* FROM point_plans p JOIN marts m ON m.id = p.mart_id WHERE m.experiment_id = ? ORDER BY p.mart_id, p.period, p.day', experimentId,
+        'SELECT p.* FROM point_plans p JOIN marts m ON m.id = p.mart_id WHERE m.experiment_id = ? AND m.id NOT IN (SELECT mart_id FROM personal_marts WHERE participant_id IN (SELECT participant_id FROM test_participants)) ORDER BY p.mart_id, p.period, p.day', experimentId,
       );
       const rows: Record<string, unknown>[] = [];
       for (const plan of plans) {

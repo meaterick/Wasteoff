@@ -123,7 +123,7 @@ function SoloDashboard({ data, query, onQuery }: { data: Dashboard; query: strin
                 const done = row.period ? (row.period - 1) * data.config.daysPerPeriod + (row.status === 'intermission' || row.status === 'completed' ? data.config.daysPerPeriod : (row.day ?? 1) - 1) : 0;
                 return (
                   <tr key={row.participant_id}>
-                    <th scope="row" className="tabular">{row.code}</th>
+                    <th scope="row" className="tabular">{row.code}{row.test ? <span className="chip chip--warning chip--small" style={{ marginLeft: 6 }}>테스트</span> : null}</th>
                     <td className="muted">{row.email ?? '—'}</td>
                     <td>{row.group_code ?? <span className="muted">시작 전</span>}</td>
                     <td>{row.status

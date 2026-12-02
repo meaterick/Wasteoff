@@ -31,6 +31,8 @@ export type ParticipantState = {
   mission?: { template?: { id: string; name: string; description: string }; tasks: MissionTask[]; required: number; fulfilled: number; ratio: number };
   cart: CartLine[];
   cartHoldMinutes: number;
+  /** 운영자 테스트 참가자(결과에서 제외) */
+  preview?: boolean;
   /** 개인 진행 실험일 때만: 개인 가상 시계 */
   solo?: { started: boolean; canStart: boolean; speed: number; speeds: number[]; dayMs: number; elapsedMs: number; remainingMs: number | null; endsAt: string | null };
 };

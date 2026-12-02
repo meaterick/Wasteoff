@@ -342,6 +342,7 @@ export default function App() {
         </div>
 
         {!connected && <span className="imm-offline chip chip--warning chip--small"><WifiOff aria-hidden="true" /> 재연결 중</span>}
+        {state.preview && <span className="imm-preview">운영자 테스트 · 결과에서 제외</span>}
 
         {!entered && <div className="imm-entry">
           <EntryCard state={state} busy={busy} onEnter={() => void enter()} />
@@ -375,6 +376,7 @@ export default function App() {
       <main className="page" id="main">
         <div className="page-header">
           <div className="page-heading">
+            {state.preview && <span className="chip chip--warning chip--small">운영자 테스트 · 결과에서 제외</span>}
             <h1>{state.mart?.name ?? 'Wasteoff 가상 마트'}</h1>
             <p className="page-sub">
               {state.policy ? `이번 기간 혜택: ${policyName[state.policy]}` : state.solo ? '내 속도로 진행하는 가상 마트예요.' : '실험이 시작되면 배정된 마트가 열려요.'}

@@ -156,6 +156,11 @@ CREATE TABLE IF NOT EXISTS session_identities (
   email TEXT NOT NULL
 );
 
+-- 운영자가 참가자 화면을 시험해 보는 테스트 참가자. 결과·보정·그룹 인원에서 뺍니다.
+CREATE TABLE IF NOT EXISTS test_participants (
+  participant_id INTEGER PRIMARY KEY REFERENCES participants(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS lots (
   id INTEGER PRIMARY KEY,
   mart_id INTEGER NOT NULL REFERENCES marts(id) ON DELETE CASCADE,

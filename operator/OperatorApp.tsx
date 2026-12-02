@@ -154,6 +154,9 @@ function SoloLifecycle({ detail, onConfirm, onActivate, onSchedule }: { detail: 
         <div className="lifecycle-actions">
           {experiment.status !== 'completed' && <button type="button" className="btn btn-outline" onClick={onActivate} aria-pressed={detail.active}><MonitorPlay /> {detail.active ? '공개 중' : '참가자에게 공개'}</button>}
           {experiment.status !== 'completed' && <button type="button" className="btn btn-outline" onClick={onSchedule}><Clock /> {experiment.status === 'running' ? '기간 조정' : schedule ? '기간' : '기간 예약'}</button>}
+          {experiment.status !== 'completed' && <button type="button" className="btn btn-outline" title="운영자 계정으로 참가자 화면을 열어 봅니다. 테스트 기록은 결과에서 빠져요."
+            onClick={() => { const tab = window.open('about:blank', '_blank'); void api('POST', `${base}/preview`, {}).then(() => { if (tab) tab.location.href = '/'; }).catch(error => { tab?.close(); alert(error instanceof Error ? error.message : '열지 못했어요.'); }); }}>
+            <ExternalLink /> 참가자 화면 테스트</button>}
           {experiment.status === 'running' && <button type="button" className="btn btn-danger" onClick={() => onConfirm({
             title: '참여 기간 닫기', label: '닫기', withReason: true, danger: true,
             body: '지금 기간을 닫습니다. 진행 중인 참가자는 그날까지 기록되고 더는 장을 볼 수 없어요. 되돌릴 수 없어요.',

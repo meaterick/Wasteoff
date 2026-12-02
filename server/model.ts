@@ -148,9 +148,9 @@ export function martsOf(store: Store, experimentId: number) {
   return applyDesign(store, store.all<MartRow>('SELECT * FROM marts WHERE experiment_id = ? AND id NOT IN (SELECT mart_id FROM personal_marts) ORDER BY code', experimentId));
 }
 
-/** 개인 마트까지 모든 마트 */
+/** 개인 마트까지 모든 마트(운영자 테스트 참가자의 개인 마트는 뺌) */
 export function allMartsOf(store: Store, experimentId: number) {
-  return applyDesign(store, store.all<MartRow>('SELECT * FROM marts WHERE experiment_id = ? ORDER BY code', experimentId));
+  return applyDesign(store, store.all<MartRow>('SELECT * FROM marts WHERE experiment_id = ? AND id NOT IN (SELECT mart_id FROM personal_marts WHERE participant_id IN (SELECT participant_id FROM test_participants)) ORDER BY code', experimentId));
 }
 
 export function martById(store: Store, id: number) {
@@ -159,7 +159,7 @@ export function martById(store: Store, id: number) {
 }
 
 /** 그룹 마트와 그 그룹에 속한 개인 마트를 함께 고르는 SQL 조건. 매개변수로 그룹 마트 id를 두 번 넘깁니다. */
-export const MART_SCOPE = '(mart_id = ? OR mart_id IN (SELECT mart_id FROM personal_marts WHERE group_mart_id = ?))';
+export const MART_SCOPE = '(mart_id = ? OR mart_id IN (SELECT mart_id FROM personal_marts WHERE group_mart_id = ? AND participant_id NOT IN (SELECT participant_id FROM test_participants)))';
 
 export function isSolo(config: ExperimentConfig) {
   return config.mode === 'solo';

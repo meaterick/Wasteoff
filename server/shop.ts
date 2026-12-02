@@ -111,6 +111,7 @@ export function participantState(store: Store, participantId: number) {
       design: config.design ?? 'crossover',
     },
     solo: clockView(store, participant.id),
+    preview: !!store.get('SELECT 1 FROM test_participants WHERE participant_id = ?', participant.id),
     mart: mart ? { id: mart.id, code: mart.code, name: mart.name } : null,
     policy,
     budget: { total: config.budget, left: experiment.period > 0 ? budgetLeft(store, context) : config.budget },

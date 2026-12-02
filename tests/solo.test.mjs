@@ -12,8 +12,13 @@ async function start() {
   const jars = new Map();
   async function call(who, method, path, body) {
     const response = await fetch(base + path, { method, headers: { 'content-type': 'application/json', cookie: jars.get(who) ?? '' }, body: body === undefined ? undefined : JSON.stringify(body) });
-    const setCookie = response.headers.get('set-cookie');
-    if (setCookie) jars.set(who, setCookie.split(';')[0]);
+    // 브라우저처럼 이름별로 쿠키를 모읍니다(운영자·참가자 쿠키를 함께 가질 수 있음).
+    for (const raw of response.headers.getSetCookie?.() ?? []) {
+      const [pair] = raw.split(';');
+      const name = pair.split('=')[0];
+      const kept = (jars.get(who) ?? '').split('; ').filter(item => item && !item.startsWith(name + '='));
+      jars.set(who, [...kept, pair].join('; '));
+    }
     return { status: response.status, data: await response.json() };
   }
   await call('op', 'POST', '/api/login/google', { credential: fakeGoogleToken('operator@test.local'), as: 'operator' });
@@ -99,6 +104,41 @@ test('personal mode: each participant gets an own mart, clock, virtual shoppers 
     assert.equal(results.cells.length, 4, 'two groups × two periods, not one cell per person');
     const csv = await fetch(`http://127.0.0.1:${app.server.address().port}/api/operator/experiments/${id}/export/orders`, { headers: { cookie: '' } });
     assert.ok(csv.status === 401);
+  } finally {
+    app.close();
+  }
+});
+
+test('the operator can try the participant screen with a test participant that is left out of results', async () => {
+  const { app, call, id } = await start();
+  try {
+    await call('op', 'POST', `/api/operator/experiments/${id}/start`, {});
+    // 운영자 쿠키로 미리보기를 열면 같은 브라우저에 참가자 쿠키가 생깁니다.
+    const preview = await call('op', 'POST', `/api/operator/experiments/${id}/preview`, {});
+    assert.equal(preview.status, 200, JSON.stringify(preview.data));
+    const me = (await call('op', 'POST', '/api/clock', { action: 'start' })).data;
+    assert.equal(me.preview, true);
+    assert.match(me.participant.code, /^T/);
+    const visit = await call('op', 'POST', '/api/visit', {});
+    assert.equal(visit.status, 200, JSON.stringify(visit.data));
+    const catalogResponse = await call('op', 'GET', '/api/catalog');
+    assert.equal(catalogResponse.status, 200, JSON.stringify(catalogResponse.data));
+    const catalog = catalogResponse.data;
+    const lot = catalog.products.flatMap(item => item.lots).find(item => item.available > 0);
+    await call('op', 'POST', '/api/cart', { lotId: lot.id, delta: 1 });
+    assert.equal((await call('op', 'POST', '/api/checkout', { idempotencyKey: 'preview-checkout-01' })).status, 200);
+    // 같은 운영자가 다시 열면 같은 테스트 참가자로 이어집니다.
+    await call('op', 'POST', `/api/operator/experiments/${id}/preview`, {});
+    assert.equal((await call('op', 'GET', '/api/me')).data.participant.code, me.participant.code);
+
+    // 실제 참가자는 테스트 참가자와 상관없이 그룹이 정해지고, 결과에는 실제 참가자만 남습니다.
+    await call('real', 'POST', '/api/login/google', { credential: fakeGoogleToken('real@example.com') });
+    await call('real', 'POST', '/api/clock', { action: 'start' });
+    const results = (await call('op', 'GET', `/api/operator/experiments/${id}/results`)).data;
+    assert.equal(results.cells.reduce((sum, cell) => sum + cell.orders, 0), 0, 'test orders are excluded');
+    assert.equal(results.participants.length, 2, 'one real participant × two periods');
+    const list = (await call('op', 'GET', '/api/operator/experiments')).data;
+    assert.equal(list.find(item => item.id === id).participants, 1);
   } finally {
     app.close();
   }

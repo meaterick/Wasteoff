@@ -49,7 +49,7 @@ export function joinSolo(store: Store, participantId: number) {
     // 한 방식만 하는 실험은 그룹을 나누지 않고 모두 첫 그룹(A)에 넣습니다.
     const single = config.design === 'discount' || config.design === 'points';
     const groups = martsOf(store, experiment.id).slice(0, single ? 1 : undefined).map(mart => ({
-      mart, members: store.get<{ n: number }>('SELECT COUNT(*) AS n FROM personal_marts WHERE group_mart_id = ?', mart.id)!.n,
+      mart, members: store.get<{ n: number }>('SELECT COUNT(*) AS n FROM personal_marts WHERE group_mart_id = ? AND participant_id NOT IN (SELECT participant_id FROM test_participants)', mart.id)!.n,
     }));
     const fewest = Math.min(...groups.map(group => group.members));
     const candidates = groups.filter(group => group.members === fewest);
@@ -220,8 +220,8 @@ export function clockView(store: Store, participantId: number) {
 
 /** 운영자 화면: 참가자별 진행 상황 */
 export function soloProgress(store: Store, experimentId: number) {
-  return store.all<{ participant_id: number; code: string; email: string | null; group_code: string | null; sequence: string | null; status: string | null; period: number | null; day: number | null; speed: number | null; started_at: string | null; finished_at: string | null; orders: number; spent: number; waste: number }>(
-    `SELECT p.id AS participant_id, p.code, g.email, m.group_code, m.sequence, c.status, c.period, c.day, c.speed, c.started_at, c.finished_at,
+  return store.all<{ participant_id: number; code: string; email: string | null; test: number; group_code: string | null; sequence: string | null; status: string | null; period: number | null; day: number | null; speed: number | null; started_at: string | null; finished_at: string | null; orders: number; spent: number; waste: number }>(
+    `SELECT p.id AS participant_id, p.code, g.email, EXISTS (SELECT 1 FROM test_participants t WHERE t.participant_id = p.id) AS test, m.group_code, m.sequence, c.status, c.period, c.day, c.speed, c.started_at, c.finished_at,
             (SELECT COUNT(*) FROM orders o WHERE o.participant_id = p.id) AS orders,
             (SELECT COALESCE(SUM(cash_paid), 0) FROM orders o WHERE o.participant_id = p.id) AS spent,
             (SELECT COALESCE(SUM(quantity), 0) FROM waste w WHERE w.mart_id = p.mart_id) AS waste

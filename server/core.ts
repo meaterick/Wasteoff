@@ -377,7 +377,7 @@ export function createCore(options: CoreOptions) {
     const listed = new Set(listedExperimentIds(store));
     return store.all<{ id: number; name: string; kind: string; status: string; period: number; day: number; created_at: string; config: string }>(
       'SELECT id, name, kind, status, period, day, created_at, config FROM experiments ORDER BY id DESC',
-    ).map(({ config, ...row }) => ({ ...row, design: (JSON.parse(config) as { design?: string }).design ?? 'crossover', active: listed.has(row.id), participants: store.get<{ n: number }>('SELECT COUNT(*) AS n FROM participants WHERE experiment_id = ?', row.id)!.n }));
+    ).map(({ config, ...row }) => ({ ...row, design: (JSON.parse(config) as { design?: string }).design ?? 'crossover', active: listed.has(row.id), participants: store.get<{ n: number }>('SELECT COUNT(*) AS n FROM participants WHERE experiment_id = ? AND id NOT IN (SELECT participant_id FROM test_participants)', row.id)!.n }));
   });
   router.add('POST', '/api/operator/experiments', request => {
     operator(request);
@@ -390,6 +390,29 @@ export function createCore(options: CoreOptions) {
     const id = createExampleExperiment(store, { name, kind, participants, actor: 'operator', design, periods });
     if (request.body.activate !== false) setListed(store, id, true);
     return { id };
+  });
+  // 운영자가 운영자 계정으로 참가자 화면을 시험해 봅니다. 실험마다 테스트 참가자 하나를 만들고 결과에서는 뺍니다.
+  router.add('POST', '/api/operator/experiments/:id/preview', request => {
+    operator(request);
+    const id = numberParam(request.params.id);
+    const experiment = loadExperiment(store, id);
+    if (configOf(experiment).mode !== 'solo') throw new HttpError(409, '참가자 화면 테스트는 개인 진행 실험에서만 할 수 있어요(공유 진행은 실제 참가자와 재고를 함께 써서).');
+    const identity = { sub: 'operator-preview', email: '운영자 테스트' };
+    const participantId = store.transaction(() => {
+      const linked = store.get<{ participant_id: number }>('SELECT participant_id FROM google_accounts WHERE experiment_id = ? AND sub = ?', id, identity.sub);
+      if (linked) return linked.participant_id;
+      if (experiment.status === 'completed') throw new HttpError(409, '끝난 실험이에요.');
+      const [made] = addParticipants(store, id, 1, 'T', 'operator');
+      const row = store.get<{ id: number }>('SELECT id FROM participants WHERE experiment_id = ? AND code = ?', id, made.code)!;
+      store.run('INSERT INTO google_accounts (experiment_id, sub, email, participant_id, created_at) VALUES (?, ?, ?, ?, ?)', id, identity.sub, identity.email, row.id, new Date().toISOString());
+      store.run('INSERT INTO test_participants (participant_id) VALUES (?)', row.id);
+      appendEvent(store, { experimentId: id, actor: 'operator', type: 'preview_participant_created', payload: { code: made.code } });
+      return row.id;
+    });
+    const token = createSession('participant', participantId);
+    store.run('INSERT INTO session_identities (token_hash, sub, email) VALUES (?, ?, ?)', hashToken(token), identity.sub, identity.email);
+    request.setCookies.push(cookie(PARTICIPANT_COOKIE, token, SESSION_HOURS * 3600, secure(request)));
+    return { ok: true };
   });
   router.add('POST', '/api/operator/experiments/:id/activate', request => {
     operator(request);
