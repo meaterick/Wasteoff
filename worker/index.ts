@@ -58,7 +58,7 @@ export default {
     const experiment = /^\d{1,9}$/.test(url.searchParams.get('e') ?? '') ? `/?e=${url.searchParams.get('e')}` : '/';
     return new HTMLRewriter()
       .on('meta[property="og:image"]', { element: element => { element.setAttribute('content', `${url.origin}/og.jpg`); } })
-      .on('head', { element: element => { element.append(`<meta property="og:url" content="${url.origin}${experiment}" />`, { html: true }); } })
+      .on('meta[property="og:url"]', { element: element => { element.setAttribute('content', `${url.origin}${experiment}`); } })
       .transform(response);
   },
 } satisfies ExportedHandler<Env>;
