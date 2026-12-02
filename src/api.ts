@@ -31,6 +31,8 @@ export type ParticipantState = {
   mission?: { template?: { id: string; name: string; description: string }; tasks: MissionTask[]; required: number; fulfilled: number; ratio: number };
   cart: CartLine[];
   cartHoldMinutes: number;
+  /** 설문(동의·사전/사후)과 완료 코드 */
+  survey?: { enabled: boolean; pre: boolean; post: boolean; code: string | null; info: import('../shared/survey.ts').SurveyInfo };
   /** 운영자 테스트 참가자(결과에서 제외) */
   preview?: boolean;
   /** 개인 진행 실험일 때만: 개인 가상 시계 */

@@ -187,3 +187,13 @@
 .choice small { color: var(--text-2); }
 .choice:hover { background: var(--surface-2); }
 .choice.is-selected { border-color: var(--primary); background: var(--primary-container); }
+.share-link { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.share-link .code { font-size: .75rem; }
+.funnel { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 12px; }
+.funnel-step { display: grid; gap: 2px; }
+.funnel-step > span:first-child { color: var(--text-2); font-size: .75rem; font-weight: 600; }
+.funnel-step b { font-size: 1.375rem; font-weight: 750; }
+.funnel-step small { color: var(--text-3); font-size: .6875rem; min-height: 1em; }
+.funnel-bar { display: block; height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.funnel-bar > span { display: block; height: 100%; background: var(--brand); }
+.log-when { white-space: nowrap; }

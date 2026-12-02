@@ -35,6 +35,8 @@ export type Detail = {
   participants: ParticipantRow[];
   schedule: { startAt: string; endAt: string; nextAt: string | null; minutesPerDay: number | null; error: string | null } | null;
   soloCounts: { joined: number; running: number; intermission: number; completed: number } | null;
+  funnel?: { visited: number; joined: number; pre: number; started: number; finished: number; post: number };
+  surveyInfo?: { title: string; description: string; contact: string; minutes: number; reward: string };
   locked: boolean;
   active: boolean;
   calibrations: Calibration[];
@@ -42,8 +44,10 @@ export type Detail = {
 
 export type DashboardLot = { id: number; productId: number; sku: string; status: string; arrivalDay: number; expiryDay: number; received: number; onHand: number; available: number; discountRate: number; pointRate: number };
 export type SoloProgress = { participant_id: number; code: string; test?: number; email: string | null; group_code: string | null; sequence: string | null; status: 'running' | 'intermission' | 'completed' | null; period: number | null; day: number | null; speed: number | null; started_at: string | null; finished_at: string | null; orders: number; spent: number; waste: number };
+export type Funnel = { visited: number; joined: number; pre: number; started: number; finished: number; post: number };
 export type Dashboard = {
   progress?: SoloProgress[] | null;
+  funnel?: Funnel | null;
   experiment: ExperimentRow;
   config: ExperimentConfig;
   date: string | null;

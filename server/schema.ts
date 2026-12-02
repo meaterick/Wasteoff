@@ -161,6 +161,22 @@ CREATE TABLE IF NOT EXISTS test_participants (
   participant_id INTEGER PRIMARY KEY REFERENCES participants(id) ON DELETE CASCADE
 );
 
+-- 설문형 공개 실험: 사전·사후 설문 응답(문항 id → 답)과 소개 화면 방문(기기별 한 번)
+CREATE TABLE IF NOT EXISTS survey_responses (
+  participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+  stage TEXT NOT NULL CHECK (stage IN ('pre', 'post')),
+  answers TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (participant_id, stage)
+);
+
+CREATE TABLE IF NOT EXISTS landing_visits (
+  experiment_id INTEGER NOT NULL REFERENCES experiments(id) ON DELETE CASCADE,
+  device TEXT NOT NULL,
+  at TEXT NOT NULL,
+  PRIMARY KEY (experiment_id, device)
+);
+
 CREATE TABLE IF NOT EXISTS lots (
   id INTEGER PRIMARY KEY,
   mart_id INTEGER NOT NULL REFERENCES marts(id) ON DELETE CASCADE,

@@ -25,7 +25,7 @@ export function ParticipantsPanel({ detail, onChanged, onError }: { detail: Deta
   }
 
   function exportCards() {
-    const header = ['참가자 코드', '구글 계정', '마트', '그룹', '순서', '미션 유형'];
+    const header = ['참가자 코드', '계정', '마트', '그룹', '순서', '미션 유형'];
     const body = detail.participants.map(participant => {
       const mart = participant.mart_id ? marts.get(participant.mart_id) : undefined;
       return [participant.code, participant.google_email ?? '', mart?.name ?? '', mart?.group_code ?? '', mart ? sequenceLabel(mart.sequence, periodsOf(detail.config)) : '', templates.get(participant.template ?? '') ?? ''];
@@ -43,14 +43,14 @@ export function ParticipantsPanel({ detail, onChanged, onError }: { detail: Deta
         ))}
         <StatTile label="미배정" value={`${unassigned}명`} sub={detail.experiment.random_seed ? `배정 시드 ${detail.experiment.random_seed}` : '진행 단계에서 무작위 배정'} />
       </div>
-      <Card title="참가자 목록" icon={Users} flush sub="참가자는 구글 계정으로 로그인하면 자동 등록돼요(준비 단계에서만). 같은 마트 참가자는 재고를 공유해요."
+      <Card title="참가자 목록" icon={Users} flush sub="참가자는 공유 링크로 로그인 없이 참여하면 자동 등록돼요(같은 기기는 한 번만). 익명 참가자는 '익명 참가자'로 보여요."
         actions={<>
           <FilterField value={query} onChange={setQuery} placeholder="코드·이메일로 필터" />
           <button type="button" className="btn btn-outline" onClick={exportCards}><Download /> 참가자 명단 CSV</button>
         </>}>
         <div className="table-wrap">
           <table className="table table--dense">
-            <thead><tr><th scope="col">코드</th><th scope="col">구글 계정</th><th scope="col">마트·그룹</th><th scope="col">순서</th><th scope="col">미션 유형</th><th scope="col"><span className="sr-only">삭제</span></th></tr></thead>
+            <thead><tr><th scope="col">코드</th><th scope="col">계정</th><th scope="col">마트·그룹</th><th scope="col">순서</th><th scope="col">미션 유형</th><th scope="col"><span className="sr-only">삭제</span></th></tr></thead>
             <tbody>
               {rows.map(participant => {
                 const mart = participant.mart_id ? marts.get(participant.mart_id) : undefined;
@@ -65,7 +65,7 @@ export function ParticipantsPanel({ detail, onChanged, onError }: { detail: Deta
                   </tr>
                 );
               })}
-              {rows.length === 0 && <tr><td colSpan={6} className="muted">{detail.participants.length === 0 ? '아직 등록한 참가자가 없어요. 참가자에게 사이트 주소를 알려 구글로 로그인하게 하세요.' : '조건에 맞는 참가자가 없어요.'}</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={6} className="muted">{detail.participants.length === 0 ? '아직 등록한 참가자가 없어요. 실험 진행 패널의 공유 링크를 올려 참여를 받으세요.' : '조건에 맞는 참가자가 없어요.'}</td></tr>}
             </tbody>
           </table>
         </div>

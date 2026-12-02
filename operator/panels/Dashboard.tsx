@@ -85,7 +85,7 @@ export function DashboardPanel({ id, tick }: { id: number; tick: number }) {
             </table>
           </div>
         </Card>
-      ) : <Banner><p>시작하면 재고가 여기에 실시간으로 보여요. 참가자에게 사이트 주소를 알려 구글로 등록하게 한 뒤, 지금 시작하거나 일정을 예약하세요.</p></Banner>}
+      ) : <Banner><p>시작하면 재고가 여기에 실시간으로 보여요. 공유 링크를 인스타·카톡 등에 올린 뒤, 지금 시작하거나 기간을 예약하세요.</p></Banner>}
     </div>
   );
 }
@@ -94,10 +94,22 @@ const stateLabel = { running: '진행 중', intermission: '기간 사이', compl
 
 /** 개인 진행: 그룹 요약과 참가자별 진행 상황 */
 function SoloDashboard({ data, query, onQuery }: { data: Dashboard; query: string; onQuery: (value: string) => void }) {
+  const flow = data.funnel;
   const rows = (data.progress ?? []).filter(row => (row.code + (row.email ?? '')).toLowerCase().includes(query.trim().toLowerCase()));
   const total = data.config.daysPerPeriod * periodsOf(data.config);
   return (
     <div className="stack">
+      {flow && <Card title="참여 단계" icon={Users} sub="공유 링크로 들어온 사람이 단계마다 몇 명 남았는지예요(운영자 테스트 제외).">
+        <div className="funnel">
+          {([['visited', '링크 방문'], ['joined', '동의·등록'], ['pre', '사전 설문'], ['started', '장보기 시작'], ['finished', '장보기 완료'], ['post', '사후 설문·완료']] as const).map(([key, label], index, all) => {
+            const value = flow[key];
+            const first = flow[all[0][0]] || flow.joined || 1;
+            return <div key={key} className="funnel-step"><span>{label}</span><b className="tabular">{value}</b>
+              <span className="funnel-bar"><span style={{ width: `${Math.min(100, Math.round(value / first * 100))}%` }} /></span>
+              <small>{index ? `${Math.round(value / (flow[all[index - 1][0]] || 1) * 100)}% 남음` : ''}</small></div>;
+          })}
+        </div>
+      </Card>}
       <div className="mart-grid">
         {data.marts.map(mart => {
           const members = (data.progress ?? []).filter(row => row.group_code === mart.group_code);
@@ -117,7 +129,7 @@ function SoloDashboard({ data, query, onQuery }: { data: Dashboard; query: strin
         actions={<FilterField value={query} onChange={onQuery} placeholder="코드·이메일로 필터" />}>
         <div className="table-wrap">
           <table className="table table--dense">
-            <thead><tr><th scope="col">코드</th><th scope="col">구글 계정</th><th scope="col">그룹</th><th scope="col">진행</th><th scope="col" className="num">속도</th><th scope="col" className="num">결제</th><th scope="col" className="num">폐기</th></tr></thead>
+            <thead><tr><th scope="col">코드</th><th scope="col">계정</th><th scope="col">그룹</th><th scope="col">진행</th><th scope="col" className="num">속도</th><th scope="col" className="num">결제</th><th scope="col" className="num">폐기</th></tr></thead>
             <tbody>
               {rows.map(row => {
                 const done = row.period ? (row.period - 1) * data.config.daysPerPeriod + (row.status === 'intermission' || row.status === 'completed' ? data.config.daysPerPeriod : (row.day ?? 1) - 1) : 0;
@@ -135,7 +147,7 @@ function SoloDashboard({ data, query, onQuery }: { data: Dashboard; query: strin
                   </tr>
                 );
               })}
-              {rows.length === 0 && <tr><td colSpan={7} className="muted">{(data.progress ?? []).length ? '조건에 맞는 참가자가 없어요.' : '아직 참가자가 없어요. 사이트 주소를 알려 구글로 로그인하게 하세요.'}</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={7} className="muted">{(data.progress ?? []).length ? '조건에 맞는 참가자가 없어요.' : '아직 참가자가 없어요. 위 공유 링크를 올려 참여를 받으세요.'}</td></tr>}
             </tbody>
           </table>
         </div>

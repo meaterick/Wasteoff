@@ -25,7 +25,7 @@ const sections: { label: string; items: { id: Tab; label: string; Icon: LucideIc
     label: '운영',
     items: [
       { id: 'dashboard', label: '현황', Icon: Activity, description: '마트별 방문, 결제, 재고를 실시간으로 봅니다.' },
-      { id: 'participants', label: '참가자·그룹', Icon: Users, description: '구글로 등록한 참가자와 마트 배정입니다.' },
+      { id: 'participants', label: '참가자·그룹', Icon: Users, description: '링크로 참여한 참가자와 그룹 배정입니다.' },
       { id: 'plans', label: '포인트 추천 근거', Icon: Calculator, description: '가상일마다 계산한 로트별 적립률과 근거입니다.' },
     ],
   },
@@ -89,17 +89,18 @@ function ExperimentPicker({ experiments, selected, onSelect, onCreate, onClose }
   );
 }
 
-const designDefaults: Record<string, string> = { discount: '할인 실험', points: '포인트 실험', parallel: '할인·포인트 동시 비교', crossover: '할인↔포인트 교차 비교' };
+const designDefaults: Record<string, string> = { survey: '가상 마트 장보기 설문 실험', discount: '할인 실험', points: '포인트 실험', parallel: '할인·포인트 동시 비교', crossover: '할인↔포인트 교차 비교' };
 
 function NewExperiment({ onClose, onCreated }: { onClose: () => void; onCreated: (id: number) => void }) {
   const [error, setError] = useState('');
-  const [design, setDesign] = useState('discount');
+  const [design, setDesign] = useState('survey');
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     try {
       const result = await api<{ id: number }>('POST', '/api/operator/experiments', {
-        name: String(form.get('name') ?? '').trim() || designDefaults[design], kind: form.get('kind'), design, activate: form.get('activate') === 'on',
+        name: String(form.get('name') ?? '').trim() || designDefaults[design], kind: form.get('kind'), activate: form.get('activate') === 'on',
+        ...(design === 'survey' ? { preset: 'survey' } : { design }),
       });
       onCreated(result.id);
     } catch (reason) {
@@ -111,7 +112,7 @@ function NewExperiment({ onClose, onCreated }: { onClose: () => void; onCreated:
       <form className="form-grid" onSubmit={submit}>
         <div className="field field--wide">무엇을 실험하나요
           <div className="choice-grid" role="radiogroup" aria-label="실험 종류">
-            {([['discount', '할인 실험', '임박 상품을 고정 할인표로 할인'], ['points', '포인트 실험', '임박 상품에 최적화한 적립률로 포인트'],
+            {([['survey', '설문형 공개 실험(추천)', '링크로 누구나 참여 · 할인/포인트 그룹 동시 비교 · 약 12분'], ['discount', '할인 실험', '임박 상품을 고정 할인표로 할인'], ['points', '포인트 실험', '임박 상품에 최적화한 적립률로 포인트'],
               ['parallel', '동시 비교', '한 실험 안에서 그룹 A 할인 · 그룹 B 포인트'], ['crossover', '교차 비교', '같은 사람이 할인과 포인트를 번갈아']] as const).map(([value, title, text]) => (
               <label key={value} className={'choice' + (design === value ? ' is-selected' : '')}>
                 <input type="radio" name="design" value={value} checked={design === value} onChange={() => setDesign(value)} />
@@ -135,6 +136,18 @@ type Confirm = { title: string; body: string; action: (reason: string) => Promis
 const when = new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' });
 const duration = (minutes: number) => minutes >= 1440 && minutes % 1440 === 0 ? `${minutes / 1440}일`
   : minutes >= 60 ? `${Math.floor(minutes / 60)}시간${minutes % 60 ? ` ${Math.round(minutes % 60)}분` : ''}` : `${Math.round(minutes)}분`;
+
+/** 인스타·카카오톡 등에 붙일 참여 링크(로그인 없이 바로 이 실험 소개로 들어감) */
+function ShareLink({ id }: { id: number }) {
+  const [copied, setCopied] = useState(false);
+  const link = `${location.origin}/?e=${id}`;
+  return (
+    <span className="share-link">
+      <code className="code">{link.replace(/^https?:\/\//, '')}</code>
+      <button type="button" className="btn btn-outline btn-small" onClick={() => void navigator.clipboard?.writeText(link).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1800); })}>{copied ? '복사됨' : '복사'}</button>
+    </span>
+  );
+}
 
 function SoloLifecycle({ detail, onConfirm, onActivate, onSchedule }: { detail: Detail; onConfirm: (confirm: Confirm) => void; onActivate: () => void; onSchedule: () => void }) {
   const { experiment, participants, schedule, soloCounts, config } = detail;
@@ -177,6 +190,7 @@ function SoloLifecycle({ detail, onConfirm, onActivate, onSchedule }: { detail: 
           <div><dt>진행 중</dt><dd>{counts.running + counts.intermission}명</dd></div>
           <div><dt>완료</dt><dd>{counts.completed}명</dd></div>
         </>}
+        <div><dt>공유 링크</dt><dd><ShareLink id={experiment.id} /></dd></div>
         {schedule && <div><dt>{experiment.status === 'setup' ? '기간' : '마감'}</dt><dd>{experiment.status === 'setup' ? `${when.format(new Date(schedule.startAt))} ~ ` : ''}{when.format(new Date(schedule.endAt))}</dd></div>}
       </dl>
       {schedule?.error && <Banner tone="error"><p>예약한 시각에 진행하지 못했어요: {schedule.error}</p></Banner>}

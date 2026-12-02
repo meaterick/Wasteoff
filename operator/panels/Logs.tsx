@@ -45,6 +45,9 @@ function summary(event: EventRow) {
   }
 }
 
+// 기록 시각: 연·월·일과 초까지(예: 2026. 12. 2. 오전 9:41:07)
+const stamp = new Intl.DateTimeFormat('ko-KR', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+
 export function LogPanel({ id, tick }: { id: number; tick: number }) {
   const [events, setEvents] = useState<EventRow[]>();
   const [type, setType] = useState('');
@@ -76,14 +79,14 @@ export function LogPanel({ id, tick }: { id: number; tick: number }) {
         {!events ? <p className="loading">불러오는 중…</p> : (
           <div className="table-wrap log-table">
             <table className="table table--compact">
-              <thead><tr><th scope="col">#</th><th scope="col">시각</th><th scope="col">종류</th><th scope="col">주체</th><th scope="col">기간-일</th><th scope="col">내용</th></tr></thead>
+              <thead><tr><th scope="col">#</th><th scope="col">일시</th><th scope="col">종류</th><th scope="col">주체</th><th scope="col">기간-일</th><th scope="col">내용</th></tr></thead>
               <tbody>
                 {rows.map(event => {
                   const Icon = iconFor(event.type);
                   return (
                     <tr key={event.seq}>
                       <td className="tabular muted">{event.seq}</td>
-                      <td className="tabular">{new Date(event.at).toLocaleTimeString('ko-KR')}</td>
+                      <td className="tabular log-when">{stamp.format(new Date(event.at))}</td>
                       <td><span className="log-type"><Icon aria-hidden="true" />{typeLabel[event.type] ?? event.type}</span></td>
                       <td className="tabular">{event.actor.replace('participant:', '')}</td>
                       <td className="tabular">{event.period ? `${event.period}-${event.day ?? '-'}` : ''}</td>

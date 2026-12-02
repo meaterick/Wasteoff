@@ -20,5 +20,5 @@ export function fakeGoogleToken(email: string, claims: Record<string, unknown> =
 }
 
 export const fakeGoogleOptions = (operatorEmails = 'operator@test.local') => ({
-  googleClientId: FAKE_GOOGLE_CLIENT_ID, googleKeys: fakeGoogleKeys, operatorEmails,
+  googleClientId: FAKE_GOOGLE_CLIENT_ID, googleKeys: fakeGoogleKeys, operatorEmails, participantGoogleLogin: true,
 });

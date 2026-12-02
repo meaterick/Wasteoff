@@ -361,3 +361,42 @@ dialog::backdrop { background: var(--scrim); }
 .chooser-main { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .chooser-main strong { font-weight: 650; }
 .chooser-main small { color: var(--text-2); font-size: .75rem; }
+
+/* ---------- 참여(소개·동의·설문·완료) ---------- */
+.participate { min-height: 100dvh; display: grid; justify-items: center; align-content: start; padding: 28px 16px 40px; position: relative; }
+.participate-card { width: min(36rem, 100%); padding: 28px 24px 22px; display: grid; gap: 16px; }
+.participate-card h1 { font-size: 1.5rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.3; word-break: keep-all; }
+.participate-lead { color: var(--text-2); line-height: 1.65; word-break: keep-all; }
+.participate-facts { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.participate-facts li { display: flex; align-items: center; gap: 8px; font-size: .875rem; }
+.participate-facts svg { color: var(--brand); }
+.participate-note { font-size: .8125rem; text-align: center; }
+.participate-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; position: sticky; bottom: 0; padding: 12px 0 4px; background: var(--surface); }
+.participate-actions .btn-primary { flex: 1; max-width: 18rem; }
+.participate-foot { text-align: center; color: var(--text-3); font-size: .75rem; }
+.participate-foot a { color: var(--text-2); }
+.consent-text { display: grid; gap: 10px; padding: 14px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--border); font-size: .875rem; line-height: 1.6; word-break: keep-all; max-height: 46vh; overflow: auto; }
+.consent-check { padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius); font-weight: 600; }
+.survey { display: grid; gap: 22px; }
+.survey-q { border: 0; padding: 0; margin: 0; display: grid; gap: 10px; }
+.survey-q legend { font-weight: 700; line-height: 1.45; word-break: keep-all; padding: 0; margin-bottom: 10px; }
+.survey-q legend small { color: var(--text-3); font-weight: 500; }
+.survey-num { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 8px; border-radius: 50%; background: var(--surface-3); color: var(--text-2); font-size: .75rem; vertical-align: 1px; }
+.survey-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: 8px; }
+.survey-choice { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius); cursor: pointer; font-size: .875rem; font-weight: 600; }
+.survey-choice input, .survey-point input { position: absolute; opacity: 0; pointer-events: none; }
+.survey-choice.is-on, .survey-point.is-on { border-color: var(--primary); background: var(--primary-container); color: var(--primary-text); }
+.survey-choice:focus-within, .survey-point:focus-within { outline: 2px solid var(--primary); outline-offset: 1px; }
+.survey-scale-row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.survey-point { display: grid; place-items: center; min-height: 44px; border: 1px solid var(--border-strong); border-radius: var(--radius); cursor: pointer; font-weight: 700; font-variant-numeric: tabular-nums; }
+.survey-ends { display: flex; justify-content: space-between; color: var(--text-2); font-size: .75rem; margin-top: 4px; }
+.finish { justify-items: center; text-align: center; }
+.finish-icon svg { width: 56px; height: 56px; color: var(--success); }
+.finish-code { display: grid; justify-items: center; gap: 6px; width: 100%; padding: 16px; border-radius: var(--radius); border: 2px dashed var(--border-strong); background: var(--surface-2); }
+.finish-code small { color: var(--text-2); }
+.finish-code b { font-size: 1.75rem; font-weight: 800; letter-spacing: .06em; }
+@media (max-width: 600px) {
+  .participate { padding: 12px 10px 32px; }
+  .participate-card { padding: 22px 16px 18px; }
+  .participate-card h1 { font-size: 1.3rem; }
+}

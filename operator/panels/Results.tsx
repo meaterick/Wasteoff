@@ -7,6 +7,7 @@ import { Banner, Card, formatUnit, policyLabel, StatTile, Tabs } from '../ui';
 
 const exportsList = [
   { name: 'summary', label: '요약(마트·그룹·정책·교차설계)' },
+  { name: 'survey', label: '설문·참가자(한 명당 한 줄)' },
   { name: 'participants', label: '참가자×기간' },
   { name: 'daily', label: '일자별' },
   { name: 'lots', label: '로트별 판매·폐기' },

@@ -7,9 +7,11 @@ import type { Store } from './store.ts';
 import { appendEvent, verifyEvents } from './events.ts';
 import {
   addParticipants, advanceDay, assignParticipants, createExampleExperiment, endExperiment, experimentDetail, removeParticipant, replaceDiscountRules,
-  replaceLotPlans, replaceMissions, scaleStock, startExperiment, startNextPeriod, updateConfig, updateProduct,
+  replaceLotPlans, replaceMissions, scaleStock, startExperiment, startNextPeriod, updateConfig, updateProduct, updateSurveyInfo,
 } from './experiment.ts';
 import { clockAction, soloProgress, tickClock } from './solo.ts';
+import { funnel, saveSurvey, surveyInfo } from './survey.ts';
+import { cleanAnswers } from '../shared/survey.ts';
 import { clearSchedule, nextScheduleAt, setSchedule, syncSchedules } from './schedule.ts';
 import { createGoogleVerifier, type JwksFetcher } from './google.ts';
 import { Router, cookie, json, numberParam, parseCookies, readJson, type ApiRequest } from './http.ts';
@@ -29,6 +31,8 @@ export type CoreOptions = {
   trustProxy?: boolean;
   /** 구글 OAuth 클라이언트 ID. 있으면 참가자가 구글 계정으로 로그인·자동 등록할 수 있습니다. */
   googleClientId?: string;
+  /** 참가자도 구글 로그인으로 들어오게 할지(기본 꺼짐: 참가자는 로그인 없이 링크로 참여). 기존 테스트·시뮬레이션용. */
+  participantGoogleLogin?: boolean;
   /** 테스트용: 구글 공개키 가져오기 대체 */
   googleKeys?: JwksFetcher;
 };
@@ -39,6 +43,9 @@ type Avatar = { participantId: number; code: string; martId: number; x: number; 
 
 const SESSION_HOURS = 12;
 const PARTICIPANT_COOKIE = 'wo_participant';
+/** 같은 기기 확인용(1년). 로그인 없이 참여한 사람이 다시 들어오면 이어서 하고, 같은 실험 중복 참여를 막습니다. */
+const DEVICE_COOKIE = 'wo_device';
+const DEVICE_DAYS = 365;
 const OPERATOR_COOKIE = 'wo_operator';
 
 
@@ -227,9 +234,11 @@ export function createCore(options: CoreOptions) {
       request.setCookies.push(cookie(OPERATOR_COOKIE, token, SESSION_HOURS * 3600, secure(request)));
       return { role: 'operator' };
     }
-    if (request.body.as === 'operator') {
+    if (request.body.as === 'operator' || !options.participantGoogleLogin) {
       recordFailure(keys);
-      throw new HttpError(403, `${identity.email}은(는) 운영자로 등록되지 않은 계정이에요.`);
+      throw new HttpError(403, request.body.as === 'operator'
+        ? `${identity.email}은(는) 운영자로 등록되지 않은 계정이에요.`
+        : '참가자는 로그인 없이 공유 링크로 참여해요.');
     }
     // 참가자: 세션은 구글 계정에 묶고, 열린 실험을 골라 그 실험의 참가자로 들어갑니다.
     const token = createSession('participant', null);
@@ -299,6 +308,80 @@ export function createCore(options: CoreOptions) {
     if (!token || !identity) throw new HttpError(401, '참가자 로그인이 필요해요.');
     return { tokenHash: hashToken(token), identity };
   }
+
+  // ---------- 로그인 없는 참여(공유 링크) ----------
+  function deviceOf(request: ApiRequest, create: boolean) {
+    let token = request.cookies[DEVICE_COOKIE];
+    if (!token || !/^[A-Za-z0-9_-]{20,64}$/.test(token)) {
+      if (!create) return undefined;
+      token = randomBytes(24).toString('base64url');
+    }
+    // 쿠키 기한을 매번 늘립니다.
+    request.setCookies.push(cookie(DEVICE_COOKIE, token, DEVICE_DAYS * 86400, secure(request)));
+    return { sub: 'device:' + hashToken(token).slice(0, 40), email: '익명 참가자' };
+  }
+
+  function publicInfo(row: { id: number; name: string; status: string; config: string; start_at: string | null; end_at: string | null }, joinedAs: string | null) {
+    const config = JSON.parse(row.config) as ReturnType<typeof configOf>;
+    return {
+      id: row.id, name: row.name, status: row.status, design: config.design ?? 'crossover', mode: config.mode ?? 'shared',
+      periods: periodsOf(config), daysPerPeriod: config.daysPerPeriod, dayMinutes: config.dayMinutes ?? 3,
+      startAt: row.start_at, endAt: row.end_at, joinedAs, survey: surveyInfo(config),
+    };
+  }
+
+  /** 참가자 화면 첫 화면: 공개 중인 실험(또는 이 기기가 이미 참여한 실험) */
+  router.add('GET', '/api/public/experiments', request => {
+    const device = deviceOf(request, true)!;
+    const listed = new Set(listedExperimentIds(store));
+    const joined = new Map(store.all<{ experiment_id: number; code: string }>(
+      'SELECT g.experiment_id, p.code FROM google_accounts g JOIN participants p ON p.id = g.participant_id WHERE g.sub = ?', device.sub,
+    ).map(row => [row.experiment_id, row.code]));
+    return store.all<{ id: number; name: string; status: string; config: string; start_at: string | null; end_at: string | null }>(
+      'SELECT e.id, e.name, e.status, e.config, s.start_at, s.end_at FROM experiments e LEFT JOIN schedules s ON s.experiment_id = e.id ORDER BY e.id DESC',
+    ).filter(row => joined.has(row.id) || (row.status !== 'completed' && (listed.has(row.id) || row.status === 'running')))
+      .map(row => publicInfo(row, joined.get(row.id) ?? null));
+  });
+  /** 공유 링크(?e=번호)로 들어온 실험 안내. 기기별로 한 번 방문을 셉니다. */
+  router.add('GET', '/api/public/experiments/:id', request => {
+    const id = numberParam(request.params.id);
+    const device = deviceOf(request, true)!;
+    const row = store.get<{ id: number; name: string; status: string; config: string; start_at: string | null; end_at: string | null }>(
+      'SELECT e.id, e.name, e.status, e.config, s.start_at, s.end_at FROM experiments e LEFT JOIN schedules s ON s.experiment_id = e.id WHERE e.id = ?', id,
+    );
+    if (!row) throw new HttpError(404, '실험을 찾을 수 없어요. 링크를 확인해 주세요.');
+    store.run('INSERT OR IGNORE INTO landing_visits (experiment_id, device, at) VALUES (?, ?, ?)', id, device.sub, new Date().toISOString());
+    const joined = store.get<{ code: string }>('SELECT p.code FROM google_accounts g JOIN participants p ON p.id = g.participant_id WHERE g.experiment_id = ? AND g.sub = ?', id, device.sub);
+    return publicInfo(row, joined?.code ?? null);
+  });
+  /**
+   * 참여하기: 같은 기기가 이미 참여했으면 이어서 들어가고(동의·설문 다시 안 함), 처음이면 동의와 사전 설문을 받고 등록합니다.
+   * 같은 기기로 같은 실험에 두 번 등록할 수 없습니다.
+   */
+  router.add('POST', '/api/join', request => {
+    const experimentId = numberParam(String(request.body.experimentId ?? ''), '실험');
+    const device = deviceOf(request, true)!;
+    const existing = store.get<{ participant_id: number }>('SELECT participant_id FROM google_accounts WHERE experiment_id = ? AND sub = ?', experimentId, device.sub);
+    if (!existing) {
+      if (request.body.consent !== true || request.body.age14 !== true) throw new HttpError(400, '연구 참여 동의와 나이 확인에 체크해 주세요.');
+      const checked = cleanAnswers('pre', (request.body.pre ?? {}) as Record<string, unknown>);
+      if (checked.error) throw new HttpError(400, checked.error);
+    }
+    const token = createSession('participant', null);
+    store.run('INSERT INTO session_identities (token_hash, sub, email) VALUES (?, ?, ?)', hashToken(token), device.sub, device.email);
+    request.setCookies.push(cookie(PARTICIPANT_COOKIE, token, SESSION_HOURS * 3600, secure(request)));
+    const participantId = enterExperiment(hashToken(token), device, experimentId);
+    if (!existing) saveSurvey(store, participantId, 'pre', (request.body.pre ?? {}) as Record<string, unknown>);
+    return participantState(store, participantId);
+  });
+  router.add('POST', '/api/survey', request => {
+    const id = participant(request);
+    const stage = request.body.stage === 'pre' ? 'pre' : 'post';
+    // 사후 설문은 장보기를 마친 뒤(개인 기간 완료 또는 실험 종료)에만 받습니다.
+    if (stage === 'post' && participantState(store, id).experiment.status !== 'completed') throw new HttpError(409, '장보기를 마친 뒤에 답할 수 있어요.');
+    const code = saveSurvey(store, id, stage, (request.body.answers ?? {}) as Record<string, unknown>);
+    return { code, state: participantState(store, id) };
+  });
 
   router.add('GET', '/api/experiments', request => experimentsFor(identityOf(request).identity.sub));
   router.add('POST', '/api/enter', request => {
@@ -387,7 +470,7 @@ export function createCore(options: CoreOptions) {
     if (!Number.isInteger(participants) || participants < 0 || participants > 500) throw new HttpError(400, '참가자 수가 올바르지 않아요.');
     const design = ['crossover', 'parallel', 'discount', 'points'].includes(String(request.body.design)) ? String(request.body.design) as 'crossover' : undefined;
     const periods = request.body.periods === 1 || request.body.periods === 2 ? request.body.periods : undefined;
-    const id = createExampleExperiment(store, { name, kind, participants, actor: 'operator', design, periods });
+    const id = createExampleExperiment(store, { name, kind, participants, actor: 'operator', design, periods, survey: request.body.preset === 'survey' });
     if (request.body.activate !== false) setListed(store, id, true);
     return { id };
   });
@@ -446,6 +529,7 @@ export function createCore(options: CoreOptions) {
   });
   mutate('DELETE /api/operator/experiments/:id/schedule', id => clearSchedule(store, id, 'operator'));
   mutate('PUT /api/operator/experiments/:id/config', (id, request) => updateConfig(store, id, request.body, 'operator'));
+  mutate('PUT /api/operator/experiments/:id/survey-info', (id, request) => updateSurveyInfo(store, id, request.body, 'operator'));
   mutate('PUT /api/operator/experiments/:id/products/:productId', (id, request) =>
     updateProduct(store, id, numberParam(request.params.productId), request.body as never, 'operator'));
   mutate('PUT /api/operator/experiments/:id/products/:productId/lots', (id, request) =>
@@ -497,6 +581,7 @@ export function createCore(options: CoreOptions) {
       products: products.map(({ id: productId, sku, name, price, perishable }) => ({ id: productId, sku, name, price, perishable })),
       marts,
       progress: config.mode === 'solo' ? soloProgress(store, id) : null,
+      funnel: funnel(store, id),
     };
   });
   router.add('GET', '/api/operator/experiments/:id/point-plans', request => {

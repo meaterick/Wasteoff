@@ -51,6 +51,14 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) return env.EXPERIMENT.get(env.EXPERIMENT.idFromName('main')).fetch(request);
-    return env.ASSETS.fetch(request);
+    const response = await env.ASSETS.fetch(request);
+    // 링크 미리보기(카카오톡·인스타·페이스북)는 절대 주소를 요구해서, 참가자 첫 화면의 og:image·og:url을 지금 도메인으로 채웁니다.
+    if (!(response.headers.get('content-type') ?? '').includes('text/html') || url.pathname.startsWith('/operator')) return response;
+    // 주소에서는 숫자 실험 번호(?e=)만 옮겨 적습니다(다른 값은 HTML에 넣지 않음).
+    const experiment = /^\d{1,9}$/.test(url.searchParams.get('e') ?? '') ? `/?e=${url.searchParams.get('e')}` : '/';
+    return new HTMLRewriter()
+      .on('meta[property="og:image"]', { element: element => { element.setAttribute('content', `${url.origin}/og.jpg`); } })
+      .on('head', { element: element => { element.append(`<meta property="og:url" content="${url.origin}${experiment}" />`, { html: true }); } })
+      .transform(response);
   },
 } satisfies ExportedHandler<Env>;

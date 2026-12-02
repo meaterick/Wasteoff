@@ -9,6 +9,7 @@ import { discountRate, policyFor, remainingDays, type DiscountRule } from '../sh
 import type { Store } from './store.ts';
 import { scheduleOf, scheduleTimeline } from './schedule.ts';
 import { finalizeSolo } from './solo.ts';
+import { funnel, surveyInfo } from './survey.ts';
 import { appendEvent } from './events.ts';
 import {
   HttpError, configOf, discountRulesOf, isSolo, loadExperiment, martsOf, periodsOf, productsOf, responseOf,
@@ -34,10 +35,17 @@ function makePin() {
 }
 
 /** 예시 데이터로 새 실험을 만듭니다. 판매가는 소비자원 실제 가격, 나머지는 가정값입니다. */
-export function createExampleExperiment(store: Store, options: { name: string; kind: 'pilot' | 'main'; participants: number; startDate?: string; actor: string; design?: ExperimentConfig['design']; periods?: number }) {
+export function createExampleExperiment(store: Store, options: { name: string; kind: 'pilot' | 'main'; participants: number; startDate?: string; actor: string; design?: ExperimentConfig['design']; periods?: number; survey?: boolean }) {
   return store.transaction(() => {
     const config: ExperimentConfig = structuredClone(exampleConfig);
     if (options.design) config.design = options.design;
+    // 설문형 공개 실험: 할인 그룹·포인트 그룹을 같은 기간에 비교(동시 비교), 1기간 7일, 하루 1분 → 장보기 약 7분 + 설문
+    if (options.survey) {
+      config.design = 'parallel';
+      config.mode = 'solo';
+      config.dayMinutes = 1;
+      options.periods = 1;
+    }
     // 한 방식만 하는 실험은 기본 1기간(7일)
     config.periods = options.periods ?? (config.design === 'discount' || config.design === 'points' ? 1 : config.periods);
     const experimentId = store.run(
@@ -95,6 +103,8 @@ export function experimentDetail(store: Store, id: number) {
     missions: store.all<MissionRow>('SELECT * FROM missions WHERE experiment_id = ? ORDER BY template, use_day, id', id),
     participants,
     schedule: scheduleView(store, id, config.daysPerPeriod),
+    funnel: funnel(store, id),
+    surveyInfo: surveyInfo(config),
     soloCounts: isSolo(config) ? store.get<{ joined: number; running: number; intermission: number; completed: number }>(
       `SELECT COUNT(*) AS joined, COALESCE(SUM(c.status = 'running'), 0) AS running, COALESCE(SUM(c.status = 'intermission'), 0) AS intermission,
               COALESCE(SUM(c.status = 'completed'), 0) AS completed
@@ -116,7 +126,7 @@ export function scheduleView(store: Store, id: number, daysPerPeriod: number) {
   };
 }
 
-type ConfigPatch = Partial<Pick<ExperimentConfig, 'budget' | 'pointCap' | 'pointStep' | 'pointBudget' | 'cartHoldMinutes' | 'stockBasisPerMart' | 'mode' | 'design' | 'periods' | 'dayMinutes' | 'response' | 'responseSource'>> & {
+type ConfigPatch = Partial<Pick<ExperimentConfig, 'budget' | 'pointCap' | 'pointStep' | 'pointBudget' | 'cartHoldMinutes' | 'stockBasisPerMart' | 'mode' | 'design' | 'periods' | 'dayMinutes' | 'response' | 'responseSource' | 'survey'>> & {
   name?: string;
   startDate?: string;
 };
@@ -125,6 +135,24 @@ function assertNumber(value: unknown, label: string, min: number, max: number) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
     throw new HttpError(400, `${label} 값은 ${min}~${max} 사이여야 해요.`);
   }
+}
+
+/** 공개 안내문(제목·설명·문의처·예상 시간·보상)은 비교 조건이 아니라서 실험 중에도 바꿀 수 있어요. */
+export function updateSurveyInfo(store: Store, id: number, patch: Record<string, unknown>, actor: string) {
+  return store.transaction(() => {
+    const experiment = loadExperiment(store, id);
+    const config = configOf(experiment);
+    const text = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
+    const minutes = Number(patch.minutes);
+    const before = config.survey ?? null;
+    config.survey = {
+      title: text(patch.title, 80), description: text(patch.description, 600), contact: text(patch.contact, 200),
+      reward: text(patch.reward, 200), minutes: Number.isFinite(minutes) && minutes > 0 && minutes <= 180 ? Math.round(minutes) : 12,
+    };
+    store.run('UPDATE experiments SET config = ? WHERE id = ?', JSON.stringify(config), id);
+    appendEvent(store, { experimentId: id, actor, type: 'settings_changed', payload: { target: 'survey_info', before, after: config.survey } });
+    return config.survey;
+  });
 }
 
 export function updateConfig(store: Store, id: number, patch: ConfigPatch, actor: string) {
@@ -150,6 +178,14 @@ export function updateConfig(store: Store, id: number, patch: ConfigPatch, actor
     if (patch.periods !== undefined) {
       if (patch.periods !== 1 && patch.periods !== 2) throw new HttpError(400, '기간 수는 1 또는 2예요.');
       config.periods = patch.periods;
+    }
+    if (patch.survey !== undefined) {
+      const text = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
+      const minutes = Number(patch.survey.minutes);
+      config.survey = {
+        title: text(patch.survey.title, 80), description: text(patch.survey.description, 600), contact: text(patch.survey.contact, 200),
+        reward: text(patch.survey.reward, 200), minutes: Number.isFinite(minutes) && minutes > 0 && minutes <= 180 ? Math.round(minutes) : 12,
+      };
     }
     if (patch.dayMinutes !== undefined) { assertNumber(patch.dayMinutes, '가상 하루 길이', 0.5, 1440); config.dayMinutes = patch.dayMinutes; }
     if (patch.response) {

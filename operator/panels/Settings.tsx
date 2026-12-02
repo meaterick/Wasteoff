@@ -53,6 +53,7 @@ export function SettingsPanel({ detail, onSaved, onError }: Props) {
       {section === 'products' && <ProductSettings detail={detail} save={save} />}
       {section === 'lots' && <LotSettings detail={detail} save={save} />}
       {section === 'discount' && <DiscountSettings detail={detail} save={save} />}
+      {section === 'basic' && <SurveyInfoSettings detail={detail} save={save} />}
       {section === 'missions' && <MissionSettings detail={detail} save={save} />}
     </div>
   );
@@ -64,6 +65,29 @@ const designHelp: Record<Design, string> = {
   discount: '모두 할인 방식만. 비교 없이 할인 방식의 수준을 따로 측정해요.',
   points: '모두 포인트 방식만. 비교 없이 포인트 방식의 수준을 따로 측정해요.',
 };
+
+function SurveyInfoSettings({ detail, save }: { detail: Detail; save: Save }) {
+  const info = detail.surveyInfo;
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    void save('PUT', '/survey-info', {
+      title: form.get('title'), description: form.get('description'), contact: form.get('contact'), reward: form.get('reward'), minutes: Number(form.get('minutes')),
+    }, '참여 안내를 저장했어요.');
+  }
+  return (
+    <Card title="참여 안내(공유 링크 첫 화면)" icon={SlidersHorizontal} sub="인스타·카톡 링크로 들어온 사람이 처음 보는 소개예요. 실험 중에도 바꿀 수 있어요.">
+      <form className="form-grid" onSubmit={submit}>
+        <label className="field">제목<input name="title" maxLength={80} defaultValue={info?.title} /></label>
+        <label className="field">예상 소요 시간(분)<input name="minutes" type="number" min={1} max={180} defaultValue={info?.minutes ?? 12} /></label>
+        <label className="field field--wide">설명<textarea className="textarea" name="description" rows={3} maxLength={600} defaultValue={info?.description} /></label>
+        <label className="field">문의처(이메일·인스타 계정 등)<input name="contact" maxLength={200} defaultValue={info?.contact} /></label>
+        <label className="field">보상 안내(선택)<input name="reward" maxLength={200} defaultValue={info?.reward} placeholder="예: 완료 코드를 DM으로 보내면 추첨으로 커피 쿠폰" /></label>
+        <div className="form-actions"><button className="btn btn-primary"><Save /> 저장</button></div>
+      </form>
+    </Card>
+  );
+}
 
 function BasicSettings({ detail, save }: { detail: Detail; save: Save }) {
   const { config, locked, experiment } = detail;

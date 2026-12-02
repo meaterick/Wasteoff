@@ -1,6 +1,8 @@
 // 정책 비교 분석과 CSV 내보내기
 import { evaluateMissions } from '../shared/missions.ts';
-import { policyFor, policyName, type Policy } from '../shared/pricing.ts';
+import { postQuestions, preQuestions } from '../shared/survey.ts';
+import { completionCode } from './survey.ts';
+import { designSequence, policyFor, policyName, type Policy } from '../shared/pricing.ts';
 import type { Store } from './store.ts';
 import {
   MART_SCOPE, allMartsOf, configOf, periodsOf, loadExperiment, martsOf, productsOf, virtualDate,
@@ -446,7 +448,7 @@ export function toCsv(rows: Record<string, unknown>[], columns?: string[]) {
   return '﻿' + lines.join('\r\n') + '\r\n';
 }
 
-export const exportNames = ['summary', 'participants', 'daily', 'lots', 'orders', 'point_plans', 'events'] as const;
+export const exportNames = ['summary', 'participants', 'survey', 'daily', 'lots', 'orders', 'point_plans', 'events'] as const;
 export type ExportName = (typeof exportNames)[number];
 
 export function exportCsv(store: Store, experimentId: number, name: ExportName) {
@@ -468,6 +470,40 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
       for (const row of result.parallel ?? []) rows.push({ level: '동시 비교(참가자 단위) 포인트−할인', metric: row.key, label: row.label, effect: row.effect, se: row.se, ciLow: row.ci?.[0], ciHigh: row.ci?.[1], nDiscount: row.nDiscount, nPoints: row.nPoints, discount: row.discount, points: row.points });
       result.limitations.forEach(note => rows.push({ level: '표본 한계', label: note }));
       return toCsv(rows.map(row => ({ experiment: experiment.name, settingsHash: experiment.config_hash, ...row })));
+    }
+    case 'survey': {
+      // 참가자 한 명당 한 줄: 그룹·혜택, 진행, 사전·사후 설문, 조작 확인·주의 문항 통과 여부, 완료 코드(테스트 참가자 제외)
+      const people = store.all<{ id: number; experiment_id: number; code: string; created_at: string; group_code: string | null; sequence: string | null; status: string | null; period: number | null; day: number | null; started_at: string | null; finished_at: string | null; orders: number; spent: number }>(
+        `SELECT p.id, p.experiment_id, p.code, p.created_at, m.group_code, m.sequence, c.status, c.period, c.day, c.started_at, c.finished_at,
+                (SELECT COUNT(*) FROM orders o WHERE o.participant_id = p.id) AS orders,
+                (SELECT COALESCE(SUM(cash_paid), 0) FROM orders o WHERE o.participant_id = p.id) AS spent
+         FROM participants p LEFT JOIN marts m ON m.id = p.mart_id LEFT JOIN participant_clocks c ON c.participant_id = p.id
+         WHERE p.experiment_id = ? AND p.id NOT IN (SELECT participant_id FROM test_participants) ORDER BY p.code`, experimentId,
+      );
+      const responses = new Map<string, Record<string, string | number>>();
+      for (const row of store.all<{ participant_id: number; stage: string; answers: string; created_at: string }>(
+        'SELECT s.* FROM survey_responses s JOIN participants p ON p.id = s.participant_id WHERE p.experiment_id = ?', experimentId,
+      )) responses.set(`${row.participant_id}:${row.stage}`, { ...JSON.parse(row.answers), at: row.created_at });
+      return toCsv(people.map(person => {
+        const sequence = person.sequence ? designSequence(config.design, person.sequence) : null;
+        const policy = sequence ? policyFor(sequence, 1) : null;
+        const pre = responses.get(`${person.id}:pre`) ?? {};
+        const post = responses.get(`${person.id}:post`) ?? {};
+        const expected = policy === 'discount' ? '임박 상품 할인' : policy === 'points' ? '임박 상품 포인트 적립' : '';
+        const row: Record<string, unknown> = {
+          participant: person.code, group: person.group_code, sequence, first_policy: policy, joined_at: person.created_at,
+          started_at: person.started_at, finished_at: person.finished_at, progress: person.status ? `${person.status} ${person.period}-${person.day}` : 'not_started',
+          orders: person.orders, spent: person.spent,
+          manipulation_ok: post.manipulation === undefined ? '' : post.manipulation === expected ? 1 : 0,
+          attention_ok: post.attention === undefined ? '' : post.attention === 3 ? 1 : 0,
+          completion_code: post.at ? completionCode(person) : '',
+        };
+        for (const question of preQuestions) row['pre_' + question.id] = pre[question.id] ?? '';
+        for (const question of postQuestions) row['post_' + question.id] = post[question.id] ?? '';
+        row.pre_at = pre.at ?? '';
+        row.post_at = post.at ?? '';
+        return row;
+      }));
     }
     case 'participants':
       return toCsv(analyze(store, experimentId).participants);

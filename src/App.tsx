@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BottleWine, CalendarDays, ChevronRight, Coins, DoorOpen, Flame, History, Leaf, ListChecks, LogOut, Minus, Package, Plus, ShoppingBasket,
-  Snowflake, Store as StoreIcon, Wallet, Wifi, WifiOff,
+  MapPin, Snowflake, Store as StoreIcon, Wallet, Wifi, WifiOff,
 } from 'lucide-react';
 import { policyName, pointsText, won } from '../shared/pricing.ts';
 import { api, ApiError, dateLabel, openStream, type Catalog, type Lot, type OpenExperiment, type ParticipantState, type Product, type Receipt } from './api';
@@ -9,7 +9,8 @@ import { ExperimentChooser } from './ExperimentChooser';
 import { Timeline } from './Timeline';
 import { departments, toItem, type Department, type Destination } from './catalog';
 import { DayStrip, EntryCard, MissionCard, PolicyBanner, SoloClock, SoloGate, Stat, TodayDeals, Waiting } from './HomeScreens';
-import { LoginScreen } from './LoginScreen';
+import { Finish } from './Finish';
+import { Participate } from './Participate';
 import type { CameraMode } from './market/view';
 import type { ShelfTag } from './market/textures';
 import type { OtherShopper, Target } from './market/world';
@@ -30,7 +31,7 @@ export default function App() {
   const [state, setState] = useState<ParticipantState | null>();
   const [choosing, setChoosing] = useState<OpenExperiment[]>();
   const [loadError, setLoadError] = useState('');
-  const [sheet, setSheet] = useState<'mission' | 'cart'>();
+  const [sheet, setSheet] = useState<'mission' | 'cart' | 'go'>();
   const [catalog, setCatalog] = useState<Catalog>();
   const [panel, setPanel] = useState<Panel>();
   const [mode, setMode] = useState<CameraMode>('first');
@@ -171,7 +172,16 @@ export default function App() {
     </main>
   );
   if (state === undefined) return <main className="login-screen" id="main"><p role="status" className="loading">불러오는 중…</p></main>;
-  if (state === null) return <LoginScreen onSignedIn={next => { if (next) setState(next); void refresh(); }} />;
+  if (state === null) return <Participate onJoined={next => {
+    setState(next);
+    // 기간이 열려 있으면 바로 장보기 시계를 시작합니다(시작 버튼 한 번 줄이기).
+    if (next.solo?.canStart) void api<ParticipantState>('POST', '/api/clock', { action: 'start' }).then(setState).finally(() => void refresh());
+    else void refresh();
+  }} />;
+  // 장보기를 마치면 사후 설문 → 완료 코드
+  if (state.experiment.status === 'completed' && state.survey?.enabled) return (
+    <main className="participate" id="main"><Finish state={state} onState={setState} /></main>
+  );
 
   const { experiment } = state;
   const shopping = experiment.status === 'running' && experiment.dayOpen && !!state.mart;
@@ -322,6 +332,18 @@ export default function App() {
               <ListChecks size={16} aria-hidden="true" /> 미션 <b className="tabular">{mission.fulfilled}/{mission.required}</b></button>
             {sheet === 'mission' && <div className="imm-pop imm-pop--up"><MissionCard state={state} catalog={catalog} compact /></div>}
           </div>}
+          <div className="imm-pop-wrap">
+            <button type="button" className="imm-chip" aria-expanded={sheet === 'go'} onClick={() => setSheet(sheet === 'go' ? undefined : 'go')}>
+              <MapPin size={16} aria-hidden="true" /> 이동</button>
+            {sheet === 'go' && <div className="imm-pop imm-pop--up imm-go">
+              {departments.map(({ id, name }) => {
+                const Icon = departmentIcon[id];
+                const offer = catalog.products.some(item => item.department === id && item.lots.some(lot => (lot.discountRate > 0 || lot.pointRate > 0) && lot.available > 0));
+                return <button key={id} type="button" onClick={() => { setSheet(undefined); visit(id); }}><Icon size={18} aria-hidden="true" /><span>{name}</span>{offer && <i className="imm-offer-dot" aria-label="혜택 있음" />}</button>;
+              })}
+              <button type="button" onClick={() => { setSheet(undefined); visit('register'); }}><Wallet size={18} aria-hidden="true" /><span>계산대</span></button>
+            </div>}
+          </div>
           <div className="imm-money">
             <span><small>예산</small><b className="tabular">{won(state.budget.left)}</b></span>
             <span><small>포인트</small><b className="tabular">{pointsText(state.points.usable)}</b>{state.points.pending > 0 && <small> +{pointsText(state.points.pending)} 내일</small>}</span>

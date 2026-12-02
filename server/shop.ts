@@ -1,6 +1,7 @@
 // 참가자 화면: 입장(방문), 진열 재고, 장바구니 확보, 가상 결제, 포인트, 구매 내역
 import { scheduleOf, scheduleTimeline } from './schedule.ts';
 import { clockView, overlayClock } from './solo.ts';
+import { surveyState } from './survey.ts';
 import { evaluateMissions } from '../shared/missions.ts';
 import { checkoutTotals, policyFor, remainingDays, salePrice, type PricedLine } from '../shared/pricing.ts';
 import type { Store } from './store.ts';
@@ -112,6 +113,7 @@ export function participantState(store: Store, participantId: number) {
     },
     solo: clockView(store, participant.id),
     preview: !!store.get('SELECT 1 FROM test_participants WHERE participant_id = ?', participant.id),
+    survey: surveyState(store, participant.id),
     mart: mart ? { id: mart.id, code: mart.code, name: mart.name } : null,
     policy,
     budget: { total: config.budget, left: experiment.period > 0 ? budgetLeft(store, context) : config.budget },

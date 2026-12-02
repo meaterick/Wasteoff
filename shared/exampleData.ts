@@ -2,6 +2,7 @@
 // 원가·폐기비·재고·입고 일정·미션은 수정 가능한 가정값입니다. 근거는 shared/sources.ts에 있습니다.
 import type { ResponseParams } from './pointsModel.ts';
 import type { Design, DiscountRule, Sequence } from './pricing.ts';
+import type { SurveyInfo } from './survey.ts';
 
 export type Department = 'fresh' | 'drinks' | 'rescue' | 'snacks' | 'noodles' | 'freezer';
 export type PackageForm = 'tray' | 'wedge' | 'roll' | 'cup' | 'bag' | 'bar' | 'bottle' | 'can' | 'carton';
@@ -42,6 +43,10 @@ export type ExperimentConfig = {
   design?: Design;
   /** 기간 수(1 또는 2, 없으면 2). 교차 설계에서는 무시하고 2기간. */
   periods?: number;
+  /** 참여 방식: 'anonymous'는 로그인 없이 공유 링크로 참여(동의·사전/사후 설문 포함), 'google'은 구글 로그인. 없으면 'google'. */
+  access?: 'anonymous' | 'google';
+  /** 공개 실험 안내문(제목·설명·문의처·예상 시간·보상) */
+  survey?: SurveyInfo;
   /** 개인 진행에서 가상 하루가 기본 속도(1배)로 흐르는 실제 시간(분) */
   dayMinutes?: number;
   response: ResponseParams;
