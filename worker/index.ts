@@ -4,6 +4,9 @@ import { DurableObject } from 'cloudflare:workers';
 import { createCore } from '../server/core.ts';
 import { DurableStore } from './durableStore.ts';
 
+/** 배포 확인용 표시. 응답 헤더 x-worker-build(Worker)·x-hub-build(Durable Object)로 어느 코드가 도는지 봅니다. */
+const BUILD = '2026-12-02-public';
+
 export interface Env {
   ASSETS: Fetcher;
   EXPERIMENT: DurableObjectNamespace<ExperimentHub>;
@@ -30,7 +33,9 @@ export class ExperimentHub extends DurableObject<Env> {
   override async fetch(request: Request) {
     const response = await this.core.handle(request, request.headers.get('cf-connecting-ip') ?? 'unknown');
     await this.armAlarm();
-    return response;
+    const tagged = new Response(response.body, response);
+    tagged.headers.set('x-hub-build', BUILD);
+    return tagged;
   }
 
   /** 아무도 접속하지 않아도 일정 시각에 깨어나 실험을 진행합니다. */
@@ -50,7 +55,12 @@ export class ExperimentHub extends DurableObject<Env> {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname.startsWith('/api/')) return env.EXPERIMENT.get(env.EXPERIMENT.idFromName('main')).fetch(request);
+    if (url.pathname.startsWith('/api/')) {
+      const response = await env.EXPERIMENT.get(env.EXPERIMENT.idFromName('main')).fetch(request);
+      const tagged = new Response(response.body, response);
+      tagged.headers.set('x-worker-build', BUILD);
+      return tagged;
+    }
     const response = await env.ASSETS.fetch(request);
     // 링크 미리보기(카카오톡·인스타·페이스북)는 절대 주소를 요구해서, 참가자 첫 화면의 og:image·og:url을 지금 도메인으로 채웁니다.
     if (!(response.headers.get('content-type') ?? '').includes('text/html') || url.pathname.startsWith('/operator')) return response;
