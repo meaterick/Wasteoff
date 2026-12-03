@@ -101,7 +101,7 @@ function SoloDashboard({ data, query, onQuery }: { data: Dashboard; query: strin
     <div className="stack">
       {flow && <Card title="참여 단계" icon={Users} sub="공유 링크로 들어온 사람이 단계마다 몇 명 남았는지예요(운영자 테스트 제외).">
         <div className="funnel">
-          {([['visited', '링크 방문'], ['joined', '동의·등록'], ['pre', '사전 설문'], ['started', '장보기 시작'], ['finished', '장보기 완료'], ['post', '사후 설문·완료']] as const).map(([key, label], index, all) => {
+          {([['visited', '링크 방문'], ['joined', '등록'], ['started', '장보기 시작'], ['finished', '장보기 완료'], ['post', '사후 설문·완료']] as const).map(([key, label], index, all) => {
             const value = flow[key];
             const first = flow[all[0][0]] || flow.joined || 1;
             return <div key={key} className="funnel-step"><span>{label}</span><b className="tabular">{value}</b>

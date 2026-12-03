@@ -37,11 +37,10 @@ test('participants join by link without logging in; only operators can log in', 
     assert.equal(info.id, id);
     assert.ok(info.survey.title);
     assert.equal(info.joinedAs, null);
-    assert.equal((await call('a', 'POST', '/api/join', { experimentId: id, pre })).status, 400, 'consent is required');
-    assert.equal((await call('a', 'POST', '/api/join', { experimentId: id, consent: true, age14: true, pre: { ...pre, age: undefined } })).status, 400, 'pre-survey is required');
-    const joined = await call('a', 'POST', '/api/join', { experimentId: id, consent: true, age14: true, pre });
+    // 시작 전에는 아무것도 묻지 않고 바로 등록합니다.
+    const joined = await call('a', 'POST', '/api/join', { experimentId: id });
     assert.equal(joined.status, 200, JSON.stringify(joined.data));
-    assert.equal(joined.data.survey?.pre, true, JSON.stringify(joined.data.survey));
+    assert.equal(joined.data.survey?.pre, false, JSON.stringify(joined.data.survey));
     const code = joined.data.participant.code;
 
     // 같은 기기(기기 쿠키 유지)로 다시 오면 같은 참가자로 이어서 들어가고, 동의·설문을 다시 묻지 않습니다.
@@ -52,7 +51,7 @@ test('participants join by link without logging in; only operators can log in', 
     assert.equal(app.store.get('SELECT COUNT(*) AS n FROM participants WHERE experiment_id = ?', id).n, 1, 'no duplicate registration');
 
     // 다른 기기는 새 참가자입니다.
-    assert.equal((await call('b', 'POST', '/api/join', { experimentId: id, consent: true, age14: true, pre })).status, 200);
+    assert.equal((await call('b', 'POST', '/api/join', { experimentId: id })).status, 200);
 
     // 장보기를 마치고 사후 설문 → 완료 코드
     await call('a', 'POST', '/api/clock', { action: 'start' });
@@ -69,7 +68,7 @@ test('participants join by link without logging in; only operators can log in', 
     assert.equal((await call('a', 'POST', '/api/survey', { stage: 'post', answers: post })).data.code, done.data.code, 'the code is stable');
 
     const detail = (await call('op', 'GET', `/api/operator/experiments/${id}`)).data;
-    assert.deepEqual({ ...detail.funnel }, { visited: 1, joined: 2, pre: 2, started: 1, finished: 1, post: 1 });
+    assert.deepEqual({ ...detail.funnel }, { visited: 1, joined: 2, started: 1, finished: 1, post: 1 });
     const csv = await fetch(`http://127.0.0.1:${app.server.address().port}/api/operator/experiments/${id}/export/survey`, { headers: { cookie: jars.get('op') } });
     const text = await csv.text();
     assert.equal(csv.status, 200);

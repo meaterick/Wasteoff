@@ -19,8 +19,9 @@ export type Quality = 'high' | 'medium' | 'low';
 export function defaultQuality(): Quality {
   const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4;
-  if (coarse) return cores >= 8 ? 'medium' : 'low';
-  return cores >= 6 ? 'high' : 'medium';
+  // 휴대폰은 '낮음'으로 시작합니다(렉 방지). PC는 코어 수로 나눕니다. 어느 쪽이든 실제 프레임을 보고 해상도를 자동 조절합니다.
+  if (coarse) return 'low';
+  return cores >= 8 ? 'high' : 'medium';
 }
 export type Movement = 'forward' | 'back' | 'left' | 'right';
 type Keys = Record<Movement, string[]>;
@@ -57,7 +58,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   // 외장·고성능 GPU를 우선 요청하고, 톤 매핑·환경 반사·그림자·후처리를 GPU에서 처리합니다.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = initialQuality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -153,7 +154,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   let basketCount = 0;
 
   // 후처리: 앰비언트 오클루전(구석·진열대 사이 그늘)과 조명 번짐. 품질에 따라 켜고 끕니다.
-  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: initialQuality === 'high' ? 4 : 2 });
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
   const ao = new GTAOPass(scene, camera, 1, 1);
@@ -164,13 +165,25 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   let quality: Quality = initialQuality;
-  function applyQuality() {
-    const ratio = Math.min(window.devicePixelRatio || 1, quality === 'high' ? 2 : quality === 'medium' ? 1.5 : 1);
+  // 동적 해상도: 프레임이 늦어지면 렌더 해상도를 낮추고, 여유가 생기면 다시 올립니다(렉 방지).
+  let scale = 1;
+  let aoAuto = true;
+  const maxRatio = () => Math.min(window.devicePixelRatio || 1, quality === 'high' ? 2 : quality === 'medium' ? 1.5 : 1.25);
+  const minScale = () => quality === 'low' ? .55 : .5;
+  function applyRatio() {
+    const ratio = Math.max(.5, maxRatio() * scale);
+    if (Math.abs(renderer.getPixelRatio() - ratio) < .01) return;
     renderer.setPixelRatio(ratio);
     composer.setPixelRatio(ratio);
+    resize();
+  }
+  function applyQuality() {
+    scale = 1;
+    aoAuto = true;
+    applyRatio();
     ao.enabled = quality === 'high';
     bloom.enabled = quality !== 'low';
-    const size = quality === 'high' ? 4096 : quality === 'medium' ? 2048 : 1024;
+    const size = quality === 'high' ? 2048 : quality === 'medium' ? 1024 : 1024;
     if (overhead.shadow.mapSize.x !== size) {
       overhead.shadow.mapSize.set(size, size);
       overhead.shadow.map?.dispose();
@@ -303,12 +316,34 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   observer.observe(viewport);
   resize();
 
+  // 연속으로 그린 프레임 간격의 평균(초). 1초마다 보고 해상도를 조절합니다.
+  let average = 1 / 60;
+  let renderedLast = false;
+  let checkAt = 0;
+  let calm = 0;
+  function adapt(time: number, gap: number) {
+    if (renderedLast && gap > 0 && gap < .25) average += (gap - average) * .1;
+    if (time < checkAt) return;
+    checkAt = time + 1000;
+    if (average > 1 / 42) {
+      calm = 0;
+      if (quality === 'high' && ao.enabled && aoAuto) { ao.enabled = false; aoAuto = false; average = 1 / 50; return; }
+      if (scale > minScale()) { scale = Math.max(minScale(), scale - .15); applyRatio(); average = 1 / 50; }
+    } else if (average < 1 / 56 && scale < 1) {
+      if (++calm >= 3) { calm = 0; scale = Math.min(1, scale + .1); applyRatio(); }
+    } else calm = 0;
+  }
+
+  let aimAt = 0;
+  let aimPose = '';
   function frame(time: number) {
     if (disposed) return;
     animation = requestAnimationFrame(frame);
-    const dt = Math.min((time - (last || time)) / 1000, .04);
+    const gap = (time - (last || time)) / 1000;
+    const dt = Math.min(gap, .04);
     last = time;
-    if (!viewport.clientWidth || document.hidden) return;
+    if (!viewport.clientWidth || document.hidden) { renderedLast = false; return; }
+    adapt(time, gap);
 
     const forward = paused ? 0 : Number(has('forward')) - Number(has('back'));
     const side = paused ? 0 : Number(has('right')) - Number(has('left'));
@@ -373,8 +408,9 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       onPose({ ...position });
     }
     // 사람 모델이 보이면(3인칭·다른 참가자·직원) 동작을 위해 매 프레임 그립니다.
-    if (world.animate(dt)) dirty = true;
-    if (!dirty && !walking && !movingLast && !doorMoving && !othersMoving) return;
+    if (world.animate(dt, camera)) dirty = true;
+    if (!dirty && !walking && !movingLast && !doorMoving && !othersMoving) { renderedLast = false; return; }
+    renderedLast = true;
     movingLast = Boolean(walking);
     world.setOthers(others.map(other => ({ id: other.id, x: other.shownX, z: other.shownZ, yaw: other.shownYaw })), dt);
     dirty = false;
@@ -388,11 +424,17 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     world.player.pose(phase, walking, carrying);
     world.playerShadow.visible = mode === 'third';
     world.playerShadow.position.set(position.x, .008, position.z);
-    const target = paused ? null : hitAt(0, 0) ?? nearby();
-    if (targetId(target) !== targetId(aimed)) {
-      aimed = target;
-      onAim(target);
-    }
+    // 조준 대상 찾기(광선 검사)는 시점이 바뀌었을 때만, 많아도 초당 약 12번만 합니다.
+    const viewKey = `${position.x.toFixed(2)},${position.z.toFixed(2)},${position.yaw.toFixed(3)},${pitch.toFixed(3)},${mode},${paused}`;
+    if (viewKey !== aimPose && time - aimAt > 80) {
+      aimPose = viewKey;
+      aimAt = time;
+      const target = paused ? null : hitAt(0, 0) ?? nearby();
+      if (targetId(target) !== targetId(aimed)) {
+        aimed = target;
+        onAim(target);
+      }
+    } else if (viewKey !== aimPose) dirty = true; // 잠시 뒤 다시 검사
     if (quality === 'low') renderer.render(scene, camera);
     else composer.render(dt);
   }

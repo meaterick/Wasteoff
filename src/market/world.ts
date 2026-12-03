@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import atlasUrl from '../assets/package-labels.webp';
 import { departments, type Destination, type Item } from '../catalog';
 import { makeAvatar } from './avatar';
@@ -52,7 +53,7 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
 
   function box(w: number, h: number, d: number, material: THREE.Material, position: P,
     parent: THREE.Object3D = scene, radius = 0, cast = true) {
-    const geometry = radius ? new RoundedBoxGeometry(w, h, d, 2, radius) : new THREE.BoxGeometry(w, h, d);
+    const geometry = radius ? new RoundedBoxGeometry(w, h, d, 1, radius) : new THREE.BoxGeometry(w, h, d);
     const mesh = put(keep(geometry), material, position, parent);
     mesh.castShadow = cast && !material.transparent;
     mesh.receiveShadow = !material.transparent;
@@ -240,11 +241,11 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
     if (item.form === 'bottle' || item.form === 'can' || item.form === 'cup') {
       const bottle = item.form === 'bottle';
       const cup = item.form === 'cup';
-      const shell = keep(new THREE.CylinderGeometry(w * .50, w * (cup ? .35 : .50), h, 14));
+      const shell = keep(new THREE.CylinderGeometry(w * .50, w * (cup ? .35 : .50), h, 10));
       parts.push([shell, container, [0, 0, 0], 0]);
-      const label = keep(new THREE.CylinderGeometry(w * .507, w * (cup ? .40 : .507), h * .76, 14, 1, true, -.85, 1.70));
+      const label = keep(new THREE.CylinderGeometry(w * .507, w * (cup ? .40 : .507), h * .76, 6, 1, true, -.85, 1.70));
       parts.push([label, print, [0, -.01, .0008], 0]);
-      const cap = keep(new THREE.CylinderGeometry(w * (bottle ? .28 : .49), w * .49, .016, 14));
+      const cap = keep(new THREE.CylinderGeometry(w * (bottle ? .28 : .49), w * .49, .016, 10));
       parts.push([cap, bottle ? steel : (cup ? container : steel), [0, h / 2 + .009, 0], 0]);
     } else if (item.form === 'wedge') {
       const shape = new THREE.Shape();
@@ -260,7 +261,7 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
       parts.push([keep(new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false })), container, [0, 0, -d * .5], 0]);
       parts.push([face, print, [0, 0, d * .5 + .001], 0]);
     } else {
-      const body = keep(new RoundedBoxGeometry(w, h, d, 2, Math.min(d / 4, .023)));
+      const body = keep(new THREE.BoxGeometry(w, h, d));
       parts.push([body, container, [0, 0, 0], 0]);
       if (stand) {
         parts.push([keep(new THREE.PlaneGeometry(w * .91, h * .90)), print, [0, 0, d / 2 + .001], 0]);
@@ -354,11 +355,10 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
       stock(item, g, placements, item.form !== 'tray' && item.form !== 'roll' && item.form !== 'bar');
       const priceMaterials: THREE.MeshBasicMaterial[] = [];
       const firstMap = keep(priceMap(item));
-      for (const y of levels) {
-        const material = flat({ map: firstMap });
-        priceMaterials.push(material);
-        panel(.267, .098, material, [center, y - .015, d / 2 - .004], g);
-      }
+      // 층마다 같은 가격표라 재질 하나를 나눠 써서(합치기 대상) 그리기 호출을 줄입니다.
+      const material = flat({ map: firstMap });
+      priceMaterials.push(material);
+      for (const y of levels) panel(.267, .098, material, [center, y - .015, d / 2 - .004], g);
       tags.set(item.sku, { item, materials: priceMaterials, key: '', map: firstMap });
       fixtureTarget(bayWidth - .085, freezer ? .33 : height - .30, .10,
         freezer ? .91 : height / 2 - .025, d / 2 + .013, { type: 'item', sku: item.sku }, g, center);
@@ -482,6 +482,9 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
     return { avatar, mark, phase: 0, last: { x: 0, z: 0 } };
   });
 
+  // 움직이지 않는 벽·진열대·조명 등은 재질과 구역(8m 칸)별로 한 덩어리로 합쳐 그리기 호출을 크게 줄입니다.
+  mergeStatic(scene, [door, ...sliding, player.object, clerk.object, playerShadow, ...others.flatMap(slot => [slot.avatar.object, slot.mark])], keep);
+
   // 실사 소품 모델(Poly Haven CC0): 모델마다 한 번 받아 위치마다 복제합니다. 실패해도 매장은 그대로 씁니다.
   const gltf = new GLTFLoader();
   gltf.setMeshoptDecoder(MeshoptDecoder);
@@ -530,7 +533,10 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
   }
 
   // 실사풍 사람: 불러오면 단순 모델 대신 씁니다(플레이어·직원·다른 참가자).
-  const humans: { slot: { object: THREE.Object3D; pose: (phase: number, walking: number, carrying: boolean) => void }; human: Human }[] = [];
+  const humans: { slot: { object: THREE.Object3D; pose: (phase: number, walking: number, carrying: boolean) => void }; human: Human; wait: number }[] = [];
+  const frustum = new THREE.Frustum();
+  const viewProjection = new THREE.Matrix4();
+  const probe = new THREE.Sphere(new THREE.Vector3(), 1.1);
   let kit: HumanKit | null = null;
   const slots = [player, clerk, ...others.map(slot => slot.avatar)];
   void loadHumans().then(loaded => {
@@ -541,7 +547,7 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
       for (const child of [...slot.object.children]) child.visible = false;
       slot.object.add(human.object);
       slot.pose = (_phase: number, walking: number) => human.setWalking(walking > 0);
-      humans.push({ slot, human });
+      humans.push({ slot, human, wait: 0 });
     });
     onTexturesReady();
   });
@@ -549,12 +555,23 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
   return {
     player,
     /** 사람 동작을 진행합니다. 움직이는 사람이 보이면 true(계속 다시 그리기). */
-    animate(dt: number) {
+    animate(dt: number, camera: THREE.Camera) {
+      // 화면 밖이거나 멀리 있는 사람은 그리지도, 동작을 계산하지도 않습니다. 먼 사람은 동작을 덜 자주 계산합니다.
+      frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       let visible = false;
-      for (const { slot, human } of humans) {
+      for (const entry of humans) {
+        const { slot, human } = entry;
         if (!slot.object.visible) continue;
+        slot.object.getWorldPosition(probe.center);
+        probe.center.y += .9;
+        const distance = probe.center.distanceTo(camera.position);
+        const shown = distance < 26 && frustum.intersectsSphere(probe);
+        human.object.visible = shown;
+        if (!shown) { entry.wait = 0; continue; }
         visible = true;
-        human.update(dt);
+        entry.wait += dt;
+        const every = distance > 12 ? 1 / 15 : distance > 6 ? 1 / 30 : 0;
+        if (entry.wait >= every) { human.update(entry.wait); entry.wait = 0; }
       }
       return visible;
     },
@@ -612,4 +629,64 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
       resources.forEach(resource => resource.dispose());
     },
   };
+}
+
+/**
+ * 정적 메시 합치기. 움직이거나(문·사람) 숨김·투명·인스턴스 메시는 그대로 두고,
+ * 나머지는 월드 좌표로 옮겨 (재질, 그림자 설정, 8m 칸)마다 하나의 메시로 만듭니다.
+ */
+function mergeStatic(scene: THREE.Scene, dynamic: THREE.Object3D[], keep: <T extends { dispose(): void }>(resource: T) => T) {
+  scene.updateMatrixWorld(true);
+  const skip = new Set(dynamic);
+  const buckets = new Map<string, { material: THREE.Material; cast: boolean; receive: boolean; parts: THREE.BufferGeometry[] }>();
+  const merged: THREE.Mesh[] = [];
+  const center = new THREE.Vector3();
+  const visit = (object: THREE.Object3D) => {
+    if (skip.has(object) || !object.visible) return;
+    for (const child of [...object.children]) visit(child);
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh || (mesh as THREE.InstancedMesh).isInstancedMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh) return;
+    const material = mesh.material;
+    if (Array.isArray(material) || !material.visible || material.transparent || mesh.userData.target) return;
+    const source = mesh.geometry;
+    if (!source.getAttribute('position') || !source.getAttribute('normal')) return;
+    const geometry = source.index ? source.toNonIndexed() : source.clone();
+    for (const name of Object.keys(geometry.attributes)) if (!['position', 'normal', 'uv'].includes(name)) geometry.deleteAttribute(name);
+    if (!geometry.getAttribute('uv')) geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(geometry.getAttribute('position').count * 2), 2));
+    geometry.clearGroups();
+    geometry.applyMatrix4(mesh.matrixWorld);
+    // 거울상(음수 배율)으로 놓인 메시는 면 방향이 뒤집히므로 삼각형 꼭짓점 순서를 바꿉니다.
+    if (mesh.matrixWorld.determinant() < 0) {
+      for (const attribute of Object.values(geometry.attributes) as THREE.BufferAttribute[]) {
+        const size = attribute.itemSize;
+        const array = attribute.array;
+        for (let i = 0; i < attribute.count; i += 3) for (let k = 0; k < size; k++) {
+          const a = (i + 1) * size + k;
+          const b = (i + 2) * size + k;
+          const swap = array[a];
+          array[a] = array[b];
+          array[b] = swap;
+        }
+      }
+    }
+    geometry.computeBoundingBox();
+    geometry.boundingBox!.getCenter(center);
+    const key = `${material.uuid}|${mesh.castShadow ? 1 : 0}${mesh.receiveShadow ? 1 : 0}|${Math.floor(center.x / 8)},${Math.floor(center.z / 8)}`;
+    let bucket = buckets.get(key);
+    if (!bucket) { bucket = { material, cast: mesh.castShadow, receive: mesh.receiveShadow, parts: [] }; buckets.set(key, bucket); }
+    bucket.parts.push(geometry);
+    merged.push(mesh);
+  };
+  visit(scene);
+  for (const mesh of merged) mesh.removeFromParent();
+  for (const bucket of buckets.values()) {
+    const geometry = bucket.parts.length === 1 ? bucket.parts[0] : mergeGeometries(bucket.parts, false);
+    if (bucket.parts.length > 1) bucket.parts.forEach(part => part.dispose());
+    if (!geometry) continue;
+    const mesh = new THREE.Mesh(keep(geometry), bucket.material);
+    mesh.castShadow = bucket.cast;
+    mesh.receiveShadow = bucket.receive;
+    mesh.matrixAutoUpdate = false;
+    scene.add(mesh);
+  }
 }

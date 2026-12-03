@@ -355,23 +355,20 @@ export function createCore(options: CoreOptions) {
     return publicInfo(row, joined?.code ?? null);
   });
   /**
-   * 참여하기: 같은 기기가 이미 참여했으면 이어서 들어가고(동의·설문 다시 안 함), 처음이면 동의와 사전 설문을 받고 등록합니다.
+   * 참여하기: 같은 기기가 이미 참여했으면 이어서 들어가고, 처음이면 묻는 것 없이 바로 등록합니다.
    * 같은 기기로 같은 실험에 두 번 등록할 수 없습니다.
    */
   router.add('POST', '/api/join', request => {
     const experimentId = numberParam(String(request.body.experimentId ?? ''), '실험');
     const device = deviceOf(request, true)!;
     const existing = store.get<{ participant_id: number }>('SELECT participant_id FROM google_accounts WHERE experiment_id = ? AND sub = ?', experimentId, device.sub);
-    if (!existing) {
-      if (request.body.consent !== true || request.body.age14 !== true) throw new HttpError(400, '연구 참여 동의와 나이 확인에 체크해 주세요.');
-      const checked = cleanAnswers('pre', (request.body.pre ?? {}) as Record<string, unknown>);
-      if (checked.error) throw new HttpError(400, checked.error);
-    }
     const token = createSession('participant', null);
     store.run('INSERT INTO session_identities (token_hash, sub, email) VALUES (?, ?, ?)', hashToken(token), device.sub, device.email);
     request.setCookies.push(cookie(PARTICIPANT_COOKIE, token, SESSION_HOURS * 3600, secure(request)));
     const participantId = enterExperiment(hashToken(token), device, experimentId);
-    if (!existing) saveSurvey(store, participantId, 'pre', (request.body.pre ?? {}) as Record<string, unknown>);
+    // 시작 전에는 아무것도 묻지 않습니다. 예전 화면이 사전 설문을 보내면 맞을 때만 저장합니다.
+    const pre = request.body.pre as Record<string, unknown> | undefined;
+    if (!existing && pre && !cleanAnswers('pre', pre).error) saveSurvey(store, participantId, 'pre', pre);
     return participantState(store, participantId);
   });
   router.add('POST', '/api/survey', request => {

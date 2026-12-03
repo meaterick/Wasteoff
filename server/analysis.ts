@@ -484,6 +484,8 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
       for (const row of store.all<{ participant_id: number; stage: string; answers: string; created_at: string }>(
         'SELECT s.* FROM survey_responses s JOIN participants p ON p.id = s.participant_id WHERE p.experiment_id = ?', experimentId,
       )) responses.set(`${row.participant_id}:${row.stage}`, { ...JSON.parse(row.answers), at: row.created_at });
+      // 사전 설문은 이제 묻지 않습니다. 예전에 받은 응답이 있을 때만 열을 붙입니다.
+      const hasPre = [...responses.keys()].some(key => key.endsWith(':pre'));
       return toCsv(people.map(person => {
         const sequence = person.sequence ? designSequence(config.design, person.sequence) : null;
         const policy = sequence ? policyFor(sequence, 1) : null;
@@ -498,9 +500,9 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
           attention_ok: post.attention === undefined ? '' : post.attention === 3 ? 1 : 0,
           completion_code: post.at ? completionCode(person) : '',
         };
-        for (const question of preQuestions) row['pre_' + question.id] = pre[question.id] ?? '';
+        if (hasPre) for (const question of preQuestions) row['pre_' + question.id] = pre[question.id] ?? '';
         for (const question of postQuestions) row['post_' + question.id] = post[question.id] ?? '';
-        row.pre_at = pre.at ?? '';
+        if (hasPre) row.pre_at = pre.at ?? '';
         row.post_at = post.at ?? '';
         return row;
       }));

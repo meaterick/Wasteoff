@@ -42,14 +42,13 @@ export function surveyState(store: Store, participantId: number) {
   };
 }
 
-/** 소개 화면 방문 → 동의(등록) → 사전 설문 → 장보기 시작 → 기간 완료 → 사후 설문 인원(테스트 참가자 제외) */
+/** 링크 방문 → 등록 → 장보기 시작 → 기간 완료 → 사후 설문 인원(테스트 참가자 제외) */
 export function funnel(store: Store, experimentId: number) {
   const real = 'experiment_id = ? AND id NOT IN (SELECT participant_id FROM test_participants)';
   const count = (sql: string) => store.get<{ n: number }>(sql, experimentId)!.n;
   return {
     visited: count('SELECT COUNT(*) AS n FROM landing_visits WHERE experiment_id = ?'),
     joined: count(`SELECT COUNT(*) AS n FROM participants WHERE ${real}`),
-    pre: count(`SELECT COUNT(*) AS n FROM survey_responses s JOIN participants p ON p.id = s.participant_id WHERE p.experiment_id = ? AND p.id NOT IN (SELECT participant_id FROM test_participants) AND s.stage = 'pre'`),
     started: count(`SELECT COUNT(*) AS n FROM participant_clocks c JOIN participants p ON p.id = c.participant_id WHERE p.experiment_id = ? AND p.id NOT IN (SELECT participant_id FROM test_participants)`),
     finished: count(`SELECT COUNT(*) AS n FROM participant_clocks c JOIN participants p ON p.id = c.participant_id WHERE p.experiment_id = ? AND p.id NOT IN (SELECT participant_id FROM test_participants) AND c.status = 'completed' AND c.finished_at IS NOT NULL`),
     post: count(`SELECT COUNT(*) AS n FROM survey_responses s JOIN participants p ON p.id = s.participant_id WHERE p.experiment_id = ? AND p.id NOT IN (SELECT participant_id FROM test_participants) AND s.stage = 'post'`),
