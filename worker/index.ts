@@ -13,10 +13,12 @@ export interface Env {
   OPERATOR_EMAILS?: string;
   SEED_EXAMPLE?: string;
   GOOGLE_CLIENT_ID?: string;
+  CF_VERSION_METADATA?: WorkerVersionMetadata;
 }
 
 export class ExperimentHub extends DurableObject<Env> {
   private core: ReturnType<typeof createCore>;
+  private restartAt = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -35,7 +37,20 @@ export class ExperimentHub extends DurableObject<Env> {
     await this.armAlarm();
     const tagged = new Response(response.body, response);
     tagged.headers.set('x-hub-build', BUILD);
+    this.restartIfStale(request.headers.get('x-worker-version'));
     return tagged;
+  }
+
+  /**
+   * 배포 뒤에도 이 객체가 예전 코드로 계속 살아 있는 경우가 있어서, Worker가 알려 준 버전과 다르면
+   * 지금 응답을 보낸 직후 스스로 재시작합니다(다음 요청부터 새 코드). 데이터는 저장소에 있어 그대로입니다.
+   */
+  private restartIfStale(workerVersion: string | null) {
+    const mine = this.env.CF_VERSION_METADATA?.id;
+    if (!workerVersion || !mine || workerVersion === mine || Date.now() - this.restartAt < 60_000) return;
+    this.restartAt = Date.now();
+    console.error(`예전 코드(${mine})로 실행 중이라 새 버전(${workerVersion})으로 재시작합니다.`);
+    setTimeout(() => this.ctx.abort('새 버전으로 재시작'), 200);
   }
 
   /** 아무도 접속하지 않아도 일정 시각에 깨어나 실험을 진행합니다. */
@@ -56,7 +71,10 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) {
-      const response = await env.EXPERIMENT.get(env.EXPERIMENT.idFromName('main')).fetch(request);
+      // 지금 Worker 버전을 Durable Object에 알려 줍니다(참가자가 보낸 같은 이름 헤더는 덮어씀).
+      const forwarded = new Request(request);
+      forwarded.headers.set('x-worker-version', env.CF_VERSION_METADATA?.id ?? '');
+      const response = await env.EXPERIMENT.get(env.EXPERIMENT.idFromName('main')).fetch(forwarded);
       const tagged = new Response(response.body, response);
       tagged.headers.set('x-worker-build', BUILD);
       return tagged;

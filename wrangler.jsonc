@@ -8,6 +8,7 @@
   "durable_objects": { "bindings": [{ "name": "EXPERIMENT", "class_name": "ExperimentHub" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ExperimentHub"] }],
   "observability": { "enabled": true },
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
   // 대시보드에서 넣은 변수(GOOGLE_CLIENT_ID 등)를 배포할 때 지우지 않습니다.
   "keep_vars": true
 }
