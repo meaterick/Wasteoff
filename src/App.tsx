@@ -15,7 +15,8 @@ import type { CameraMode } from './market/view';
 import type { ShelfTag } from './market/textures';
 import type { OtherShopper, Target } from './market/world';
 import { CheckoutCounter } from './Checkout';
-import { HistoryDialog, ItemDialog, Packaging, ShelfDialog, expiryText } from './ShopDialogs';
+import { PickDialog } from './Pick';
+import { HistoryDialog, Packaging, ShelfDialog, expiryText } from './ShopDialogs';
 import { ThemeToggle } from './ThemeToggle';
 import type { Navigation } from './WalkStage';
 
@@ -294,7 +295,7 @@ export default function App() {
     <>
       {catalog && panel?.kind === 'shelf' && <ShelfDialog department={panel.department} catalog={catalog} onClose={closePanel}
         onInspect={item => setPanel({ kind: 'item', productId: item.id })} />}
-      {product && <ItemDialog product={product} busy={busy} onClose={closePanel} onChange={(lot, delta) => void changeCart(lot, delta)}
+      {product && <PickDialog product={product} busy={busy} onClose={closePanel} onChange={(lot, delta) => void changeCart(lot, delta)}
         onBack={() => setPanel({ kind: 'shelf', department: toItem(product).department })} />}
       {catalog && panel?.kind === 'checkout' && <CheckoutCounter state={state} catalog={catalog} busy={busy} receipt={panel.receipt}
         onClose={closePanel} onPay={pay} onRemove={lotId => {

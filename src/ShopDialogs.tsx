@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react';
-import { ArrowLeft, ChevronRight, Info, Minus, Plus, ReceiptText, X } from 'lucide-react';
+import { ArrowLeft, ChevronRight, ReceiptText, X } from 'lucide-react';
 import { pointsText, rateText, won } from '../shared/pricing.ts';
 import labels from './assets/package-labels.webp';
 import { departments, type Department } from './catalog';
@@ -101,50 +101,6 @@ export function ShelfDialog({ department, catalog, onClose, onInspect }: {
             );
           })}
         </ul>
-      )}
-    </Dialog>
-  );
-}
-
-export function ItemDialog({ product, busy, onClose, onBack, onChange }: {
-  product: Product;
-  busy: boolean;
-  onClose: () => void;
-  onBack: () => void;
-  onChange: (lot: Lot, delta: number) => void;
-}) {
-  return (
-    <Dialog title={product.name} detail={`${product.size} · 정가 ${won(product.price)}`} onClose={onClose} back={onBack} wide>
-      <div className="banner">
-        <Info aria-hidden="true" />
-        <p>같은 상품도 유통기한이 다른 묶음으로 진열돼요. 진열 재고는 같은 마트의 다른 참가자와 실시간으로 함께 쓰고, 담은 수량은 잠시 확보돼요.</p>
-      </div>
-      {product.lots.length === 0 ? <p className="muted">지금은 진열된 재고가 없어요.</p> : (
-        <div className="table-wrap card">
-          <table className="table lot-table">
-            <thead><tr><th scope="col">유통기한</th><th scope="col" className="num">진열 재고</th><th scope="col" className="num">가격</th><th scope="col">혜택</th><th scope="col">담기</th></tr></thead>
-            <tbody>
-              {product.lots.map(lot => {
-                const held = Math.max(0, lot.onHand - lot.available - lot.inMyCart);
-                return (
-                  <tr key={lot.id}>
-                    <th scope="row">{expiryText(lot, !product.perishable)}</th>
-                    <td className="num"><strong>{lot.available}개</strong>{held > 0 && <small>다른 참가자 장바구니 {held}개</small>}</td>
-                    <td className="num">{lot.unitPrice < product.price ? <><s className="muted">{won(product.price)}</s> <strong>{won(lot.unitPrice)}</strong></> : won(lot.unitPrice)}</td>
-                    <td>{incentiveText(lot) ? <><IncentiveChip lot={lot} />{lot.pointRate > 0 && <small>다음 날부터 사용</small>}</> : <span className="muted">없음</span>}</td>
-                    <td>
-                      <div className="qty" role="group" aria-label={`${shortDate(lot.expiryDate)}까지인 상품 담기`}>
-                        <button type="button" className="icon-btn icon-btn--small" aria-label="1개 빼기" disabled={busy || lot.inMyCart === 0} onClick={() => onChange(lot, -1)}><Minus /></button>
-                        <output aria-live="polite">{lot.inMyCart}</output>
-                        <button type="button" className="icon-btn icon-btn--small qty-add" aria-label="1개 담기" disabled={busy || lot.available === 0} onClick={() => onChange(lot, 1)}><Plus /></button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
       )}
     </Dialog>
   );
