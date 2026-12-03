@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Box, Camera, Menu, ChevronRight, Coins, Crosshair, Hand, Keyboard, Maximize, Minimize, Mouse, ShoppingBasket, Store as StoreIcon, UserRound, Wallet,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Box, Camera, Menu, Play, ChevronRight, Coins, Crosshair, Hand, Keyboard, Maximize, Minimize, Mouse, ShoppingBasket, Store as StoreIcon, UserRound, Wallet,
 } from 'lucide-react';
 import { departments, type Destination, type Item } from './catalog';
 import type { Pose } from './market/layout';
@@ -51,6 +51,14 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
   const [failed, setFailed] = useState(false);
   const [help, setHelp] = useState(false);
   const [locked, setLocked] = useState(false);
+  // 마우스(PC)에서는 게임처럼: 플레이 중에는 마우스를 잠가 포인터를 숨기고, Esc로 풀리면 일시정지 메뉴를 띄웁니다.
+  const [canLock] = useState(() => typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches
+    && typeof HTMLCanvasElement !== 'undefined' && 'requestPointerLock' in HTMLCanvasElement.prototype);
+  const [started, setStarted] = useState(false);
+  const [lockError, setLockError] = useState(false);
+  const [sensitivity, setSensitivity] = useState(() => {
+    try { return Number(localStorage.getItem('wasteoff-sensitivity')) || 1; } catch { return 1; }
+  });
   const [fullscreen, setFullscreen] = useState(false);
   const readPose = useCallback(() => world.current?.pose(), []);
   useEffect(() => {
@@ -76,10 +84,35 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
     try { localStorage.setItem('wasteoff-quality', quality); } catch { /* 저장 못 해도 동작 */ }
   }, [quality]);
   useEffect(() => {
-    const change = () => setLocked(document.pointerLockElement === canvas.current);
+    const change = () => {
+      const now = document.pointerLockElement === canvas.current;
+      setLocked(now);
+      if (now) { setStarted(true); setLockError(false); setMenu(false); }
+    };
+    const error = () => setLockError(true);
     document.addEventListener('pointerlockchange', change);
-    return () => document.removeEventListener('pointerlockchange', change);
+    document.addEventListener('pointerlockerror', error);
+    return () => {
+      document.removeEventListener('pointerlockchange', change);
+      document.removeEventListener('pointerlockerror', error);
+    };
   }, []);
+  useEffect(() => {
+    world.current?.setSensitivity(.0022 * sensitivity);
+    try { localStorage.setItem('wasteoff-sensitivity', String(sensitivity)); } catch { /* 저장 못 해도 동작 */ }
+  }, [sensitivity]);
+  const gameMenu = immersive && canLock && !failed;
+  // 상품 창·계산 등을 닫고 매장으로 돌아오면(방금 누른 클릭으로) 다시 마우스를 잠급니다. 안 되면 일시정지 메뉴가 남습니다.
+  const wasPaused = useRef(paused);
+  useEffect(() => {
+    if (gameMenu && wasPaused.current && !paused && !help) void world.current?.lock();
+    wasPaused.current = paused;
+  }, [paused, help, gameMenu]);
+  function resume() {
+    setHelp(false);
+    setLockError(false);
+    void world.current?.lock();
+  }
 
   useEffect(() => { inspect.current = onInspect; }, [onInspect]);
   useEffect(() => { pose.current = onPose; }, [onPose]);
@@ -125,7 +158,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
     <div className={'walk-stage' + (fullscreen ? ' walk-stage--game' : '') + (immersive ? ' walk-stage--immersive' : '')} ref={viewport} data-camera={mode}>
       <canvas className="walk-canvas" tabIndex={failed ? -1 : 0} ref={canvas} hidden={failed}
         aria-label="3D 매장. 매장을 선택한 뒤 WASD로 이동하고 E로 상호작용하세요." />
-      {immersive && !failed && <div className="imm-menu-wrap">
+      {immersive && !failed && !gameMenu && <div className="imm-menu-wrap">
         <button type="button" className="imm-icon" aria-label="메뉴" aria-expanded={menu} onClick={() => setMenu(!menu)}><Menu /></button>
         {menu && <div className="imm-menu-pop" role="menu" onClick={() => setMenu(false)}>
           <button type="button" role="menuitem" onClick={() => onMode(mode === 'first' ? 'third' : 'first')}>{mode === 'first' ? <UserRound size={16} /> : <Camera size={16} />} {mode === 'first' ? '3인칭으로 보기' : '1인칭으로 보기'}</button>
@@ -168,7 +201,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
             </div>
             {!immersive && <div className="hud-right"><ShoppingBasket size={22} aria-hidden="true" /><span><strong>{hud.cartCount}</strong><small>개 · {hud.cartTotal}</small></span></div>}
           </>}
-          {!locked && mode === 'first' && !help && !paused && <button type="button" className="play-hint" onClick={() => void world.current?.lock()}>
+          {!gameMenu && !locked && mode === 'first' && !help && !paused && <button type="button" className="play-hint" onClick={() => void world.current?.lock()}>
             <Mouse size={16} aria-hidden="true" /> 클릭해서 매장 둘러보기 <small>WASD 이동 · Shift 달리기 · E 집기 · Esc 해제</small></button>}
           {!!targetName && <button className="aim-action" type="button" onClick={() => world.current?.interact()}>
             <kbd>E</kbd> {targetName} <ChevronRight size={15} aria-hidden="true" />
@@ -206,13 +239,34 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
               <button type="button" aria-expanded={help} onClick={() => setHelp(!help)}><Hand size={15} /> 조작</button>
             </div>
           </div>}
+          {gameMenu && !locked && !paused && !help && <div className="imm-pause" onClick={event => { if (event.target === event.currentTarget) resume(); }}>
+            <div className="imm-pause-card" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+              <h2 id="pause-title">{started ? '일시정지' : storeName}</h2>
+              <p className="imm-pause-sub">{started ? 'Esc로 메뉴를 열었어요. 계속하면 다시 마우스로 둘러봐요.' : 'WASD 이동 · 마우스 시선 · E 또는 클릭으로 집기 · Esc 메뉴'}</p>
+              <button type="button" className="imm-pause-primary" autoFocus onClick={resume}><Play size={18} /> {started ? '계속하기' : '매장 둘러보기 시작'}</button>
+              {lockError && <p className="imm-pause-note" role="status">브라우저가 잠시 막았어요. 1초 뒤 다시 눌러 주세요.</p>}
+              <div className="imm-pause-list">
+                <button type="button" onClick={() => onMode(mode === 'first' ? 'third' : 'first')}>{mode === 'first' ? <UserRound size={16} /> : <Camera size={16} />} {mode === 'first' ? '3인칭으로 보기' : '1인칭으로 보기'}</button>
+                <button type="button" onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize size={16} /> : <Maximize size={16} />} {fullscreen ? '전체 화면 끝내기' : '전체 화면'}</button>
+                <label className="imm-menu-row"><Box size={16} /> 그래픽
+                  <select value={quality} onChange={event => setQuality(event.target.value as Quality)}>
+                    <option value="high">높음</option><option value="medium">보통</option><option value="low">낮음</option>
+                  </select></label>
+                <label className="imm-menu-row"><Mouse size={16} /> 마우스 감도
+                  <input type="range" min={.4} max={2.5} step={.1} value={sensitivity} onChange={event => setSensitivity(Number(event.target.value))} aria-valuetext={`${sensitivity.toFixed(1)}배`} />
+                  <output className="tabular">{sensitivity.toFixed(1)}</output></label>
+                <button type="button" onClick={() => setHelp(true)}><Hand size={16} /> 조작법</button>
+                {menuExtra}
+              </div>
+            </div>
+          </div>}
           {help && <div className="scene-help">
             <strong>매장 조작</strong>
-            <p><Mouse size={15} /> 화면을 클릭하면 마우스가 잠겨 게임처럼 시선을 돌려요. Esc로 풀어요.</p>
+            <p><Mouse size={15} /> 마우스로 시선을 돌려요. Esc를 누르면 일시정지 메뉴(그래픽·감도·나가기 등)가 열려요.</p>
             <p><Keyboard size={15} /> WASD 이동 · Shift 달리기 · Space 점프 · C 앉기 · E 또는 클릭으로 상품 집기 · V 시점 전환</p>
-            <p><Box size={15} /> 그래픽이 버벅이면 오른쪽 아래에서 그래픽 품질을 낮추세요.</p>
+            <p><Box size={15} /> 그래픽이 버벅이면 메뉴에서 그래픽 품질을 낮추세요.</p>
             <p><Hand size={15} /> 터치 화면은 방향 버튼으로 걷고, 화면을 밀어 둘러봐요.</p>
-            <button type="button" onClick={() => { setHelp(false); canvas.current?.focus({ preventScroll: true }); }}>매장으로 돌아가기</button>
+            <button type="button" onClick={() => { if (gameMenu) resume(); else { setHelp(false); canvas.current?.focus({ preventScroll: true }); } }}>매장으로 돌아가기</button>
           </div>}
         </>
       )}

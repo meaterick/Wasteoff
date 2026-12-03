@@ -359,8 +359,7 @@ select option { background-color: var(--surface); color: var(--text); }
 .imm-menu-pop { position: absolute; right: 0; top: 48px; min-width: 210px; display: grid; padding: 6px; border-radius: 8px; background: rgba(16, 21, 27, .94); border: 1px solid rgba(255, 255, 255, .1); box-shadow: 0 12px 32px rgba(0, 0, 0, .45); }
 .imm-menu-pop > button, .imm-menu-row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #e6e9ed; font-size: .8125rem; font-weight: 600; text-align: left; }
 .imm-menu-pop > button:hover, .imm-menu-row:hover { background: rgba(255, 255, 255, .08); }
-.imm-menu-row select { margin-left: auto; background: transparent; color: #e6e9ed; border: 1px solid rgba(255, 255, 255, .2); border-radius: 4px; padding: 2px 4px; font-size: .75rem; }
-.imm-menu-row option { color: #1f2328; }
+.imm-menu-row select, .imm-menu-row input[type="range"] { margin-left: auto; background: transparent; color: #e6e9ed; border: 1px solid rgba(255, 255, 255, .2); border-radius: 4px; padding: 2px 4px; font-size: .75rem; }
 
 .imm-corner { position: absolute; bottom: 16px; z-index: 3; display: flex; align-items: flex-end; gap: 8px; }
 .imm-corner--left { left: 16px; }
@@ -410,3 +409,17 @@ select option { background-color: var(--surface); color: var(--text); }
 /* 휴대폰: 마우스용 안내 숨김, 입장 전에는 HUD 숨김 */
 @media (max-width: 720px), (pointer: coarse) { .immersive .play-hint { display: none; } }
 .immersive--outside .imm-corner, .immersive--outside .movement-pad { display: none; }
+
+/* 게임식 일시정지 메뉴(PC): 플레이 중에는 마우스가 잠겨 포인터가 안 보이고, Esc로 풀리면 이 메뉴가 매장 위에 뜹니다. */
+.imm-pause { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 24px; background: rgba(6, 10, 14, .52); backdrop-filter: blur(3px); cursor: default; }
+.imm-pause-card { width: min(360px, 100%); display: grid; gap: 10px; padding: 22px 18px 14px; border-radius: 12px; background: rgba(16, 21, 27, .95); border: 1px solid rgba(255, 255, 255, .1); box-shadow: 0 18px 48px rgba(0, 0, 0, .5); color: #e6e9ed; }
+.imm-pause-card h2 { margin: 0; font-size: 1.25rem; font-weight: 750; text-align: center; color: #fff; }
+.imm-pause-sub { margin: 0; text-align: center; color: #a9b1ba; font-size: .8125rem; }
+.imm-pause-primary { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; border: 0; border-radius: 8px; background: var(--brand, #1a73e8); color: #fff; font-size: 1rem; font-weight: 750; cursor: pointer; }
+.imm-pause-primary:hover { filter: brightness(1.08); }
+.imm-pause-note { margin: 0; text-align: center; color: #f2c36b; font-size: .75rem; }
+.imm-pause-list { display: grid; gap: 2px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, .08); }
+.imm-pause-list > button { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #e6e9ed; font-size: .8125rem; font-weight: 600; text-align: left; cursor: pointer; }
+.imm-pause-list > button:hover { background: rgba(255, 255, 255, .08); }
+.imm-menu-row input[type="range"] { width: 110px; padding: 0; border: 0; accent-color: var(--brand, #1a73e8); }
+.imm-menu-row output { min-width: 2.2em; text-align: right; color: #a9b1ba; font-size: .75rem; }

@@ -573,9 +573,10 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     pose() { return { x: position.x, z: position.z, yaw: position.yaw }; },
     setSensitivity(next: number) { sensitivity = next; },
     jump() { if (height === 0) { vertical = 3.4; height = .0001; dirty = true; } },
+    /** 마우스를 잠급니다. 거절되면(예: Esc 직후 너무 빨리 다시 누름) 문서에 pointerlockerror가 옵니다. */
     async lock() {
       canvas.focus({ preventScroll: true });
-      try { await canvas.requestPointerLock(); } catch { /* Dragging still controls the view. */ }
+      try { await canvas.requestPointerLock(); } catch { document.dispatchEvent(new Event('pointerlockerror')); }
     },
     dispose() {
       if (disposed) return;
