@@ -62,7 +62,7 @@ export const destinations: Record<Destination, Pose> = {
   rescue: front(fixtures.rescue, 1.6, 0, -Math.PI / 2),
   snacks: front(fixtures.snacks, 1.44, 0, -Math.PI / 2),
   noodles: front(fixtures.noodles, -1.44, 0, Math.PI / 2),
-  freezer: front(fixtures.freezer, -1.4, 0, Math.PI / 2),
+  freezer: front(fixtures.freezer, -1.1, 0, Math.PI / 2),
   register: front(counter, -.07, -1.46, Math.PI),
 };
 

@@ -30,7 +30,7 @@ export async function loadHumans(): Promise<HumanKit | null> {
     template.traverse(child => {
       const mesh = child as THREE.SkinnedMesh;
       if (mesh.isMesh) {
-        mesh.castShadow = true;
+        mesh.castShadow = false; // 그림자는 한 번 구워 두므로 움직이는 사람은 그림자를 남기지 않게 합니다.
         mesh.receiveShadow = true;
         mesh.frustumCulled = false;
       }

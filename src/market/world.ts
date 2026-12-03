@@ -23,7 +23,8 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
   const keep = <T extends { dispose(): void }>(resource: T): T => { resources.add(resource); return resource; };
   const coat = (color: string, options: THREE.MeshStandardMaterialParameters = {}) =>
     keep(new THREE.MeshStandardMaterial({ color, roughness: 0.66, ...options }));
-  const flat = (options: THREE.MeshBasicMaterialParameters) => keep(new THREE.MeshBasicMaterial({ toneMapped: false, ...options }));
+  // 간판·가격표·라벨처럼 면 바로 앞에 붙는 것은 깊이를 살짝 당겨 깜빡임(겹친 면 싸움)을 막습니다.
+  const flat = (options: THREE.MeshBasicMaterialParameters) => keep(new THREE.MeshBasicMaterial({ toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, ...options }));
   const loader = new THREE.TextureLoader();
   const sources = new Map<string, Promise<Record<'diff' | 'nor_gl' | 'arm', THREE.Texture>>>();
   const walls = coat('#e9e9df');
@@ -233,15 +234,15 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
   box(hw + .3, .14, hd + .3, outer, [0, house.height + .07, hz], scene, 0, false); // 지붕
   box(hw + .7, .1, .5, darkWood, [0, house.height - .1, house.front - .25], scene, 0, false); // 처마
   // 바깥은 베이지, 안쪽은 밝은 벽지(얇은 판을 안쪽에 덧댐)
-  for (const [x, z, w, d] of [[house.left, hz, .2, hd], [house.right, hz, .2, hd], [0, house.back, hw, .2]] as const) box(w, house.height, d, outer, [x, house.height / 2, z], scene, 0, false);
-  box(.02, house.height - .02, hd - .2, plaster, [house.left + .11, house.height / 2, hz], scene, 0, false);
-  box(.02, house.height - .02, hd - .2, plaster, [house.right - .11, house.height / 2, hz], scene, 0, false);
-  box(hw - .2, house.height - .02, .02, plaster, [0, house.height / 2, house.back - .11], scene, 0, false);
+  for (const [x, z, w, d] of [[house.left, hz + .06, .2, hd - .12], [house.right, hz + .06, .2, hd - .12], [0, house.back, hw - .2, .2]] as const) box(w, house.height, d, outer, [x, house.height / 2, z], scene, 0, false);
+  box(.02, house.height - .02, hd - .24, plaster, [house.left + .125, house.height / 2, hz], scene, 0, false);
+  box(.02, house.height - .02, hd - .24, plaster, [house.right - .125, house.height / 2, hz], scene, 0, false);
+  box(hw - .24, house.height - .02, .02, plaster, [0, house.height / 2, house.back - .125], scene, 0, false);
   const side = house.right - house.door;
   for (const sign of [-1, 1]) {
     const x = sign * (house.door + side / 2);
     box(side, house.height, .22, outer, [x, house.height / 2, house.front], scene, 0, false);
-    box(side, house.height - .02, .02, plaster, [x, house.height / 2, house.front + .12], scene, 0, false);
+    box(side - .04, house.height - .02, .02, plaster, [x, house.height / 2, house.front + .13], scene, 0, false);
     box(1.3, .9, .04, lamp, [sign * 2.2, 1.55, house.front - .12], scene, 0, false); // 불 켜진 창
     box(1.42, .06, .1, darkWood, [sign * 2.2, 1.07, house.front - .14], scene, 0, false);
   }
@@ -301,18 +302,25 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
   function stock(item: Item, group: THREE.Group, shelfPositions: P[], stand: boolean) {
     const [w, h, d] = sizeFor[item.form];
     const container = coat(item.form === 'tray' ? '#343835' : item.color, { roughness: item.form === 'can' ? .33 : .57 });
-    const print = coat('#ffffff', { map: mapFor(item), roughness: .59 });
+    const print = coat('#ffffff', { map: mapFor(item), roughness: .59, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
     const parts: [THREE.BufferGeometry, THREE.Material, P, number][] = [];
 
-    if (item.form === 'bottle' || item.form === 'can' || item.form === 'cup') {
-      const bottle = item.form === 'bottle';
-      const cup = item.form === 'cup';
-      const shell = keep(new THREE.CylinderGeometry(w * .50, w * (cup ? .35 : .50), h, 10));
-      parts.push([shell, container, [0, 0, 0], 0]);
-      const label = keep(new THREE.CylinderGeometry(w * .507, w * (cup ? .40 : .507), h * .76, 6, 1, true, -.85, 1.70));
-      parts.push([label, print, [0, -.01, .0008], 0]);
-      const cap = keep(new THREE.CylinderGeometry(w * (bottle ? .28 : .49), w * .49, .016, 10));
-      parts.push([cap, bottle ? steel : (cup ? container : steel), [0, h / 2 + .009, 0], 0]);
+    // 실제 포장 모양: 병(어깨·목·뚜껑), 캔(위아래 테두리), 컵(위가 넓은 용기와 뚜껑), 우유팩(지붕 모양 윗부분), 과자 봉지(빵빵한 베개 모양)
+    const lathe = (points: [number, number][], segments = 12) => keep(new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), segments));
+    if (item.form === 'bottle') {
+      const r = w / 2;
+      parts.push([lathe([[0, -h / 2], [r * .9, -h / 2], [r, -h / 2 + .012], [r, h * .12], [r * .93, h * .2], [r * .55, h * .33], [r * .4, h * .4], [r * .38, h / 2 - .018], [0, h / 2 - .018]]), container, [0, 0, 0], 0]);
+      parts.push([keep(new THREE.CylinderGeometry(r * 1.012, r * 1.012, h * .42, 14, 1, true, -.9, 1.8)), print, [0, -h * .1, 0], 0]);
+      parts.push([keep(new THREE.CylinderGeometry(r * .42, r * .42, .022, 12)), steel, [0, h / 2 - .007, 0], 0]);
+    } else if (item.form === 'can') {
+      const r = w / 2;
+      parts.push([lathe([[0, -h / 2 + .004], [r * .82, -h / 2], [r * .9, -h / 2 + .006], [r, -h / 2 + .014], [r, h / 2 - .014], [r * .88, h / 2 - .004], [r * .86, h / 2], [r * .8, h / 2 - .006], [0, h / 2 - .006]]), steel, [0, 0, 0], 0]);
+      parts.push([keep(new THREE.CylinderGeometry(r * 1.008, r * 1.008, h - .034, 14, 1, true, -1.2, 2.4)), print, [0, 0, 0], 0]);
+    } else if (item.form === 'cup') {
+      const r = w / 2;
+      parts.push([lathe([[0, -h / 2], [r * .74, -h / 2], [r * .78, -h / 2 + .01], [r * .97, h / 2 - .012], [r * 1.04, h / 2 - .006], [r * 1.04, h / 2], [0, h / 2]]), container, [0, 0, 0], 0]);
+      parts.push([keep(new THREE.CylinderGeometry(r * .985, r * .8, h * .62, 14, 1, true, -.9, 1.8)), print, [0, -h * .06, 0], 0]);
+      parts.push([keep(new THREE.CylinderGeometry(r * 1.02, r * 1.02, .006, 14)), white, [0, h / 2 + .002, 0], 0]);
     } else if (item.form === 'wedge') {
       const shape = new THREE.Shape();
       shape.moveTo(-w / 2, -h / 2);
@@ -326,6 +334,23 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
       for (let i = 0; i < uv.count; i++) uv.setXY(i, (p.getX(i) + w / 2) / w, (p.getY(i) + h / 2) / (h + .02));
       parts.push([keep(new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false })), container, [0, 0, -d * .5], 0]);
       parts.push([face, print, [0, 0, d * .5 + .001], 0]);
+    } else if (item.form === 'carton') {
+      // 우유팩: 몸통 + 지붕(앞뒤로 기운 면) + 위 접합부
+      const bodyH = h * .78;
+      parts.push([keep(new THREE.BoxGeometry(w, bodyH, d)), container, [0, -h / 2 + bodyH / 2, 0], 0]);
+      const roof = new THREE.Shape();
+      roof.moveTo(-d / 2, 0); roof.lineTo(d / 2, 0); roof.lineTo(.004, h - bodyH - .012); roof.lineTo(-.004, h - bodyH - .012); roof.closePath();
+      const gable = keep(new THREE.ExtrudeGeometry(roof, { depth: w, bevelEnabled: false }));
+      gable.rotateY(Math.PI / 2);
+      gable.translate(-w / 2, -h / 2 + bodyH, 0);
+      parts.push([gable, container, [0, 0, 0], 0]);
+      parts.push([keep(new THREE.BoxGeometry(w, .014, .008)), container, [0, h / 2 - .007, 0], 0]);
+      parts.push([keep(new THREE.PlaneGeometry(w * .9, bodyH * .9)), print, [0, -h / 2 + bodyH / 2, d / 2 + .001], 0]);
+    } else if (item.form === 'bag') {
+      // 과자 봉지: 공기가 찬 베개 모양 + 위아래 접착 띠
+      parts.push([keep(new RoundedBoxGeometry(w, h - .02, d, 2, Math.min(d * .48, .03))), container, [0, -.004, 0], 0]);
+      for (const y of [-h / 2 + .006, h / 2 - .014]) parts.push([keep(new THREE.BoxGeometry(w * .98, .016, d * .35)), container, [0, y, 0], 0]);
+      parts.push([keep(new THREE.PlaneGeometry(w * .86, h * .74)), print, [0, -.004, d / 2 + .001], 0]);
     } else {
       const body = keep(new THREE.BoxGeometry(w, h, d));
       parts.push([body, container, [0, 0, 0], 0]);
@@ -367,7 +392,8 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
     const cool = department.id === 'drinks' || department.id === 'fresh' || department.id === 'rescue';
     const late = department.id === 'rescue';
     const frame = late ? lateShelf : pine;
-    const levels = freezer ? [.85] : cool ? [.29, .71, 1.13, 1.55] : [.26, .58, .90, 1.22];
+    // 냉동고는 유리 뚜껑(0.98m) 아래 안쪽 바닥에 담고, 선반은 층 간격 안에 들어가는 상품만 올립니다.
+    const levels = freezer ? [.6] : cool ? [.29, .71, 1.13, 1.55] : [.26, .58, .90, 1.22];
     const { height } = layout;
 
     box(w, .17, d, frame, [0, .097, 0], g, .026);
@@ -376,6 +402,8 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
     if (freezer) {
       box(w, .76, .09, shelfWhite, [0, .44, d / 2 - .047], g, .024);
       box(w - .13, .059, d - .05, glass, [0, .98, 0], g, .024);
+      box(w - .2, .04, d - .14, shelfWhite, [0, .58, 0], g, 0, false); // 냉동고 안쪽 바닥
+      box(w - .2, .38, .03, shelfWhite, [0, .78, -d / 2 + .08], g, 0, false); // 안쪽 뒷벽
       const label = sign('FROZEN', '냉동 보관', 1.57, .29, [0, .59, d / 2 + .003], g, '#234538', '#e1f0e6');
       label.renderOrder = 1;
       for (const x of [-w / 4, w / 4]) box(.071, .079, .26, steel, [x, .986, .14], g, .022);
@@ -396,7 +424,7 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
       }
     }
 
-    for (const y of levels) {
+    for (const y of freezer ? [] : levels) {
       box(w - .17, .062, d - .087, shelfWhite, [0, y, 0], g, .014);
       box(w - .184, .060, .045, steel, [0, y - .009, d / 2 - .031], g, .01);
       if (cool) box(w - .20, .019, .041, light, [0, y + .026, d / 2 - .085], g, 0, false);
@@ -406,9 +434,19 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
     merch.forEach((item, index) => {
       const center = (index - (merch.length - 1) / 2) * bayWidth;
       const [itemW] = sizeFor[item.form];
-      const slotsAcross = Math.max(2, Math.floor((freezer ? 2.0 : bayWidth - .07) / (itemW + .021)));
+      // 칸 폭 안에 들어가는 만큼만 옆으로 놓습니다(이웃 칸·진열대 밖으로 안 나가게).
+      const slotsAcross = Math.max(1, Math.floor((bayWidth - .08 + .026) / (itemW + .026)));
       const placements: P[] = [];
-      const levelOrder = [...levels].sort((a, b) => Math.abs(a - 1.11) - Math.abs(b - 1.11));
+      // 위 선반(또는 머리 간판·냉동고 뚜껑) 아래로 들어가는 층에만 놓습니다.
+      const ceiling = (y: number) => {
+        const above = levels.filter(level => level > y);
+        if (above.length) return Math.min(...above) - .031;
+        return freezer ? .98 - .03 : height - (cool ? .21 : .175);
+      };
+      const itemH = sizeFor[item.form][1] + (item.form === 'bottle' || item.form === 'cup' || item.form === 'can' ? .025 : 0);
+      const fitting = levels.filter(y => y + .037 + itemH <= ceiling(y) - .008);
+      const usable = fitting.length ? fitting : [Math.min(...levels)];
+      const levelOrder = [...usable].sort((a, b) => Math.abs(a - 1.11) - Math.abs(b - 1.11));
       const setbacks = freezer || cool ? [.174, .406] : [.165, .321];
       for (const setback of setbacks) {
         for (const y of levelOrder) {
@@ -424,10 +462,11 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
       // 층마다 같은 가격표라 재질 하나를 나눠 써서(합치기 대상) 그리기 호출을 줄입니다.
       const material = flat({ map: firstMap });
       priceMaterials.push(material);
-      for (const y of levels) panel(.267, .098, material, [center, y - .015, d / 2 - .004], g);
+      for (const y of freezer ? [] : levels) panel(.267, .098, material, [center, y - .015, d / 2 - .004], g);
+      if (freezer) panel(.267, .098, material, [center, .3, d / 2 + .004], g);
       tags.set(item.sku, { item, materials: priceMaterials, key: '', map: firstMap });
-      fixtureTarget(bayWidth - .085, freezer ? .33 : height - .30, .10,
-        freezer ? .91 : height / 2 - .025, d / 2 + .013, { type: 'item', sku: item.sku }, g, center);
+      fixtureTarget(bayWidth - .085, freezer ? .36 : height - .30, freezer ? d - .1 : .10,
+        freezer ? .8 : height / 2 - .025, freezer ? 0 : d / 2 + .013, { type: 'item', sku: item.sku }, g, center);
     });
     if ((department.id === 'snacks' || department.id === 'noodles') && merch[0]) {
       const featured = merch[0];

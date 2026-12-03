@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Box, Camera, Menu, Play, ChevronRight, Coins, Crosshair, Hand, Keyboard, Maximize, Minimize, Mouse, ShoppingBasket, Store as StoreIcon, UserRound, Wallet,
 } from 'lucide-react';
-import { departments, type Destination, type Item } from './catalog';
+import type { Destination, Item } from './catalog';
 import type { Pose } from './market/layout';
 import type { ShelfTag } from './market/textures';
 import { aimLabel, defaultQuality, mountWorld, type CameraMode, type Movement, type Quality } from './market/view';
@@ -34,6 +34,9 @@ type Props = {
   /** 오늘 아직 마트에 안 들어옴: 집에서 시작하고, 걸어서 마트 문을 지나면 onEnterStore */
   outside?: boolean;
   onEnterStore?: () => void;
+  /** 상품을 바로 집기와, 조준한 상품의 앞쪽·뒤쪽 설명(유통기한·가격) */
+  onPick?: (sku: string, where: 'front' | 'back') => void;
+  describe?: (sku: string) => { front?: string; back?: string };
 };
 const pad = [
   { id: 'forward', label: '앞으로 이동', Icon: ArrowUp },
@@ -42,13 +45,15 @@ const pad = [
   { id: 'right', label: '오른쪽으로 이동', Icon: ArrowRight },
 ] as const;
 
-export default function WalkStage({ items, tags, others, onPose, storeName, mode, onMode, onInspect, inventory, carrying, clock, paused, navigation, hud, immersive = false, menuExtra, outside = false, onEnterStore }: Props) {
+export default function WalkStage({ items, tags, others, onPose, storeName, mode, onMode, onInspect, inventory, carrying, clock, paused, navigation, hud, immersive = false, menuExtra, outside = false, onEnterStore, onPick, describe }: Props) {
   const [menu, setMenu] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const world = useRef<ReturnType<typeof mountWorld>>();
   const inspect = useRef(onInspect);
   const arrive = useRef(onEnterStore);
+  const picker = useRef(onPick);
+  useEffect(() => { picker.current = onPick; }, [onPick]);
   const away = useRef(outside);
   useEffect(() => { arrive.current = onEnterStore; away.current = outside; }, [onEnterStore, outside]);
   const pose = useRef(onPose);
@@ -135,6 +140,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
         canvas: canvas.current!, viewport: viewport.current!, items, onPose: next => pose.current(next), onAim: setAim,
         onInspect: target => inspect.current(target), onMode: () => toggle.current(), onLost: lost, quality,
         onEnterStore: () => { if (away.current) arrive.current?.(); },
+        onPick: (sku, where) => picker.current?.(sku, where),
       });
       if (outside) world.current.goHome();
     } catch (error) {
@@ -163,7 +169,8 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
     if (navigation) world.current?.go(navigation.destination);
   }, [navigation]);
 
-  const targetName = aimLabel(aim, items) || (aim?.type === 'area' ? departments.find(zone => zone.id === aim.id)?.name : undefined);
+  // 상품과 계산대만 안내합니다(진열대 전체는 집을 게 없어 표시하지 않음).
+  const targetName = aimLabel(aim, items);
   function press(direction: Movement, held: boolean) {
     world.current?.move(direction, held);
   }
@@ -217,9 +224,17 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
           </>}
           {!gameMenu && !locked && mode === 'first' && !help && !paused && <button type="button" className="play-hint" onClick={() => void world.current?.lock()}>
             <Mouse size={16} aria-hidden="true" /> 클릭해서 매장 둘러보기 <small>WASD 이동 · Shift 달리기 · E 집기 · Esc 해제</small></button>}
-          {!!targetName && <button className="aim-action" type="button" onClick={() => world.current?.interact()}>
+          {!!targetName && (aim?.type === 'item' && describe ? (() => {
+            const info = describe(aim.sku);
+            return <div className="aim-pick" role="group" aria-label={`${targetName} 집기`}>
+              <strong>{targetName}</strong>
+              {info.front ? <button type="button" onClick={() => world.current?.interact('front')}><kbd>E</kbd> 앞쪽에서 집기 <small>{info.front}</small></button>
+                : <span className="aim-pick-empty">다 팔렸어요</span>}
+              {info.back && <button type="button" onClick={() => world.current?.interact('back')}><kbd>Q</kbd> 뒤쪽에서 집기 <small>{info.back}</small></button>}
+            </div>;
+          })() : <button className="aim-action" type="button" onClick={() => world.current?.interact()}>
             <kbd>E</kbd> {targetName} <ChevronRight size={15} aria-hidden="true" />
-          </button>}
+          </button>)}
           <div className="movement-pad" role="group" aria-label="매장 이동">
             {pad.map(({ id, label, Icon }) => (
               <button key={id} type="button" className={'move-' + id} aria-label={label}

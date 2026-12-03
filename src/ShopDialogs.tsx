@@ -1,9 +1,8 @@
 import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react';
-import { ArrowLeft, ChevronRight, ReceiptText, X } from 'lucide-react';
+import { ArrowLeft, ReceiptText, X } from 'lucide-react';
 import { pointsText, rateText, won } from '../shared/pricing.ts';
 import labels from './assets/package-labels.webp';
-import { departments, type Department } from './catalog';
-import { shortDate, type Catalog, type Lot, type Product, type Receipt } from './api';
+import { shortDate, type Lot, type Product, type Receipt } from './api';
 
 export function Packaging({ product, className = '' }: { product: Pick<Product, 'art' | 'color' | 'label'>; className?: string }) {
   const style = {
@@ -61,49 +60,6 @@ export function expiryText(lot: Pick<Lot, 'remainingDays' | 'expiryDate'>, long:
   if (long) return '기간 중 유통기한 여유';
   if (lot.remainingDays <= 1) return `${shortDate(lot.expiryDate)}까지 · 오늘이 판매 마지막 날`;
   return `${shortDate(lot.expiryDate)}까지 · 판매 ${lot.remainingDays}일 남음`;
-}
-
-function bestOffer(product: Product) {
-  const lots = product.lots.filter(lot => lot.available > 0);
-  const discount = Math.max(0, ...lots.map(lot => lot.discountRate));
-  const points = Math.max(0, ...lots.map(lot => lot.pointRate));
-  if (discount > 0) return `할인 최대 ${rateText(discount)}`;
-  if (points > 0) return `적립 최대 ${rateText(points)}`;
-  return '';
-}
-
-export function ShelfDialog({ department, catalog, onClose, onInspect }: {
-  department: Department;
-  catalog: Catalog;
-  onClose: () => void;
-  onInspect: (product: Product) => void;
-}) {
-  const zone = departments.find(item => item.id === department)!;
-  const products = catalog.products.filter(product => product.department === department);
-  return (
-    <Dialog title={zone.name} detail="상품을 고르면 유통기한별 재고와 혜택을 볼 수 있어요" onClose={onClose}>
-      {products.length === 0 ? <p className="muted">이 진열대에는 상품이 없어요.</p> : (
-        <ul className="list shelf-list">
-          {products.map(product => {
-            const available = product.lots.reduce((sum, lot) => sum + lot.available, 0);
-            const offer = bestOffer(product);
-            return (
-              <li key={product.id}>
-                <button type="button" className="list-item" onClick={() => onInspect(product)}>
-                  <Packaging product={product} />
-                  <span>
-                    <strong>{product.name}</strong>
-                    <small>{won(product.price)} · 진열 {available}개 · 유통기한 {product.lots.length}종</small>
-                  </span>
-                  <span className="list-trail">{offer && <span className="chip chip--primary chip--small">{offer}</span>}<ChevronRight size={18} aria-hidden="true" /></span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </Dialog>
-  );
 }
 
 export function ReceiptPaper({ receipt }: { receipt: Receipt }) {

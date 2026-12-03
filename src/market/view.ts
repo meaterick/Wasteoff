@@ -29,7 +29,7 @@ const moveKeys: Keys = {
   forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'],
   left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
 };
-const navigationKeys = new Set(Object.values(moveKeys).flat().concat('KeyE', 'ShiftLeft', 'ShiftRight', 'KeyV', 'Space', 'KeyC', 'ControlLeft'));
+const navigationKeys = new Set(Object.values(moveKeys).flat().concat('KeyE', 'KeyQ', 'ShiftLeft', 'ShiftRight', 'KeyV', 'Space', 'KeyC', 'ControlLeft'));
 const reach = 2.80;
 const EYE = 1.63;
 const CROUCH_EYE = 1.12;
@@ -46,6 +46,8 @@ type Options = {
   onInspect: (target: Target) => void;
   onMode: () => void;
   onLost: () => void;
+  /** 상품을 바로 집기(창 없이). front: 앞쪽(먼저 들어온 것), back: 뒤쪽에서 꺼내기 */
+  onPick?: (sku: string, where: 'front' | 'back') => void;
   /** 밖에서 걸어 마트 문 안으로 들어왔을 때(그날 첫 방문 처리용) */
   onEnterStore?: () => void;
   quality?: Quality;
@@ -56,7 +58,7 @@ function targetId(target: Target | null) {
   return target.type === 'item' ? target.sku : target.id;
 }
 
-export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, onMode, onLost, onEnterStore, quality: initialQuality = defaultQuality() }: Options) {
+export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, onMode, onLost, onEnterStore, onPick, quality: initialQuality = defaultQuality() }: Options) {
   // 외장·고성능 GPU를 우선 요청하고, 톤 매핑·환경 반사·그림자·후처리를 GPU에서 처리합니다.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
   renderer.shadowMap.enabled = true;
@@ -104,7 +106,8 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   const world = buildWorld(scene, items, () => { dirty = true; renderer.shadowMap.needsUpdate = true; });
   let others: (OtherShopper & { shownX: number; shownZ: number; shownYaw: number })[] = [];
   let lastPose = { x: NaN, z: NaN, yaw: NaN, at: 0 };
-  const camera = new THREE.PerspectiveCamera(66, 1, .055, 90);
+  // 가까운 면을 너무 작게 잡으면 먼 곳의 겹친 면이 깜빡여서 0.1m로 둡니다(장바구니는 0.5m 앞).
+  const camera = new THREE.PerspectiveCamera(66, 1, .1, 75);
   scene.add(camera);
 
   // 1인칭 손에 든 장바구니(FPS 게임의 무기 자리). 담은 개수만큼 상자가 쌓이고, 걸으면 흔들립니다.
@@ -290,8 +293,10 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     return candidate ? { type: 'area', id: candidate } : null;
   }
 
-  function choose(target = aimed) {
+  function choose(target = aimed, where: 'front' | 'back' = 'front') {
     if (paused || !target) return;
+    // 상품은 창을 띄우지 않고 바로 집습니다(마우스 잠금·이동 유지).
+    if (target.type === 'item' && onPick) { onPick(target.sku, where); return; }
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     keys.clear();
     touch.clear();
@@ -323,17 +328,22 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   let renderedLast = false;
   let checkAt = 0;
   let calm = 0;
+  let slow = 0;
   function adapt(time: number, gap: number) {
     if (renderedLast && gap > 0 && gap < .25) average += (gap - average) * .1;
     if (time < checkAt) return;
     checkAt = time + 1000;
-    if (average > 1 / 42) {
+    // 해상도를 자주 바꾸면 화면이 깜빡이므로, 2초 연속 느릴 때만 낮추고 8초 연속 여유로울 때만 올립니다.
+    if (average > 1 / 40) {
       calm = 0;
+      if (++slow < 2) return;
+      slow = 0;
       if (quality === 'high' && ao.enabled && aoAuto) { ao.enabled = false; aoAuto = false; average = 1 / 50; return; }
       if (scale > minScale()) { scale = Math.max(minScale(), scale - .15); applyRatio(); average = 1 / 50; }
-    } else if (average < 1 / 56 && scale < 1) {
-      if (++calm >= 3) { calm = 0; scale = Math.min(1, scale + .1); applyRatio(); }
-    } else calm = 0;
+    } else if (average < 1 / 57 && scale < 1) {
+      slow = 0;
+      if (++calm >= 8) { calm = 0; scale = Math.min(1, scale + .1); applyRatio(); }
+    } else { calm = 0; slow = 0; }
   }
 
   let aimAt = 0;
@@ -412,6 +422,8 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       onPose({ ...position });
     }
     // 사람 모델이 보이면(3인칭·다른 참가자·직원) 동작을 위해 매 프레임 그립니다.
+    // 사람 보이기 판정은 이번 프레임 시점으로 합니다(지난 프레임 시점이면 화면 끝에서 깜빡임).
+    projectCamera();
     if (world.animate(dt, camera)) dirty = true;
     if (!dirty && !walking && !movingLast && !doorMoving && !othersMoving) { renderedLast = false; return; }
     renderedLast = true;
@@ -455,8 +467,8 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     if (!navigationKeys.has(event.code) || paused) return;
     if (document.activeElement !== canvas && document.activeElement !== document.body && document.pointerLockElement !== canvas) return;
     event.preventDefault();
-    if (event.code === 'KeyE') {
-      if (!event.repeat) choose();
+    if (event.code === 'KeyE' || event.code === 'KeyQ') {
+      if (!event.repeat) choose(aimed, event.code === 'KeyQ' ? 'back' : 'front');
       return;
     }
     if (event.code === 'KeyV') {
@@ -510,12 +522,12 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     drag = undefined;
     if (event.type !== 'pointerup' || distance > 7) return;
     if (document.pointerLockElement === canvas) {
-      choose();
+      choose(aimed, event.shiftKey ? 'back' : 'front');
       return;
     }
     const bounds = canvas.getBoundingClientRect();
     const target = hitAt((event.clientX - bounds.left) * 2 / bounds.width - 1, 1 - (event.clientY - bounds.top) * 2 / bounds.height);
-    if (target) choose(target);
+    if (target) choose(target, event.shiftKey ? 'back' : 'front');
   }
 
   addEventListener('keydown', keyDown);
@@ -535,7 +547,9 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       velocity.x = 0;
       velocity.z = 0;
       dirty = true;
-      pitch = destination === 'freezer' ? -.33 : destination === 'register' ? -.15 : -.052;
+      // 코너로 이동하면 진열된 상품 가운데를 바라보게 합니다(바로 집을 수 있게).
+      pitch = destination === 'freezer' ? -.7 : destination === 'register' ? -.15 : destination === 'entrance' ? -.052
+        : destination === 'fresh' || destination === 'drinks' ? -.2 : -.32;
       clearControls();
       canvas.focus({ preventScroll: true });
     },
@@ -580,7 +594,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       if (held) touch.add(direction);
       else touch.delete(direction);
     },
-    interact() { choose(); },
+    interact(where: 'front' | 'back' = 'front') { choose(aimed, where); },
     setQuality(next: Quality) { quality = next; applyQuality(); },
     /** 미니맵용 현재 위치 */
     pose() { return { x: position.x, z: position.z, yaw: position.yaw }; },

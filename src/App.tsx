@@ -3,8 +3,8 @@ import {
   BottleWine, CalendarDays, ChevronRight, Coins, DoorOpen, Flame, History, Home, KeyRound, Leaf, ListChecks, LogOut, Minus, Package, Plus, ShoppingBasket,
   MapPin, Snowflake, Store as StoreIcon, Wallet, Wifi, WifiOff,
 } from 'lucide-react';
-import { policyName, pointsText, won } from '../shared/pricing.ts';
-import { api, ApiError, dateLabel, openStream, type Catalog, type Lot, type OpenExperiment, type ParticipantState, type Product, type Receipt } from './api';
+import { policyName, pointsText, rateText, won } from '../shared/pricing.ts';
+import { api, ApiError, dateLabel, openStream, shortDate, type Catalog, type Lot, type OpenExperiment, type ParticipantState, type Product, type Receipt } from './api';
 import { ExperimentChooser } from './ExperimentChooser';
 import { Timeline } from './Timeline';
 import { departments, toItem, type Department, type Destination } from './catalog';
@@ -15,8 +15,7 @@ import type { CameraMode } from './market/view';
 import type { ShelfTag } from './market/textures';
 import type { OtherShopper, Target } from './market/world';
 import { CheckoutCounter } from './Checkout';
-import { PickDialog } from './Pick';
-import { HistoryDialog, Packaging, ShelfDialog, expiryText } from './ShopDialogs';
+import { HistoryDialog, Packaging, expiryText } from './ShopDialogs';
 import { ThemeToggle } from './ThemeToggle';
 import type { Navigation } from './WalkStage';
 
@@ -24,8 +23,6 @@ const WalkStage = lazy(() => import('./WalkStage'));
 const departmentIcon: Record<Department, typeof Snowflake> = { drinks: BottleWine, fresh: Snowflake, rescue: Leaf, noodles: Flame, snacks: Package, freezer: Snowflake };
 
 type Panel =
-  | { kind: 'shelf'; department: Department }
-  | { kind: 'item'; productId: number }
   | { kind: 'checkout'; receipt?: Receipt }
   | { kind: 'history'; receipts?: Receipt[] };
 
@@ -127,14 +124,10 @@ export default function App() {
   })), [catalog]);
 
   const inspect = useCallback((target: Target) => {
-    if (target.type === 'item') {
-      const product = catalog?.products.find(item => item.sku === target.sku);
-      if (product) setPanel({ kind: 'item', productId: product.id });
-    } else if (target.id === 'register') {
+    if (target.type === 'area' && target.id === 'register') {
       setPanel({ kind: 'checkout' });
-    } else if (target.id !== 'entrance') {
-      setPanel({ kind: 'shelf', department: target.id });
     }
+    // 진열대 전체를 겨눴을 때는 창을 띄우지 않습니다(상품을 겨눠 E/Q로 바로 집기).
   }, [catalog]);
 
   const lastPose = useRef<{ x: number; z: number; yaw: number }>();
@@ -208,7 +201,6 @@ export default function App() {
   const inside = shopping && state.visitedToday && !!catalog;
   const cartCount = state.cart.reduce((sum, line) => sum + line.quantity, 0);
   const cartTotal = state.cart.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
-  const product = panel?.kind === 'item' ? catalog?.products.find(item => item.id === panel.productId) : undefined;
 
   async function run<T>(work: () => Promise<T>) {
     if (busy) return undefined;
@@ -232,15 +224,36 @@ export default function App() {
     });
   }
 
+  // 진열대에서 바로 집기: 앞쪽 = 유통기한이 가장 가까운 묶음, 뒤쪽 = 가장 먼 묶음(실제 진열처럼)
+  function shelfLots(sku: string) {
+    const product = catalog?.products.find(item => item.sku === sku);
+    const lots = (product?.lots ?? []).filter(lot => lot.available > 0).sort((a, b) => a.expiryDay - b.expiryDay);
+    return { product, front: lots[0], back: lots.length > 1 && lots[lots.length - 1].expiryDay !== lots[0].expiryDay ? lots[lots.length - 1] : undefined };
+  }
+  const lotText = (product: Product, lot: Lot) => `${product.perishable ? `${shortDate(lot.expiryDate)}까지 · ` : ''}${won(lot.unitPrice)}`
+    + (lot.discountRate > 0 ? ` · 할인 ${rateText(lot.discountRate)}` : lot.pointRate > 0 ? ` · 적립 ${rateText(lot.pointRate)}` : '');
+  function describe(sku: string) {
+    const { product, front, back } = shelfLots(sku);
+    return { front: product && front ? lotText(product, front) : undefined, back: product && back ? lotText(product, back) : undefined };
+  }
+  function pick(sku: string, where: 'front' | 'back') {
+    const { product, front, back } = shelfLots(sku);
+    const lot = where === 'back' ? back ?? front : front;
+    if (!product || !lot) { notify('다 팔렸어요.'); return; }
+    void changeCart(lot, 1).then(ok => ok && notify(`바구니에 담았어요 · ${product.name} (${lotText(product, lot)})`));
+  }
+
   async function changeCart(lot: Lot, delta: number) {
-    await run(async () => {
+    return (await run(async () => {
       const result = await api<{ quantity: number; state: ParticipantState }>('POST', '/api/cart', { lotId: lot.id, delta });
       setState(result.state);
       setCatalog(current => current && {
         ...current,
-        products: current.products.map(item => ({ ...item, lots: item.lots.map(entry => entry.id === lot.id ? { ...entry, inMyCart: result.quantity } : entry) })),
+        // 내가 담은 만큼 진열 수량도 바로 줄입니다(다음에 집을 묶음을 바로 고르기 위해).
+        products: current.products.map(item => ({ ...item, lots: item.lots.map(entry => entry.id === lot.id ? { ...entry, inMyCart: result.quantity, available: Math.max(0, entry.available - (result.quantity - entry.inMyCart)) } : entry) })),
       });
-    });
+      return true;
+    })) === true;
   }
 
   async function pay(pointsToUse: number, key: string) {
@@ -281,7 +294,6 @@ export default function App() {
   function visit(destination: Destination) {
     setNavigation(previous => ({ destination, sequence: (previous?.sequence ?? 0) + 1 }));
     if (destination === 'register') setPanel({ kind: 'checkout' });
-    else if (destination !== 'entrance') setPanel({ kind: 'shelf', department: destination });
   }
 
   function closePanel() {
@@ -293,10 +305,6 @@ export default function App() {
 
   const dialogs = (
     <>
-      {catalog && panel?.kind === 'shelf' && <ShelfDialog department={panel.department} catalog={catalog} onClose={closePanel}
-        onInspect={item => setPanel({ kind: 'item', productId: item.id })} />}
-      {product && <PickDialog product={product} busy={busy} onClose={closePanel} onChange={(lot, delta) => void changeCart(lot, delta)}
-        onBack={() => setPanel({ kind: 'shelf', department: toItem(product).department })} />}
       {catalog && panel?.kind === 'checkout' && <CheckoutCounter state={state} catalog={catalog} busy={busy} receipt={panel.receipt}
         onClose={closePanel} onPay={pay} onRemove={lotId => {
           const lot = catalog.products.flatMap(item => item.lots).find(entry => entry.id === lotId);
@@ -340,7 +348,7 @@ export default function App() {
               mode={mode} onMode={setMode} onInspect={inspect} inventory={inventory}
               carrying={cartCount > 0} clock={`${experiment.period}기간 ${experiment.day}일차 · ${dateLabel(experiment.date)}`}
               paused={!!panel} navigation={navigation} immersive
-              outside={!entered} onEnterStore={() => { if (!busy) void enter(); }}
+              outside={!entered} onEnterStore={() => { if (!busy) void enter(); }} onPick={pick} describe={describe}
               hud={{ budget: won(state.budget.left), points: pointsText(state.points.usable), cartCount, cartTotal: won(cartTotal) }}
               menuExtra={<>
                 <button type="button" role="menuitem" onClick={() => void openHistory()}><History size={16} /> 구매 내역</button>
@@ -462,7 +470,7 @@ export default function App() {
                   mode={mode} onMode={setMode} onInspect={inspect} inventory={inventory}
                   carrying={cartCount > 0} clock={`${experiment.period}기간 ${experiment.day}일차 · ${dateLabel(experiment.date)}`}
                   paused={!!panel} navigation={navigation}
-                  hud={{ budget: won(state.budget.left), points: pointsText(state.points.usable), cartCount, cartTotal: won(cartTotal) }} />
+                  hud={{ budget: won(state.budget.left), points: pointsText(state.points.usable), cartCount, cartTotal: won(cartTotal) }}  onPick={pick} describe={describe} />
               </Suspense>
             </section>
 
