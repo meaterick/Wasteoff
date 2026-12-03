@@ -17,7 +17,8 @@ function linkedId() {
 
 const closed = (item: PublicExperiment) => item.status === 'completed' || (!!item.endAt && Date.parse(item.endAt) < Date.now());
 
-export function Participate({ onJoined }: { onJoined: (state: ParticipantState) => void }) {
+/** auto=false: 나가기를 누른 뒤에는 바로 다시 들어가지 않고 첫 화면(실험 고르기)을 보여 줍니다. */
+export function Participate({ onJoined, auto = true }: { onJoined: (state: ParticipantState) => void; auto?: boolean }) {
   const [list, setList] = useState<PublicExperiment[]>();
   const [ended, setEnded] = useState<PublicExperiment>();
   const [error, setError] = useState('');
@@ -43,7 +44,7 @@ export function Participate({ onJoined }: { onJoined: (state: ParticipantState) 
     setError('');
     const id = linkedId();
     if (id) {
-      api<PublicExperiment>('GET', `/api/public/experiments/${id}`).then(item => { setList([item]); void join(item); })
+      api<PublicExperiment>('GET', `/api/public/experiments/${id}`).then(item => { setList([item]); if (auto || closed(item)) void join(item); })
         .catch(reason => { setError(reason instanceof Error ? reason.message : '실험을 불러오지 못했어요.'); setList([]); });
     } else {
       api<PublicExperiment[]>('GET', '/api/public/experiments').then(items => {
@@ -51,6 +52,7 @@ export function Participate({ onJoined }: { onJoined: (state: ParticipantState) 
         // 참여 중이거나 열린 실험이 하나뿐이면 고르지 않고 바로 들어갑니다.
         const open = items.filter(item => !closed(item));
         const resume = items.find(item => item.joinedAs && !closed(item));
+        if (!auto) return;
         if (resume) void join(resume);
         else if (open.length === 1) void join(open[0]);
       }).catch(() => { setError('실험 목록을 불러오지 못했어요. 새로고침해 주세요.'); setList([]); });
@@ -74,11 +76,12 @@ export function Participate({ onJoined }: { onJoined: (state: ParticipantState) 
         </>}
 
         {!waiting && !ended && !error && <>
-          <h1>참여할 실험</h1>
+          <h1>{auto ? '참여할 실험' : '장보기에서 나왔어요'}</h1>
+          {!auto && <p className="muted">다시 들어가면 하던 곳부터 이어서 해요.</p>}
           {choices.length === 0 ? <p className="muted">지금 참여할 수 있는 실험이 없어요. 받은 링크로 다시 들어와 주세요.</p> : (
             <ul className="chooser-list">
               {choices.map(item => <li key={item.id}><button type="button" className="chooser-item" onClick={() => void join(item)}>
-                <span className="chooser-main"><strong>{item.survey.title || item.name}</strong><small>약 {item.survey.minutes}분{item.joinedAs ? ' · 이어서 하기' : ''}</small></span>
+                <span className="chooser-main"><strong>{item.survey.title || item.name}</strong><small>{item.joinedAs ? '이어서 하기' : `약 ${item.survey.minutes}분 · 시작하기`}</small></span>
               </button></li>)}
             </ul>
           )}

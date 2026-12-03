@@ -5,7 +5,7 @@ import { createCore } from '../server/core.ts';
 import { DurableStore } from './durableStore.ts';
 
 /** 배포 확인용 표시. 응답 헤더 x-worker-build(Worker)·x-hub-build(Durable Object)로 어느 코드가 도는지 봅니다. */
-const BUILD = '2026-12-03-perf';
+const BUILD = '2026-12-03-leave';
 
 export interface Env {
   ASSETS: Fetcher;

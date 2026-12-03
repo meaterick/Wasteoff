@@ -27,8 +27,19 @@ type Panel =
   | { kind: 'checkout'; receipt?: Receipt }
   | { kind: 'history'; receipts?: Receipt[] };
 
+// 나가기를 눌렀는지(이 탭에서만 기억). 새로고침해도 곧바로 다시 들어가지 않게 합니다.
+const LEFT_KEY = 'wo_left';
+function readLeft() {
+  try { return sessionStorage.getItem(LEFT_KEY) === '1'; } catch { return false; }
+}
+
 export default function App() {
   const [state, setState] = useState<ParticipantState | null>();
+  const [left, setLeft] = useState(readLeft);
+  function markLeft(value: boolean) {
+    setLeft(value);
+    try { if (value) sessionStorage.setItem(LEFT_KEY, '1'); else sessionStorage.removeItem(LEFT_KEY); } catch { /* 저장 못 해도 이 화면에서는 동작 */ }
+  }
   const [choosing, setChoosing] = useState<OpenExperiment[]>();
   const [loadError, setLoadError] = useState('');
   const [sheet, setSheet] = useState<'mission' | 'cart' | 'go'>();
@@ -160,19 +171,20 @@ export default function App() {
 
   if (choosing) return <ExperimentChooser experiments={choosing}
     onEnter={async id => { const next = await api<ParticipantState>('POST', '/api/enter', { experimentId: id }); setCatalog(undefined); setChoosing(undefined); setState(next); void refresh(); }}
-    onLogout={() => void api('POST', '/api/logout', {}).finally(() => { setChoosing(undefined); setState(null); })} />;
+    onLogout={() => void api('POST', '/api/logout', {}).finally(() => { markLeft(true); setChoosing(undefined); setState(null); })} />;
   if (state === undefined && loadError) return (
     <main className="login-screen" id="main">
       <section className="card login-card" role="alert">
         <h1>화면을 불러오지 못했어요</h1>
         <p className="muted">{loadError}</p>
         <button type="button" className="btn btn-primary btn-block" onClick={() => { setLoadError(''); void refresh(); }}>다시 시도</button>
-        <button type="button" className="btn btn-outline btn-block" onClick={() => void api('POST', '/api/logout', {}).finally(() => { setLoadError(''); setState(null); })}>로그아웃하고 다시 로그인</button>
+        <button type="button" className="btn btn-outline btn-block" onClick={() => void api('POST', '/api/logout', {}).finally(() => { markLeft(true); setLoadError(''); setState(null); })}>처음 화면으로</button>
       </section>
     </main>
   );
   if (state === undefined) return <main className="login-screen" id="main"><p role="status" className="loading">불러오는 중…</p></main>;
-  if (state === null) return <Participate onJoined={next => {
+  if (state === null) return <Participate auto={!left} onJoined={next => {
+    markLeft(false);
     setState(next);
     // 기간이 열려 있으면 바로 장보기 시계를 시작합니다(시작 버튼 한 번 줄이기).
     if (next.solo?.canStart) void api<ParticipantState>('POST', '/api/clock', { action: 'start' }).then(setState).finally(() => void refresh());
@@ -250,6 +262,7 @@ export default function App() {
 
   async function logout() {
     await api('POST', '/api/logout', {}).catch(() => undefined);
+    markLeft(true);
     setState(null);
     setCatalog(undefined);
     setPanel(undefined);
@@ -319,7 +332,7 @@ export default function App() {
               menuExtra={<>
                 <button type="button" role="menuitem" onClick={() => void openHistory()}><History size={16} /> 구매 내역</button>
                 <button type="button" role="menuitem" onClick={() => void api<OpenExperiment[]>('GET', '/api/experiments').then(setChoosing)}><ListChecks size={16} /> 실험 목록</button>
-                <button type="button" role="menuitem" onClick={() => void logout()}><LogOut size={16} /> 로그아웃</button>
+                <button type="button" role="menuitem" onClick={() => void logout()}><LogOut size={16} /> 나가기</button>
               </>} />
           </Suspense>
         </main>
@@ -390,7 +403,7 @@ export default function App() {
             <ThemeToggle />
             <button type="button" className="icon-btn" title="구매 내역" aria-label="구매 내역" onClick={() => void openHistory()}><History /></button>
             <span className="account-chip" title="참가자 코드"><span className="avatar" aria-hidden="true">{state.participant.code.slice(0, 1)}</span><span>{state.participant.code}</span></span>
-            <button type="button" className="icon-btn" title="로그아웃" aria-label="로그아웃" onClick={() => void logout()}><LogOut /></button>
+            <button type="button" className="icon-btn" title="나가기" aria-label="나가기" onClick={() => void logout()}><LogOut /></button>
           </div>
         </div>
       </header>

@@ -25,7 +25,7 @@ export function ExperimentChooser({ experiments, onEnter, onLogout }: { experime
   }
   return (
     <main className="login-screen" id="main">
-      <div className="login-theme"><ThemeToggle /> <button type="button" className="icon-btn" aria-label="로그아웃" onClick={onLogout}><LogOut /></button></div>
+      <div className="login-theme"><ThemeToggle /> <button type="button" className="icon-btn" aria-label="나가기" title="나가기" onClick={onLogout}><LogOut /></button></div>
       <section className="card chooser" aria-labelledby="chooser-title">
         <span className="brand-mark brand-mark--large"><Leaf size={24} aria-hidden="true" /></span>
         <h1 id="chooser-title">참여할 실험을 고르세요</h1>

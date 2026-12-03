@@ -304,7 +304,10 @@ kbd { display: inline-grid; place-items: center; min-width: 1.4rem; height: 1.4r
 .immersive .camera-group > button, .immersive .scene-tools > button, .immersive .quality-select select { color: #c4cad2; }
 .immersive .camera-group > button[aria-pressed="true"] { background: rgba(255, 255, 255, .14); color: #fff; }
 .immersive .camera-group > button:hover:not([aria-pressed="true"]):not(:disabled), .immersive .scene-tools > button:hover { background: rgba(255, 255, 255, .1); color: #fff; }
-.immersive .quality-select option { color: #1f2328; }
+.immersive select, .imm-menu-row select { color-scheme: dark; }
+select option { background-color: var(--surface); color: var(--text); }
+/* 펼친 목록은 운영체제가 그려서 글자·배경을 둘 다 정해야 어느 기기에서나 보입니다. */
+.immersive select option, .imm-menu-row select option { background-color: #1f2328; color: #e6e9ed; }
 @media (max-width: 720px) {
   .imm-mission { top: 262px; bottom: auto; max-height: calc(100% - 420px); }
   .imm-cart { top: auto; bottom: 72px; max-height: 40%; }
