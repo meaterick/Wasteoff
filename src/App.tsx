@@ -192,7 +192,13 @@ export default function App() {
   }} />;
   // 장보기를 마치면 사후 설문 → 완료 코드
   if (state.experiment.status === 'completed' && state.survey?.enabled) return (
-    <main className="participate" id="main"><Finish state={state} onState={setState} /></main>
+    <main className="participate" id="main">
+      <Finish state={state} onState={setState} />
+      <nav className="finish-links" aria-label="다른 곳으로">
+        <button type="button" className="btn btn-text" onClick={() => void logout()}><LogOut size={16} aria-hidden="true" /> 나가기</button>
+        <a className="btn btn-text" href="/operator"><KeyRound size={16} aria-hidden="true" /> 운영자 로그인</a>
+      </nav>
+    </main>
   );
 
   const { experiment } = state;

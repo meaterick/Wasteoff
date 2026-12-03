@@ -28,7 +28,7 @@ export const postQuestions: Question[] = [
   { id: 'intention', type: 'scale', label: '실제 마트에서 이런 혜택이 있으면 임박 상품을 더 살 것 같다', min: 1, max: 7, left: '전혀 아니다', right: '매우 그렇다', required: true },
   { id: 'wasteConcern', type: 'scale', label: '장을 볼 때 음식물 쓰레기(폐기)를 줄이는 것을 생각했다', min: 1, max: 7, left: '전혀 아니다', right: '매우 그렇다', required: true },
   { id: 'preferred', type: 'choice', label: '같은 금액이라면 어느 쪽을 더 좋아하나요?', options: ['즉시 할인', '포인트 적립', '상관없다'], required: true },
-  { id: 'comment', type: 'text', label: '하고 싶은 말이 있으면 적어 주세요(선택)', maxLength: 500 },
+  { id: 'comment', type: 'text', label: '하고 싶은 말이 있으면 적어 주세요', maxLength: 500 },
 ];
 
 export const questionsFor = (stage: Stage) => (stage === 'pre' ? preQuestions : postQuestions);
