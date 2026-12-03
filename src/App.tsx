@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BottleWine, CalendarDays, ChevronRight, Coins, DoorOpen, Flame, History, Leaf, ListChecks, LogOut, Minus, Package, Plus, ShoppingBasket,
+  BottleWine, CalendarDays, ChevronRight, Coins, DoorOpen, Flame, History, KeyRound, Leaf, ListChecks, LogOut, Minus, Package, Plus, ShoppingBasket,
   MapPin, Snowflake, Store as StoreIcon, Wallet, Wifi, WifiOff,
 } from 'lucide-react';
 import { policyName, pointsText, won } from '../shared/pricing.ts';
@@ -333,6 +333,7 @@ export default function App() {
                 <button type="button" role="menuitem" onClick={() => void openHistory()}><History size={16} /> 구매 내역</button>
                 <button type="button" role="menuitem" onClick={() => void api<OpenExperiment[]>('GET', '/api/experiments').then(setChoosing)}><ListChecks size={16} /> 실험 목록</button>
                 <button type="button" role="menuitem" onClick={() => void logout()}><LogOut size={16} /> 나가기</button>
+                <a role="menuitem" href="/operator" className="imm-menu-link"><KeyRound size={16} /> 운영자 로그인</a>
               </>} />
           </Suspense>
         </main>
@@ -400,6 +401,7 @@ export default function App() {
           <span className="appbar-spacer" />
           <div className="appbar-actions">
             <button type="button" className="btn btn-text" onClick={() => void api<OpenExperiment[]>('GET', '/api/experiments').then(setChoosing)}>실험 목록</button>
+            <a className="btn btn-text" href="/operator"><KeyRound size={16} aria-hidden="true" /> 운영자</a>
             <ThemeToggle />
             <button type="button" className="icon-btn" title="구매 내역" aria-label="구매 내역" onClick={() => void openHistory()}><History /></button>
             <span className="account-chip" title="참가자 코드"><span className="avatar" aria-hidden="true">{state.participant.code.slice(0, 1)}</span><span>{state.participant.code}</span></span>

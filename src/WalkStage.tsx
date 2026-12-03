@@ -158,7 +158,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
     <div className={'walk-stage' + (fullscreen ? ' walk-stage--game' : '') + (immersive ? ' walk-stage--immersive' : '')} ref={viewport} data-camera={mode}>
       <canvas className="walk-canvas" tabIndex={failed ? -1 : 0} ref={canvas} hidden={failed}
         aria-label="3D 매장. 매장을 선택한 뒤 WASD로 이동하고 E로 상호작용하세요." />
-      {immersive && !failed && !gameMenu && <div className="imm-menu-wrap">
+      {immersive && !failed && (!gameMenu || paused) && <div className="imm-menu-wrap">
         <button type="button" className="imm-icon" aria-label="메뉴" aria-expanded={menu} onClick={() => setMenu(!menu)}><Menu /></button>
         {menu && <div className="imm-menu-pop" role="menu" onClick={() => setMenu(false)}>
           <button type="button" role="menuitem" onClick={() => onMode(mode === 'first' ? 'third' : 'first')}>{mode === 'first' ? <UserRound size={16} /> : <Camera size={16} />} {mode === 'first' ? '3인칭으로 보기' : '1인칭으로 보기'}</button>

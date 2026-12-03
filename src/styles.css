@@ -357,7 +357,7 @@ select option { background-color: var(--surface); color: var(--text); }
 .imm-menu-wrap { position: absolute; top: 14px; right: 16px; z-index: 5; }
 .imm-menu-wrap > .imm-icon { width: 42px; height: 42px; background: rgba(10, 14, 19, .74); border: 1px solid rgba(255, 255, 255, .08); border-radius: 8px; }
 .imm-menu-pop { position: absolute; right: 0; top: 48px; min-width: 210px; display: grid; padding: 6px; border-radius: 8px; background: rgba(16, 21, 27, .94); border: 1px solid rgba(255, 255, 255, .1); box-shadow: 0 12px 32px rgba(0, 0, 0, .45); }
-.imm-menu-pop > button, .imm-menu-row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #e6e9ed; font-size: .8125rem; font-weight: 600; text-align: left; }
+.imm-menu-pop > button, .imm-menu-pop > a, .imm-menu-row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #e6e9ed; font-size: .8125rem; font-weight: 600; text-align: left; }
 .imm-menu-pop > button:hover, .imm-menu-row:hover { background: rgba(255, 255, 255, .08); }
 .imm-menu-row select, .imm-menu-row input[type="range"] { margin-left: auto; background: transparent; color: #e6e9ed; border: 1px solid rgba(255, 255, 255, .2); border-radius: 4px; padding: 2px 4px; font-size: .75rem; }
 
@@ -419,7 +419,8 @@ select option { background-color: var(--surface); color: var(--text); }
 .imm-pause-primary:hover { filter: brightness(1.08); }
 .imm-pause-note { margin: 0; text-align: center; color: #f2c36b; font-size: .75rem; }
 .imm-pause-list { display: grid; gap: 2px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, .08); }
-.imm-pause-list > button { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #e6e9ed; font-size: .8125rem; font-weight: 600; text-align: left; cursor: pointer; }
-.imm-pause-list > button:hover { background: rgba(255, 255, 255, .08); }
+.imm-pause-list > button, .imm-pause-list > a, .imm-menu-pop > a { text-decoration: none; }
+.imm-pause-list > button, .imm-pause-list > a { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #e6e9ed; font-size: .8125rem; font-weight: 600; text-align: left; cursor: pointer; }
+.imm-pause-list > a:hover, .imm-menu-pop > a:hover, .imm-pause-list > button:hover { background: rgba(255, 255, 255, .08); }
 .imm-menu-row input[type="range"] { width: 110px; padding: 0; border: 0; accent-color: var(--brand, #1a73e8); }
 .imm-menu-row output { min-width: 2.2em; text-align: right; color: #a9b1ba; font-size: .75rem; }
