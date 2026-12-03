@@ -427,3 +427,75 @@ select option { background-color: var(--surface); color: var(--text); }
 
 /* 실험을 마친 화면 아래: 나가기·운영자 로그인 */
 .finish-links { display: flex; justify-content: center; gap: 8px; margin-top: 12px; }
+
+/* 계산대(POS): 왼쪽 계산대 화면(스캔 목록), 오른쪽 결제(받을 금액·포인트·카드 대기), 결제 뒤 영수증 출력 */
+.pos { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; padding: 16px 20px 20px; }
+.pos-screen { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 340px; max-height: 60dvh; border-radius: 10px; background: #111820; color: #e8edf2; border: 6px solid #2a323b; box-shadow: inset 0 0 24px rgba(0, 0, 0, .5); overflow: hidden; }
+.pos-head { display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; background: #1b2530; color: #8fd3a8; font: 700 .75rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .02em; }
+.pos-head span { display: inline-flex; align-items: center; gap: 4px; }
+.pos-lines { list-style: none; margin: 0; padding: 6px 8px; overflow-y: auto; display: grid; align-content: start; gap: 2px; }
+.pos-lines li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px dashed rgba(255, 255, 255, .08); animation: pos-in .18s ease-out; }
+@keyframes pos-in { from { background: rgba(143, 211, 168, .22); } to { background: transparent; } }
+.pos-pack { width: 28px; height: 28px; font-size: 6px; }
+.pos-name { display: grid; min-width: 0; }
+.pos-name b { font-size: .8125rem; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pos-name small { color: #9aa6b2; font-size: .6875rem; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pos-tag { font-style: normal; font-weight: 700; padding: 0 5px; border-radius: 3px; }
+.pos-tag s { font-weight: 500; opacity: .7; margin-left: 2px; }
+.pos-tag--discount { background: rgba(240, 92, 80, .2); color: #ff9d93; }
+.pos-tag--points { background: rgba(93, 156, 236, .2); color: #9cc4ff; }
+.pos-lines li > b { font-size: .875rem; }
+.pos-void { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 4px; background: transparent; color: #e8edf2; cursor: pointer; }
+.pos-void:hover { background: rgba(255, 255, 255, .1); }
+.pos-sum { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 10px 14px; background: #0b1117; border-top: 1px solid rgba(255, 255, 255, .08); color: #ff9d93; font-size: .75rem; }
+.pos-sum strong { margin-left: auto; color: #8fd3a8; font: 800 1.5rem/1.1 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.pos-sum strong small { font-size: .75rem; color: #9aa6b2; font-family: inherit; }
+.pos-skip { position: absolute; right: 10px; bottom: 58px; padding: 4px 10px; border: 1px solid rgba(255, 255, 255, .25); border-radius: 999px; background: rgba(17, 24, 32, .9); color: #e8edf2; font-size: .75rem; cursor: pointer; }
+.pos-pay { display: grid; align-content: start; gap: 14px; transition: opacity .2s; }
+.pos-pay--wait { opacity: .55; }
+.pos-due { display: grid; gap: 2px; padding: 14px 16px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+.pos-due small { color: var(--text-2); font-weight: 650; }
+.pos-due b { font-size: 2rem; font-weight: 800; letter-spacing: -.02em; }
+.pos-due span { color: var(--text-2); font-size: .8125rem; }
+.pos-points { display: grid; gap: 8px; }
+.pos-points > span { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; font-size: .875rem; }
+.pos-points small { color: var(--text-3); font-weight: 500; }
+.pos-points .segmented { width: 100%; }
+.pos-points .segmented > button { flex: 1; }
+.pos-points .segmented > button[aria-pressed="true"] { background: var(--brand); color: #fff; }
+.pos-note { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-2); font-size: .8125rem; }
+.pos-card { display: grid; gap: 10px; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
+.pos-card:disabled { cursor: not-allowed; }
+.pos-card-face { position: relative; display: grid; align-content: end; gap: 2px; height: 128px; padding: 14px 16px; border-radius: 12px; background: linear-gradient(135deg, #2b5545, #17332a 60%, #0e231c); color: #eaf4ee; box-shadow: 0 10px 24px rgba(0, 0, 0, .25); transition: transform .3s ease; }
+.pos-card:not(:disabled):hover .pos-card-face { transform: translateY(-4px) rotate(-1deg); }
+.pos-card--reading .pos-card-face { animation: pos-tap 1.2s ease-in-out infinite; }
+@keyframes pos-tap { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px) scale(.98); box-shadow: 0 0 0 4px rgba(143, 211, 168, .5); } }
+.pos-card-chip { position: absolute; left: 16px; top: 18px; width: 34px; height: 26px; border-radius: 5px; background: linear-gradient(135deg, #e8cf8a, #b8954a); }
+.pos-card-nfc { position: absolute; left: 58px; top: 22px; transform: rotate(90deg); opacity: .8; }
+.pos-card-name { font-weight: 750; font-size: .875rem; }
+.pos-card-balance { font-size: .75rem; opacity: .85; }
+.pos-card-action { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; border-radius: 8px; background: var(--brand); color: #fff; font-weight: 750; }
+.pos-card:disabled .pos-card-action { background: var(--surface-3); color: var(--text-3); }
+.pos-card--reading .pos-card-action { background: #2b5545; color: #fff; }
+.pos-empty { display: grid; justify-items: center; gap: 12px; padding: 28px 20px; text-align: center; color: var(--text-2); }
+.pos-empty > svg { width: 36px; height: 36px; }
+.pos-done { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; padding: 16px 20px 20px; align-items: start; }
+.pos-printer { display: grid; justify-items: center; }
+.pos-slot { width: 92%; height: 10px; border-radius: 5px; background: #2a323b; }
+.pos-paper { width: 86%; margin-top: -4px; overflow: hidden; animation: pos-print 1.6s steps(14) both; }
+@keyframes pos-print { from { max-height: 0; } to { max-height: 900px; } }
+.pos-paper .receipt { box-shadow: 0 6px 16px rgba(0, 0, 0, .12); }
+.pos-done-side { display: grid; gap: 12px; }
+.pos-approved { display: grid; justify-items: center; gap: 4px; padding: 16px; border-radius: 10px; background: color-mix(in srgb, var(--success, #1e8e3e) 12%, transparent); color: var(--success, #1e8e3e); text-align: center; }
+.pos-approved svg { width: 36px; height: 36px; animation: pos-pop .4s ease-out; }
+.pos-approved strong { font-size: 1.125rem; }
+.pos-approved span { color: var(--text-2); font-size: .8125rem; }
+@keyframes pos-pop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@media (max-width: 720px) {
+  .pos, .pos-done { grid-template-columns: 1fr; padding: 12px; }
+  .pos-screen { min-height: 220px; max-height: 38dvh; }
+  .pos-card-face { height: 96px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pos-paper, .pos-card--reading .pos-card-face, .pos-approved svg, .pos-lines li { animation: none; }
+}

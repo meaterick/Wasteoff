@@ -8,13 +8,14 @@ import { api, ApiError, dateLabel, openStream, type Catalog, type Lot, type Open
 import { ExperimentChooser } from './ExperimentChooser';
 import { Timeline } from './Timeline';
 import { departments, toItem, type Department, type Destination } from './catalog';
-import { DayStrip, EntryCard, MissionCard, PolicyBanner, SoloClock, SoloGate, Stat, TodayDeals, Waiting } from './HomeScreens';
+import { DayStrip, EntryCard, PolicyBanner, SoloClock, SoloGate, Stat, TodayDeals, Waiting } from './HomeScreens';
 import { Finish } from './Finish';
 import { Participate } from './Participate';
 import type { CameraMode } from './market/view';
 import type { ShelfTag } from './market/textures';
 import type { OtherShopper, Target } from './market/world';
-import { CheckoutDialog, HistoryDialog, ItemDialog, Packaging, ShelfDialog, expiryText } from './ShopDialogs';
+import { CheckoutCounter } from './Checkout';
+import { HistoryDialog, ItemDialog, Packaging, ShelfDialog, expiryText } from './ShopDialogs';
 import { ThemeToggle } from './ThemeToggle';
 import type { Navigation } from './WalkStage';
 
@@ -42,7 +43,7 @@ export default function App() {
   }
   const [choosing, setChoosing] = useState<OpenExperiment[]>();
   const [loadError, setLoadError] = useState('');
-  const [sheet, setSheet] = useState<'mission' | 'cart' | 'go'>();
+  const [sheet, setSheet] = useState<'cart' | 'go'>();
   const [catalog, setCatalog] = useState<Catalog>();
   const [panel, setPanel] = useState<Panel>();
   const [mode, setMode] = useState<CameraMode>('first');
@@ -242,12 +243,14 @@ export default function App() {
   }
 
   async function pay(pointsToUse: number, key: string) {
-    await run(async () => {
+    const ok = await run(async () => {
       const result = await api<{ receipt: Receipt; state: ParticipantState }>('POST', '/api/checkout', { pointsToUse, idempotencyKey: key });
       setState(result.state);
-      setCatalog(await api<Catalog>('GET', '/api/catalog'));
       setPanel({ kind: 'checkout', receipt: result.receipt });
+      setCatalog(await api<Catalog>('GET', '/api/catalog'));
+      return true;
     });
+    return ok === true;
   }
 
   async function clockAction(action: string, speed?: number) {
@@ -286,7 +289,6 @@ export default function App() {
   }
 
   const names = new Map(catalog?.products.map(item => [item.id, item]));
-  const mission = state.mission;
 
   const dialogs = (
     <>
@@ -294,8 +296,11 @@ export default function App() {
         onInspect={item => setPanel({ kind: 'item', productId: item.id })} />}
       {product && <ItemDialog product={product} busy={busy} onClose={closePanel} onChange={(lot, delta) => void changeCart(lot, delta)}
         onBack={() => setPanel({ kind: 'shelf', department: toItem(product).department })} />}
-      {catalog && panel?.kind === 'checkout' && <CheckoutDialog state={state} catalog={catalog} busy={busy} receipt={panel.receipt}
-        onClose={closePanel} onPay={(points, key) => void pay(points, key)} />}
+      {catalog && panel?.kind === 'checkout' && <CheckoutCounter state={state} catalog={catalog} busy={busy} receipt={panel.receipt}
+        onClose={closePanel} onPay={pay} onRemove={lotId => {
+          const lot = catalog.products.flatMap(item => item.lots).find(entry => entry.id === lotId);
+          if (lot) void changeCart(lot, -1);
+        }} />}
       {panel?.kind === 'history' && <HistoryDialog receipts={panel.receipts} onClose={closePanel} />}
       <div className={'snackbar' + (notice ? ' snackbar--shown' : '')} role="status" aria-live="polite">{notice}</div>
     </>
@@ -347,11 +352,6 @@ export default function App() {
         <Timeline state={state} busy={busy} onAction={clockAction} />
 
         <div className="imm-corner imm-corner--left">
-          {mission && <div className="imm-pop-wrap">
-            <button type="button" className="imm-chip" aria-expanded={sheet === 'mission'} onClick={() => setSheet(sheet === 'mission' ? undefined : 'mission')}>
-              <ListChecks size={16} aria-hidden="true" /> 미션 <b className="tabular">{mission.fulfilled}/{mission.required}</b></button>
-            {sheet === 'mission' && <div className="imm-pop imm-pop--up"><MissionCard state={state} catalog={catalog} compact /></div>}
-          </div>}
           <div className="imm-pop-wrap">
             <button type="button" className="imm-chip" aria-expanded={sheet === 'go'} onClick={() => setSheet(sheet === 'go' ? undefined : 'go')}>
               <MapPin size={16} aria-hidden="true" /> 이동</button>
@@ -431,7 +431,6 @@ export default function App() {
             <Stat icon={Wallet} label="남은 예산" value={won(state.budget.left)} sub={`기간 예산 ${won(state.budget.total)}`} />
             <Stat icon={Coins} label="포인트" value={pointsText(state.points.usable)}
               sub={state.points.pending > 0 ? `지금 사용 가능 · 내일부터 +${pointsText(state.points.pending)}` : '지금 사용 가능'} />
-            {mission && <Stat icon={ListChecks} label="미션" value={`${mission.fulfilled}/${mission.required}`} progress={mission.ratio} sub={`${Math.round(mission.ratio * 100)}% 달성`} />}
           </div>
         </div>
 
@@ -446,9 +445,6 @@ export default function App() {
               <EntryCard state={state} busy={busy} onEnter={() => void enter()} />
               <PolicyBanner state={state} />
               {catalog && <TodayDeals catalog={catalog} solo={!!state.solo} />}
-            </div>
-            <div className="column">
-              <MissionCard state={state} catalog={catalog} />
             </div>
           </div>
         )}
@@ -465,7 +461,7 @@ export default function App() {
               </Suspense>
             </section>
 
-            <aside className="rail" aria-label="매장 안내, 장바구니, 미션">
+            <aside className="rail" aria-label="매장 안내, 장바구니">
               <section className="card" aria-labelledby="guide-heading">
                 <div className="card-header">
                   <StoreIcon size={20} aria-hidden="true" />
@@ -515,7 +511,6 @@ export default function App() {
                   <button className="btn btn-primary btn-block" type="button" disabled={cartCount === 0} onClick={() => visit('register')}>결제하기</button>
                 </div>
               </section>
-              <MissionCard state={state} catalog={catalog} compact />
             </aside>
           </div>
         )}

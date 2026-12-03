@@ -1,9 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowLeft, CheckCircle2, ChevronRight, Coins, Info, Minus, Plus, ReceiptText, ShoppingBasket, TriangleAlert, X } from 'lucide-react';
-import { checkoutTotals, pointsText, rateText, won } from '../shared/pricing.ts';
+import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react';
+import { ArrowLeft, ChevronRight, Info, Minus, Plus, ReceiptText, X } from 'lucide-react';
+import { pointsText, rateText, won } from '../shared/pricing.ts';
 import labels from './assets/package-labels.webp';
 import { departments, type Department } from './catalog';
-import { newKey, shortDate, type Catalog, type Lot, type ParticipantState, type Product, type Receipt } from './api';
+import { shortDate, type Catalog, type Lot, type Product, type Receipt } from './api';
 
 export function Packaging({ product, className = '' }: { product: Pick<Product, 'art' | 'color' | 'label'>; className?: string }) {
   const style = {
@@ -150,81 +150,7 @@ export function ItemDialog({ product, busy, onClose, onBack, onChange }: {
   );
 }
 
-export function CheckoutDialog({ state, catalog, busy, receipt, onClose, onPay }: {
-  state: ParticipantState;
-  catalog: Catalog;
-  busy: boolean;
-  receipt?: Receipt;
-  onClose: () => void;
-  onPay: (pointsToUse: number, key: string) => void;
-}) {
-  const [key] = useState(newKey);
-  const products = useMemo(() => new Map(catalog.products.map(product => [product.id, product])), [catalog.products]);
-  const lines = state.cart.map(line => ({ ...line, product: products.get(line.productId) }));
-  const base = checkoutTotals(lines, 0);
-  const limit = Math.min(state.points.usable, base.netTotal);
-  const [points, setPoints] = useState(0);
-  const used = Math.min(points, limit);
-  const totals = checkoutTotals(lines, used);
-  const overBudget = totals.cashPaid > state.budget.left;
-
-  if (receipt) return <ReceiptDialog receipt={receipt} onClose={onClose} />;
-
-  return (
-    <Dialog title="결제" detail="가상 예산과 포인트로 결제해요. 실제 돈은 쓰이지 않아요." onClose={onClose} wide>
-      {lines.length === 0 ? <p className="muted">장바구니가 비어 있어요. 진열대에서 상품을 담아 주세요.</p> : (
-        <div className="checkout-grid">
-          <section className="card" aria-label="결제할 상품">
-            <ul className="list">
-              {lines.map(line => (
-                <li key={line.lotId} className="list-item">
-                  {line.product ? <Packaging product={line.product} /> : <span />}
-                  <span>
-                    <strong>{line.product?.name}</strong>
-                    <small>{line.discountRate > 0 ? `${won(line.listPrice)} → ${won(line.unitPrice)}` : won(line.unitPrice)} × {line.quantity}
-                      {line.pointRate > 0 ? ` · 적립 ${rateText(line.pointRate)}` : ''}</small>
-                  </span>
-                  <strong className="tabular">{won(line.unitPrice * line.quantity)}</strong>
-                </li>
-              ))}
-            </ul>
-          </section>
-          <section className="card checkout-summary" aria-label="결제 금액">
-            <div className="card-body">
-              <dl className="summary">
-                <div><dt>정가 합계</dt><dd>{won(totals.listTotal)}</dd></div>
-                {totals.discountTotal > 0 && <div><dt>임박 할인</dt><dd>−{won(totals.discountTotal)}</dd></div>}
-                <div><dt>상품 금액</dt><dd>{won(totals.netTotal)}</dd></div>
-                <div><dt>포인트 사용</dt><dd>−{pointsText(used)}</dd></div>
-                <div className="summary-total"><dt>예산에서 결제</dt><dd>{won(totals.cashPaid)}</dd></div>
-              </dl>
-              <div className="field">
-                <label htmlFor="points-to-use">사용할 포인트</label>
-                <small>오늘 사용 가능 {pointsText(state.points.usable)}{state.points.pending > 0 ? ` · 내일부터 ${pointsText(state.points.pending)}` : ''}</small>
-                <div className="point-row">
-                  <input id="points-to-use" className="input" type="number" inputMode="numeric" min={0} max={limit} step={1} value={used}
-                    disabled={limit === 0} onChange={event => setPoints(Math.max(0, Math.floor(Number(event.target.value) || 0)))} />
-                  <button type="button" className="btn btn-outline" disabled={limit === 0} onClick={() => setPoints(limit)}>모두</button>
-                  <button type="button" className="btn btn-outline" disabled={used === 0} onClick={() => setPoints(0)}>안 씀</button>
-                </div>
-                <input type="range" aria-label="사용할 포인트 조절" min={0} max={limit} step={10} value={used} disabled={limit === 0}
-                  onChange={event => setPoints(Number(event.target.value))} />
-              </div>
-              <p className="summary-note">남은 예산 {won(state.budget.left)} → <strong>{won(state.budget.left - totals.cashPaid)}</strong></p>
-              {totals.pointsEarnedRaw > 0 && <div className="banner banner--success"><Coins aria-hidden="true" /><p>적립 예정 <strong>{pointsText(totals.pointsEarnedRaw)}</strong> · 다음 날 방문부터 사용해요. 포인트로 낸 금액에는 적립되지 않아요.</p></div>}
-              {overBudget && <div className="banner banner--error" role="alert"><TriangleAlert aria-hidden="true" /><p>남은 예산보다 {won(totals.cashPaid - state.budget.left)} 많아요. 상품을 빼거나 포인트를 더 써 주세요.</p></div>}
-              <button type="button" className="btn btn-primary btn-block btn-large" disabled={busy || overBudget} onClick={() => onPay(used, key)}>
-                {busy ? '결제 중…' : `${won(totals.cashPaid)} 가상 결제`}
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
-    </Dialog>
-  );
-}
-
-function ReceiptPaper({ receipt }: { receipt: Receipt }) {
+export function ReceiptPaper({ receipt }: { receipt: Receipt }) {
   return (
     <section className="receipt" aria-label={`영수증 ${receipt.receiptNo}`}>
       <div className="receipt-head">
@@ -246,21 +172,6 @@ function ReceiptPaper({ receipt }: { receipt: Receipt }) {
         {receipt.pointsCapped > 0 && <div><dt>적립 예산 소진으로 미적립</dt><dd>{pointsText(receipt.pointsCapped)}</dd></div>}
       </dl>
     </section>
-  );
-}
-
-function ReceiptDialog({ receipt, onClose }: { receipt: Receipt; onClose: () => void }) {
-  return (
-    <Dialog title="결제를 마쳤어요" detail="영수증은 구매 내역에서 다시 볼 수 있어요" onClose={onClose} wide>
-      <div className="receipt-layout">
-        <ReceiptPaper receipt={receipt} />
-        <div className="receipt-actions">
-          <div className="banner banner--success"><CheckCircle2 aria-hidden="true" /><p>결제한 상품은 미션 진행 상황에 바로 반영돼요.</p></div>
-          {receipt.pointsEarned > 0 && <div className="banner"><Coins aria-hidden="true" /><p><strong>+{pointsText(receipt.pointsEarned)}</strong> 적립 · {receipt.usableFromDay}일차부터 사용</p></div>}
-          <button type="button" className="btn btn-primary btn-block" onClick={onClose}><ShoppingBasket /> 장보기 계속</button>
-        </div>
-      </div>
-    </Dialog>
   );
 }
 
