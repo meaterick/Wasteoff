@@ -219,7 +219,6 @@ kbd { display: inline-grid; place-items: center; min-width: 1.4rem; height: 1.4r
 .immersive { position: fixed; inset: 0; z-index: 10; background: #0d1217; color: #f2f4f6; overflow: hidden; }
 .immersive-stage { position: absolute; inset: 0; }
 .immersive .walk-stage, .immersive .walk-stage.scene-unavailable { height: 100% !important; }
-.immersive--outside .walk-canvas { filter: blur(3px) brightness(.72); }
 .immersive .scene-location { display: none; }
 .immersive .scene-head { top: 60px; right: 16px; left: auto; justify-content: flex-end; }
 .immersive .scene-foot { left: auto; right: 16px; bottom: 16px; inset-inline: auto 16px; }
@@ -408,7 +407,6 @@ select option { background-color: var(--surface); color: var(--text); }
 .imm-offer-dot { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: #f38020; }
 /* 휴대폰: 마우스용 안내 숨김, 입장 전에는 HUD 숨김 */
 @media (max-width: 720px), (pointer: coarse) { .immersive .play-hint { display: none; } }
-.immersive--outside .imm-corner, .immersive--outside .movement-pad { display: none; }
 
 /* 게임식 일시정지 메뉴(PC): 플레이 중에는 마우스가 잠겨 포인터가 안 보이고, Esc로 풀리면 이 메뉴가 매장 위에 뜹니다. */
 .imm-pause { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 24px; background: rgba(6, 10, 14, .52); backdrop-filter: blur(3px); cursor: default; }
@@ -551,3 +549,14 @@ select option { background-color: var(--surface); color: var(--text); }
   .pick-date { top: 140px; }
 }
 @media (prefers-reduced-motion: reduce) { .pick-big, .pick-fly { animation: none; } .pick-fly { display: none; } }
+
+.pick-kbd { margin-left: 6px; padding: 0 5px; border: 1px solid rgba(255, 255, 255, .5); border-radius: 4px; font: 600 .6875rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; opacity: .85; }
+@media (pointer: coarse) { .pick-kbd { display: none; } }
+
+/* 하루 시작: 집에서 출발 안내(마트 문을 지나면 사라짐) */
+.imm-home { position: absolute; z-index: 3; top: 122px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; width: min(620px, calc(100% - 32px)); padding: 10px 12px 10px 14px; border-radius: 10px; background: rgba(14, 19, 25, .82); border: 1px solid rgba(255, 255, 255, .1); color: #e6e9ed; backdrop-filter: blur(8px); box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
+.imm-home > svg { flex: none; color: #f6b26b; }
+.imm-home p { display: grid; gap: 2px; margin: 0; flex: 1; font-size: .8125rem; }
+.imm-home p span { color: #aab3bc; }
+.imm-home .btn { flex: none; }
+@media (max-width: 720px) { .imm-home { top: 104px; flex-wrap: wrap; } .imm-home .btn { width: 100%; } }

@@ -7,7 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { Destination, Item } from '../catalog';
-import { cameraClear, colliders, destinations, fixtures, room, walk, type Pose } from './layout';
+import { cameraClear, colliders, destinations, fixtures, homePose, room, walk, type Pose } from './layout';
 import type { ShelfTag } from './textures';
 import { buildWorld, type OtherShopper, type Target } from './world';
 
@@ -46,6 +46,8 @@ type Options = {
   onInspect: (target: Target) => void;
   onMode: () => void;
   onLost: () => void;
+  /** 밖에서 걸어 마트 문 안으로 들어왔을 때(그날 첫 방문 처리용) */
+  onEnterStore?: () => void;
   quality?: Quality;
 };
 
@@ -54,7 +56,7 @@ function targetId(target: Target | null) {
   return target.type === 'item' ? target.sku : target.id;
 }
 
-export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, onMode, onLost, quality: initialQuality = defaultQuality() }: Options) {
+export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, onMode, onLost, onEnterStore, quality: initialQuality = defaultQuality() }: Options) {
   // 외장·고성능 GPU를 우선 요청하고, 톤 매핑·환경 반사·그림자·후처리를 GPU에서 처리합니다.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
   renderer.shadowMap.enabled = true;
@@ -368,6 +370,8 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       if (next.x === position.x) velocity.x = 0;
       if (next.z === position.z) velocity.z = 0;
       walking = Number(next.x !== position.x || next.z !== position.z);
+      // 마트 출입문을 지나 안으로 들어오면 알립니다.
+      if (onEnterStore && position.z >= room.front - .25 && next.z < room.front - .25 && Math.abs(next.x) < 1.3) onEnterStore();
       position.x = next.x;
       position.z = next.z;
       phase += dt * Math.hypot(velocity.x, velocity.z) * 3.4;
@@ -534,6 +538,15 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       pitch = destination === 'freezer' ? -.33 : destination === 'register' ? -.15 : -.052;
       clearControls();
       canvas.focus({ preventScroll: true });
+    },
+    /** 집 안(하루를 시작하는 곳)으로 옮깁니다. */
+    goHome() {
+      Object.assign(position, homePose);
+      velocity.x = 0;
+      velocity.z = 0;
+      pitch = -.04;
+      dirty = true;
+      clearControls();
     },
     changeCamera(next: CameraMode) { mode = next; dirty = true; },
     setPaused(next: boolean) {

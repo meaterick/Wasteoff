@@ -7,7 +7,7 @@ import atlasUrl from '../assets/package-labels.webp';
 import { departments, type Destination, type Item } from '../catalog';
 import { makeAvatar } from './avatar';
 import { loadHumans, type Human, type HumanKit } from './human';
-import { counter, fixtures, props, room, S } from './layout';
+import { counter, fixtures, house, houseFurniture, props, room, S } from './layout';
 import { canvasMap, labelMap, priceMap, signMap, type ShelfTag } from './textures';
 
 export type Target = { type: 'item'; sku: string } | { type: 'area'; id: Destination };
@@ -203,6 +203,7 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
   const street = room.front + 11.15;
   for (let i = 0; i < 16; i++) {
     const x = i * 3.53 - 28;
+    if (Math.abs(x) < house.right + 1.9) continue; // 가운데는 참가자의 집
     const h = 3.4 + (i * 17 % 7) * .69;
     box(3.04, h, 2.3, night[i % 3], [x, h / 2 - .10, street], scene, 0, false);
     for (let oy = 1.1; oy < h - .15; oy += .81) for (let ox = -1.05; ox <= 1.1; ox += .66) {
@@ -210,6 +211,71 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
     }
   }
   for (let i = -7; i <= 7; i++) box(1.0, .006, .08, coat('#c9ab70'), [i * 2.66, -.136, room.front + 6], scene, 0, false);
+
+  // 길 건너편 인도와 횡단보도(집 ↔ 마트)
+  horizontal(floorWidth + 4.5, house.front - (room.front + 8.0), surface('pavement', 16 * S, 1.6), [0, -0.041, (room.front + 8.0 + house.front) / 2]);
+  box(floorWidth + 10, 0.12, 0.32, trim, [0, -0.092, room.front + 8.0], scene, 0.02);
+  const zebra = coat('#e9ebe4', { roughness: .8 });
+  for (let z = room.front + 4.15; z < room.front + 7.8; z += .62) box(2.4, .012, .34, zebra, [0, -.13, z], scene, 0, false);
+
+  // 참가자의 집: 길 쪽 벽 가운데 문, 안에는 소파·탁자·부엌·냉장고·신발장
+  const hw = house.right - house.left;
+  const hd = house.back - house.front;
+  const hz = (house.front + house.back) / 2;
+  const plaster = coat('#efe6d6', { roughness: .9 });
+  const outer = coat('#c9b79a', { roughness: .85 });
+  const floorWood = coat('#a07850', { roughness: .62 });
+  const darkWood = coat('#5b4330', { roughness: .6 });
+  const fabric = coat('#5f7d8c', { roughness: .95 });
+  const white = coat('#f3f3ef', { roughness: .5 });
+  const lamp = coat('#fff4dc', { emissive: '#ffe9c2', emissiveIntensity: 1.1 });
+  horizontal(hw, hd, floorWood, [0, .004, hz]);
+  box(hw + .3, .14, hd + .3, outer, [0, house.height + .07, hz], scene, 0, false); // 지붕
+  box(hw + .7, .1, .5, darkWood, [0, house.height - .1, house.front - .25], scene, 0, false); // 처마
+  // 바깥은 베이지, 안쪽은 밝은 벽지(얇은 판을 안쪽에 덧댐)
+  for (const [x, z, w, d] of [[house.left, hz, .2, hd], [house.right, hz, .2, hd], [0, house.back, hw, .2]] as const) box(w, house.height, d, outer, [x, house.height / 2, z], scene, 0, false);
+  box(.02, house.height - .02, hd - .2, plaster, [house.left + .11, house.height / 2, hz], scene, 0, false);
+  box(.02, house.height - .02, hd - .2, plaster, [house.right - .11, house.height / 2, hz], scene, 0, false);
+  box(hw - .2, house.height - .02, .02, plaster, [0, house.height / 2, house.back - .11], scene, 0, false);
+  const side = house.right - house.door;
+  for (const sign of [-1, 1]) {
+    const x = sign * (house.door + side / 2);
+    box(side, house.height, .22, outer, [x, house.height / 2, house.front], scene, 0, false);
+    box(side, house.height - .02, .02, plaster, [x, house.height / 2, house.front + .12], scene, 0, false);
+    box(1.3, .9, .04, lamp, [sign * 2.2, 1.55, house.front - .12], scene, 0, false); // 불 켜진 창
+    box(1.42, .06, .1, darkWood, [sign * 2.2, 1.07, house.front - .14], scene, 0, false);
+  }
+  box(house.door * 2, house.height - 2.15, .22, outer, [0, (house.height + 2.15) / 2, house.front], scene, 0, false); // 문 위
+  for (const x of [-house.door, house.door]) box(.08, 2.15, .26, darkWood, [x, 1.075, house.front], scene, 0, false);
+  box(.06, 2.1, house.door * 2 - .1, darkWood, [-house.door + .05, 1.05, house.front + .62], scene, 0, false); // 안으로 열린 문
+  horizontal(1.1, .6, fabric, [0, .008, house.front - .5]); // 현관 매트
+  sign('우리 집', 'HOME · 101', 1.1, .32, [1.05, 2.35, house.front - .12], scene, '#3d2f24', '#f4e6cf');
+  box(.6, .04, .6, lamp, [0, house.height - .03, hz], scene, 0, false); // 천장 등
+  box(.5, .04, .5, lamp, [0, house.height - .03, house.back - 1.3], scene, 0, false);
+  const homeLight = new THREE.PointLight('#ffdcae', 7, 9, 1.6);
+  homeLight.position.set(0, house.height - .3, hz);
+  scene.add(homeLight);
+  for (const item of houseFurniture) {
+    if (item.kind === 'sofa') {
+      box(item.width, .42, item.depth, fabric, [item.x, .21, item.z], scene, .06);
+      box(.22, .8, item.depth, fabric, [item.x - item.width / 2 + .11, .4, item.z], scene, .06);
+      for (const dz of [-1, 1]) box(item.width, .58, .2, fabric, [item.x, .29, item.z + dz * (item.depth / 2 - .1)], scene, .05);
+    } else if (item.kind === 'table') {
+      box(item.width, .05, item.depth, floorWood, [item.x, item.height, item.z], scene, .01);
+      for (const dx of [-1, 1]) for (const dz of [-1, 1]) box(.05, item.height, .05, darkWood, [item.x + dx * (item.width / 2 - .06), item.height / 2, item.z + dz * (item.depth / 2 - .06)]);
+      horizontal(1.8, 2.2, coat('#b9a58c', { roughness: 1 }), [item.x - .5, .006, item.z]);
+    } else if (item.kind === 'kitchen') {
+      box(item.width, item.height - .04, item.depth, white, [item.x, (item.height - .04) / 2, item.z], scene, .01);
+      box(item.width + .04, .04, item.depth + .04, darkWood, [item.x, item.height - .02, item.z], scene, .01);
+      box(.4, .02, .5, coat('#9aa3a8', { metalness: .6, roughness: .35 }), [item.x, item.height + .005, item.z - .5], scene, 0, false);
+      box(.1, .55, item.depth, white, [item.x + .28, 1.75, item.z], scene, 0, false); // 위 수납장
+    } else if (item.kind === 'fridge') {
+      box(item.width, item.height, item.depth, coat('#d9dde0', { metalness: .3, roughness: .35 }), [item.x, item.height / 2, item.z], scene, .03);
+      box(.03, .5, .04, darkWood, [item.x - item.width / 2 - .01, 1.2, item.z + .2], scene, 0, false);
+    } else if (item.kind === 'shoes') {
+      box(item.width, item.height, item.depth, floorWood, [item.x, item.height / 2, item.z], scene, .02);
+    }
+  }
 
   const atlas = keep(new THREE.TextureLoader().load(atlasUrl, onTexturesReady, undefined, onTexturesReady));
   atlas.colorSpace = THREE.SRGBColorSpace;

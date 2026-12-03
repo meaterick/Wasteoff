@@ -31,6 +31,9 @@ type Props = {
   immersive?: boolean;
   /** 몰입형 메뉴(≡)에 덧붙일 항목 */
   menuExtra?: React.ReactNode;
+  /** 오늘 아직 마트에 안 들어옴: 집에서 시작하고, 걸어서 마트 문을 지나면 onEnterStore */
+  outside?: boolean;
+  onEnterStore?: () => void;
 };
 const pad = [
   { id: 'forward', label: '앞으로 이동', Icon: ArrowUp },
@@ -39,12 +42,15 @@ const pad = [
   { id: 'right', label: '오른쪽으로 이동', Icon: ArrowRight },
 ] as const;
 
-export default function WalkStage({ items, tags, others, onPose, storeName, mode, onMode, onInspect, inventory, carrying, clock, paused, navigation, hud, immersive = false, menuExtra }: Props) {
+export default function WalkStage({ items, tags, others, onPose, storeName, mode, onMode, onInspect, inventory, carrying, clock, paused, navigation, hud, immersive = false, menuExtra, outside = false, onEnterStore }: Props) {
   const [menu, setMenu] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const world = useRef<ReturnType<typeof mountWorld>>();
   const inspect = useRef(onInspect);
+  const arrive = useRef(onEnterStore);
+  const away = useRef(outside);
+  useEffect(() => { arrive.current = onEnterStore; away.current = outside; }, [onEnterStore, outside]);
   const pose = useRef(onPose);
   const toggle = useRef(() => onMode(mode === 'first' ? 'third' : 'first'));
   const [aim, setAim] = useState<Target | null>(null);
@@ -128,7 +134,9 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
       world.current = mountWorld({
         canvas: canvas.current!, viewport: viewport.current!, items, onPose: next => pose.current(next), onAim: setAim,
         onInspect: target => inspect.current(target), onMode: () => toggle.current(), onLost: lost, quality,
+        onEnterStore: () => { if (away.current) arrive.current?.(); },
       });
+      if (outside) world.current.goHome();
     } catch (error) {
       console.error('3D 매장을 열지 못했어요', error);
       lost();
@@ -140,6 +148,12 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
   // 상품 구성은 실험마다 고정이라 처음 받은 목록으로 매장을 한 번 짓습니다.
   }, []);
 
+  // 새 날이 시작되면(아직 마트에 안 들어옴) 집에서 다시 출발합니다.
+  const wasOutside = useRef(outside);
+  useEffect(() => {
+    if (outside && !wasOutside.current) world.current?.goHome();
+    wasOutside.current = outside;
+  }, [outside]);
   useEffect(() => { world.current?.changeCamera(mode); }, [mode]);
   useEffect(() => { world.current?.setTags(tags); }, [tags]);
   useEffect(() => { world.current?.setOthers(others); }, [others]);
@@ -241,9 +255,10 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
           </div>}
           {gameMenu && !locked && !paused && !help && <div className="imm-pause" onClick={event => { if (event.target === event.currentTarget) resume(); }}>
             <div className="imm-pause-card" role="dialog" aria-modal="true" aria-labelledby="pause-title">
-              <h2 id="pause-title">{started ? '일시정지' : storeName}</h2>
-              <p className="imm-pause-sub">{started ? 'Esc로 메뉴를 열었어요. 계속하면 다시 마우스로 둘러봐요.' : 'WASD 이동 · 마우스 시선 · E 또는 클릭으로 집기 · Esc 메뉴'}</p>
-              <button type="button" className="imm-pause-primary" autoFocus onClick={resume}><Play size={18} /> {started ? '계속하기' : '매장 둘러보기 시작'}</button>
+              <h2 id="pause-title">{started ? '일시정지' : outside ? '오늘의 장보기' : storeName}</h2>
+              <p className="imm-pause-sub">{started ? 'Esc로 메뉴를 열었어요. 계속하면 다시 마우스로 둘러봐요.'
+                : outside ? '집에서 출발해 길 건너 마트로 걸어가요. WASD 이동 · 마우스 시선 · Esc 메뉴' : 'WASD 이동 · 마우스 시선 · E 또는 클릭으로 집기 · Esc 메뉴'}</p>
+              <button type="button" className="imm-pause-primary" autoFocus onClick={resume}><Play size={18} /> {started ? '계속하기' : outside ? '집에서 출발하기' : '매장 둘러보기 시작'}</button>
               {lockError && <p className="imm-pause-note" role="status">브라우저가 잠시 막았어요. 1초 뒤 다시 눌러 주세요.</p>}
               <div className="imm-pause-list">
                 <button type="button" onClick={() => onMode(mode === 'first' ? 'third' : 'first')}>{mode === 'first' ? <UserRound size={16} /> : <Camera size={16} />} {mode === 'first' ? '3인칭으로 보기' : '1인칭으로 보기'}</button>

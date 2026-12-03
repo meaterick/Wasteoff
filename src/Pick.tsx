@@ -18,10 +18,19 @@ export function PickDialog({ product, busy, onClose, onBack, onChange }: {
 }) {
   // 실제 진열처럼 유통기한이 가까운 것이 앞줄에 있습니다.
   const lots = [...product.lots].sort((a, b) => a.expiryDay - b.expiryDay);
-  const [heldId, setHeldId] = useState<number>();
+  // 처음 열면 남아 있는 줄 중 앞줄 상품을 이미 집어 든 상태로 시작합니다(바로 '담기' 한 번이면 됨).
+  const [heldId, setHeldId] = useState<number | undefined>(() => lots.find(lot => lot.available > 0)?.id);
   const [flying, setFlying] = useState(0);
   const held = lots.find(lot => lot.id === heldId);
   const inBasket = lots.reduce((sum, lot) => sum + lot.inMyCart, 0);
+  // Enter·E로도 담을 수 있어요.
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if ((event.key === 'Enter' || event.code === 'KeyE') && !(event.target instanceof HTMLButtonElement) && !(event.target instanceof HTMLInputElement)) { event.preventDefault(); put(); }
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  });
   useEffect(() => { if (!flying) return; const timer = setTimeout(() => setFlying(0), 650); return () => clearTimeout(timer); }, [flying]);
 
   function put() {
@@ -62,7 +71,7 @@ export function PickDialog({ product, busy, onClose, onBack, onChange }: {
 
         <section className="pick-hand" aria-live="polite">
           {!held ? (
-            <div className="pick-hint"><Hand aria-hidden="true" /><p>진열대에서 집어 볼 줄을 고르세요.<br /><small>같은 상품도 유통기한이 달라요. 앞줄일수록 먼저 들어온 상품이에요.</small></p></div>
+            <div className="pick-hint"><Hand aria-hidden="true" /><p>{lots.some(lot => lot.available > 0) ? '진열대에서 집어 볼 줄을 고르세요.' : '지금은 모두 팔렸어요.'}<br /><small>같은 상품도 유통기한이 달라요. 앞줄일수록 먼저 들어온 상품이에요.</small></p></div>
           ) : (
             <>
               <div className="pick-held" key={held.id}>
@@ -76,7 +85,7 @@ export function PickDialog({ product, busy, onClose, onBack, onChange }: {
               <p className="pick-info"><b>{expiryText(held, !product.perishable)}</b>
                 <small>{held.discountRate > 0 ? `정가 ${won(product.price)}에서 할인` : held.pointRate > 0 ? '결제 금액의 일부를 포인트로 적립, 다음 날부터 사용' : '혜택 없음'} · 진열 {held.available}개</small></p>
               <div className="pick-actions">
-                <button type="button" className="btn btn-primary btn-large" disabled={busy || held.available === 0} onClick={put}><ShoppingBasket size={18} /> 바구니에 담기</button>
+                <button type="button" className="btn btn-primary btn-large" disabled={busy || held.available === 0} onClick={put}><ShoppingBasket size={18} /> 바구니에 담기 <kbd className="pick-kbd">Enter</kbd></button>
                 <button type="button" className="btn btn-outline" onClick={() => setHeldId(undefined)}><Undo2 size={16} /> 내려놓기</button>
               </div>
               {held.inMyCart > 0 && <button type="button" className="btn btn-text pick-return" disabled={busy} onClick={() => onChange(held, -1)}>

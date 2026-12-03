@@ -283,7 +283,7 @@ export const exampleConfig: ExperimentConfig = {
   mode: 'solo',
   design: 'crossover',
   periods: 2,
-  dayMinutes: 3,
+  dayMinutes: 5,
   response: initialResponse,
   responseSource: 'initial',
   marts: [

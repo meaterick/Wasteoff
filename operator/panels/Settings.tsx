@@ -122,7 +122,7 @@ function BasicSettings({ detail, save }: { detail: Detail; save: Save }) {
             <option value="solo">개인 진행: 각자 개인 마트, 자기 속도</option>
             <option value="shared">공유 진행: 같은 마트 재고·날짜 공유</option>
           </select><small>개인 진행은 같은 마트의 다른 손님을 가상 구매자(기준 인원 − 1명)가 대신해요.</small></label>
-          <label className="field">가상 하루 기본 길이(분, 개인 진행)<input name="dayMinutes" type="number" min={0.5} max={1440} step={0.5} defaultValue={config.dayMinutes ?? 3} />
+          <label className="field">가상 하루 기본 길이(분, 개인 진행)<input name="dayMinutes" type="number" min={0.5} max={1440} step={0.5} defaultValue={config.dayMinutes ?? 5} />
             <small>참가자는 1·2·4·8배속으로 바꾸거나 바로 다음 날로 넘길 수 있어요.</small></label>
           <label className="field">재고 기준 인원(마트당)<input name="stockBasisPerMart" type="number" min={0} max={10000} defaultValue={config.stockBasisPerMart ?? 0} />
             <small>입고 계획이 이 인원 기준이에요. 공유 진행은 실제 인원에 비례해 조정하고, 개인 진행은 참가자 1명 + 가상 구매자로 이 인원을 채워요.</small></label>

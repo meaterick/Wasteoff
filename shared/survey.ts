@@ -70,6 +70,6 @@ export const defaultSurveyInfo: SurveyInfo = {
   title: '가상 마트 장보기 실험',
   description: '가상 예산으로 3D 마트에서 일주일 치 장을 보는 연구 참여입니다. 유통기한이 임박한 상품의 혜택 방식이 구매에 어떤 영향을 주는지 알아봅니다.',
   contact: '',
-  minutes: 12,
+  minutes: 15,
   reward: '',
 };

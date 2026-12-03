@@ -26,7 +26,7 @@ export const clockOf = (store: Store, participantId: number) =>
   store.get<ClockRow>('SELECT * FROM participant_clocks WHERE participant_id = ?', participantId);
 
 export function dayMs(experiment: ExperimentRow) {
-  return Math.max(0.1, configOf(experiment).dayMinutes ?? 3) * 60_000;
+  return Math.max(0.1, configOf(experiment).dayMinutes ?? 5) * 60_000;
 }
 
 /** 공유 모드 코드가 그대로 쓰도록, 개인 시계를 실험 행의 상태·기간·일차처럼 보이게 합니다. */

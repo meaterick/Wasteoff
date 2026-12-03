@@ -68,7 +68,7 @@ test('personal mode: each participant gets an own mart, clock, virtual shoppers 
     // 시간이 흐르면 하루가 저절로 넘어간다(브라우저가 닫혀 있던 시간은 30초까지만 셈).
     const pid = app.store.get("SELECT participant_id FROM google_accounts WHERE email = 'a@example.com'").participant_id;
     const clock = app.store.get('SELECT * FROM participant_clocks WHERE participant_id = ?', pid);
-    const dayMs = 3 * 60_000;
+    const dayMs = 5 * 60_000; // 기본 하루 5분
     app.store.run('UPDATE participant_clocks SET elapsed_ms = ? WHERE participant_id = ?', dayMs - 1000, pid);
     tickClock(app.store, pid, clock.last_tick_at + 10 * 60_000); // 10분 비움 → 30초×4배 = 2분 흐름
     assert.equal(app.store.get('SELECT day FROM participant_clocks WHERE participant_id = ?', pid).day, 3);

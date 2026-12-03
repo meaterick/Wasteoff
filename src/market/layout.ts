@@ -38,6 +38,22 @@ export const fixturesOutside = [
   { x: sc(-3.40), z: room.front + 1.94, width: 1.70, depth: 0.54, height: 0.89 },
 ];
 
+/**
+ * 집: 마트 앞 길 건너편. 하루는 집에서 시작해 길을 건너 마트 문으로 들어가면 '방문'이 됩니다.
+ * front는 길 쪽 벽(가운데에 문), 안쪽은 front~back.
+ */
+export const house = { left: -3.6, right: 3.6, front: room.front + 9.6, back: room.front + 15.4, door: 0.62, height: 2.7 };
+export const homePose: Pose = { x: 0, z: house.back - 1.7, yaw: 0 };
+/** 집 안 가구(부딪힘용, 그리기는 world.ts) */
+export const houseFurniture: (Rectangle & { kind: string })[] = [
+  { kind: 'sofa', x: -2.55, z: house.back - 1.6, width: .9, depth: 2.1, height: .8 },
+  { kind: 'table', x: -1.2, z: house.back - 1.55, width: .7, depth: 1.1, height: .45 },
+  { kind: 'kitchen', x: 2.85, z: house.back - 2.0, width: .65, depth: 2.6, height: .92 },
+  { kind: 'fridge', x: 2.85, z: house.back - .45, width: .72, depth: .7, height: 1.85 },
+  { kind: 'shoes', x: -1.6, z: house.front + .35, width: 1.1, depth: .35, height: .9 },
+  { kind: 'door', x: -house.door + .05, z: house.front + .62, width: .08, depth: house.door * 2 - .1, height: 2.1 },
+];
+
 const front = (f: Rectangle, dx: number, dz: number, yaw: number): Pose => ({ x: Math.round((f.x + dx) * 100) / 100, z: Math.round((f.z + dz) * 100) / 100, yaw });
 export const destinations: Record<Destination, Pose> = {
   entrance: { x: 0.05, z: room.front - 2.0, yaw: 0.10 },
@@ -88,11 +104,22 @@ export const colliders: Rectangle[] = [
   // 앞쪽 유리벽(가운데 출입구 2.2m만 열림)
   { x: (room.left - 1.1) / 2, z: room.front, width: -1.1 - room.left, depth: 0.20, height: room.ceiling },
   { x: (room.right + 1.1) / 2, z: room.front, width: room.right - 1.1, depth: 0.20, height: room.ceiling },
+  // 집 앞벽(가운데 문만 열림)과 그 양옆 건물 줄
+  { x: (house.left - house.door) / 2, z: house.front, width: house.right - house.door, depth: 0.22, height: house.height },
+  { x: (house.right + house.door) / 2, z: house.front, width: house.right - house.door, depth: 0.22, height: house.height },
+  { x: (room.left + house.left) / 2, z: house.front, width: house.left - room.left, depth: 0.4, height: 4 },
+  { x: (room.right + house.right) / 2, z: house.front, width: room.right - house.right, depth: 0.4, height: 4 },
+  ...houseFurniture,
 ];
 
+/** 걸을 수 있는 곳: 매장 안, 매장 앞 인도·길·건너편 인도, 집 안. 경계의 벽·문은 위 colliders가 막습니다. */
+function walkable(x: number, z: number, radius: number) {
+  if (x >= room.left + radius && x <= room.right - radius && z >= room.rear + radius && z <= house.front) return true;
+  return x >= house.left + radius && x <= house.right - radius && z >= house.front && z <= house.back - radius;
+}
+
 export function canStand(x: number, z: number, radius = 0.26) {
-  if (x < room.left + radius || x > room.right - radius
-    || z < room.rear + radius || z > room.pavement - radius) return false;
+  if (!walkable(x, z, radius)) return false;
   return !colliders.some(rectangle => {
     const dx = Math.max(0, Math.abs(x - rectangle.x) - rectangle.width / 2);
     const dz = Math.max(0, Math.abs(z - rectangle.z) - rectangle.depth / 2);
@@ -107,7 +134,7 @@ export function walk(position: Position, dx: number, dz: number): Position {
 }
 
 export function cameraClear(x: number, z: number, y: number) {
-  if (x < room.left + 0.15 || x > room.right - 0.15 || z < room.rear + 0.18 || z > room.pavement) return false;
+  if (!walkable(x, z, 0.15)) return false;
   return !colliders.some(rectangle => y <= rectangle.height + 0.2
     && Math.abs(x - rectangle.x) < rectangle.width / 2 + 0.15
     && Math.abs(z - rectangle.z) < rectangle.depth / 2 + 0.15);

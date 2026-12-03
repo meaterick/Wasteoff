@@ -325,7 +325,7 @@ export function createCore(options: CoreOptions) {
     const config = JSON.parse(row.config) as ReturnType<typeof configOf>;
     return {
       id: row.id, name: row.name, status: row.status, design: config.design ?? 'crossover', mode: config.mode ?? 'shared',
-      periods: periodsOf(config), daysPerPeriod: config.daysPerPeriod, dayMinutes: config.dayMinutes ?? 3,
+      periods: periodsOf(config), daysPerPeriod: config.daysPerPeriod, dayMinutes: config.dayMinutes ?? 5,
       startAt: row.start_at, endAt: row.end_at, joinedAs, survey: surveyInfo(config),
     };
   }

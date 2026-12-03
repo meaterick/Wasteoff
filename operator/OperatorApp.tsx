@@ -112,7 +112,7 @@ function NewExperiment({ onClose, onCreated }: { onClose: () => void; onCreated:
       <form className="form-grid" onSubmit={submit}>
         <div className="field field--wide">무엇을 실험하나요
           <div className="choice-grid" role="radiogroup" aria-label="실험 종류">
-            {([['survey', '설문형 공개 실험(추천)', '링크로 누구나 참여 · 할인/포인트 그룹 동시 비교 · 약 12분'], ['discount', '할인 실험', '임박 상품을 고정 할인표로 할인'], ['points', '포인트 실험', '임박 상품에 최적화한 적립률로 포인트'],
+            {([['survey', '설문형 공개 실험(추천)', '링크로 누구나 참여 · 할인/포인트 그룹 동시 비교 · 하루 3분 · 약 15분'], ['discount', '할인 실험', '임박 상품을 고정 할인표로 할인'], ['points', '포인트 실험', '임박 상품에 최적화한 적립률로 포인트'],
               ['parallel', '동시 비교', '한 실험 안에서 그룹 A 할인 · 그룹 B 포인트'], ['crossover', '교차 비교', '같은 사람이 할인과 포인트를 번갈아']] as const).map(([value, title, text]) => (
               <label key={value} className={'choice' + (design === value ? ' is-selected' : '')}>
                 <input type="radio" name="design" value={value} checked={design === value} onChange={() => setDesign(value)} />
@@ -184,7 +184,7 @@ function SoloLifecycle({ detail, onConfirm, onActivate, onSchedule }: { detail: 
       </div>
       <dl className="lifecycle-facts">
         <div><dt>설계</dt><dd>{designName[config.design ?? 'crossover']}{(config.design ?? 'crossover') !== 'crossover' && <span className="muted">· {periodsOf(config)}기간</span>}</dd></div>
-        <div><dt>진행 방식</dt><dd>개인 진행 <span className="muted">· 하루 기본 {config.dayMinutes ?? 3}분</span></dd></div>
+        <div><dt>진행 방식</dt><dd>개인 진행 <span className="muted">· 하루 기본 {config.dayMinutes ?? 5}분</span></dd></div>
         <div><dt>등록</dt><dd>{participants.length}명</dd></div>
         {experiment.status !== 'setup' && <>
           <div><dt>진행 중</dt><dd>{counts.running + counts.intermission}명</dd></div>

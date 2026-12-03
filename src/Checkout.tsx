@@ -51,8 +51,9 @@ export function CheckoutCounter({ state, catalog, busy, receipt, onClose, onPay,
   // 바코드 찍기: 한 개씩 삑. 많이 담았으면 빠르게 찍습니다.
   useEffect(() => {
     if (phase !== 'scan') return;
-    if (scanned >= units) { const timer = setTimeout(() => setPhase('pay'), 350); return () => clearTimeout(timer); }
-    const timer = setTimeout(() => { beep(); setScanned(count => count + 1); }, scanned === 0 ? 500 : Math.max(90, Math.min(320, 2600 / Math.max(1, units))));
+    if (scanned >= units) { const timer = setTimeout(() => setPhase('pay'), 200); return () => clearTimeout(timer); }
+    // 전체 스캔은 길어도 약 1.5초 안에 끝납니다.
+    const timer = setTimeout(() => { beep(); setScanned(count => count + 1); }, scanned === 0 ? 300 : Math.max(60, Math.min(220, 1500 / Math.max(1, units))));
     return () => clearTimeout(timer);
   }, [phase, scanned, units]);
   useEffect(() => { listRef.current?.lastElementChild?.scrollIntoView({ block: 'nearest' }); }, [scanned]);
@@ -75,14 +76,27 @@ export function CheckoutCounter({ state, catalog, busy, receipt, onClose, onPay,
   const totals = checkoutTotals(lines, used);
   const overBudget = totals.cashPaid > state.budget.left;
 
+  // Enter로 결제(카드 대기)하고, 결제 뒤에는 Enter로 장보기로 돌아갑니다.
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || event.target instanceof HTMLButtonElement || event.target instanceof HTMLInputElement) return;
+      event.preventDefault();
+      if (phase === 'scan') setScanned(units);
+      else if (phase === 'pay') void tap();
+      else if (phase === 'done') onClose();
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  });
+
   async function tap() {
     if (phase !== 'pay' || overBudget || busy) return;
     setPhase('approving');
     beep(1200, .05, .04);
     setStep('IC 카드 읽는 중…');
-    await wait(650);
+    await wait(350);
     setStep('승인 요청 중…');
-    await wait(550);
+    await wait(350);
     const ok = await onPay(used, key);
     if (!ok) { setPhase('pay'); setStep(''); }
   }
@@ -157,7 +171,7 @@ export function CheckoutCounter({ state, catalog, busy, receipt, onClose, onPay,
               <span className="pos-card-balance">잔액 <b className="tabular">{won(state.budget.left)}</b></span>
             </span>
             <span className="pos-card-action"><CreditCard size={18} aria-hidden="true" />
-              {phase === 'scan' ? '상품을 찍는 중이에요' : phase === 'approving' ? step : overBudget ? '잔액이 모자라요' : '카드를 대서 결제'}</span>
+              {phase === 'scan' ? '상품을 찍는 중이에요' : phase === 'approving' ? step : overBudget ? '잔액이 모자라요' : <>카드를 대서 결제 <kbd className="pick-kbd">Enter</kbd></>}</span>
           </button>
         </section>
       </div>

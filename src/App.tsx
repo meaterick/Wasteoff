@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BottleWine, CalendarDays, ChevronRight, Coins, DoorOpen, Flame, History, KeyRound, Leaf, ListChecks, LogOut, Minus, Package, Plus, ShoppingBasket,
+  BottleWine, CalendarDays, ChevronRight, Coins, DoorOpen, Flame, History, Home, KeyRound, Leaf, ListChecks, LogOut, Minus, Package, Plus, ShoppingBasket,
   MapPin, Snowflake, Store as StoreIcon, Wallet, Wifi, WifiOff,
 } from 'lucide-react';
 import { policyName, pointsText, won } from '../shared/pricing.ts';
@@ -339,7 +339,8 @@ export default function App() {
             <WalkStage items={items} tags={tags} others={others} onPose={reportPose} storeName={state.mart?.name ?? '마트'}
               mode={mode} onMode={setMode} onInspect={inspect} inventory={inventory}
               carrying={cartCount > 0} clock={`${experiment.period}기간 ${experiment.day}일차 · ${dateLabel(experiment.date)}`}
-              paused={!!panel || !entered} navigation={navigation} immersive
+              paused={!!panel} navigation={navigation} immersive
+              outside={!entered} onEnterStore={() => { if (!busy) void enter(); }}
               hud={{ budget: won(state.budget.left), points: pointsText(state.points.usable), cartCount, cartTotal: won(cartTotal) }}
               menuExtra={<>
                 <button type="button" role="menuitem" onClick={() => void openHistory()}><History size={16} /> 구매 내역</button>
@@ -353,7 +354,7 @@ export default function App() {
         <Timeline state={state} busy={busy} onAction={clockAction} />
 
         <div className="imm-corner imm-corner--left">
-          <div className="imm-pop-wrap">
+          {entered && <div className="imm-pop-wrap">
             <button type="button" className="imm-chip" aria-expanded={sheet === 'go'} onClick={() => setSheet(sheet === 'go' ? undefined : 'go')}>
               <MapPin size={16} aria-hidden="true" /> 이동</button>
             {sheet === 'go' && <div className="imm-pop imm-pop--up imm-go">
@@ -364,7 +365,7 @@ export default function App() {
               })}
               <button type="button" onClick={() => { setSheet(undefined); visit('register'); }}><Wallet size={18} aria-hidden="true" /><span>계산대</span></button>
             </div>}
-          </div>
+          </div>}
           <div className="imm-money">
             <span><small>예산</small><b className="tabular">{won(state.budget.left)}</b></span>
             <span><small>포인트</small><b className="tabular">{pointsText(state.points.usable)}</b>{state.points.pending > 0 && <small> +{pointsText(state.points.pending)} 내일</small>}</span>
@@ -387,9 +388,12 @@ export default function App() {
         {!connected && <span className="imm-offline chip chip--warning chip--small"><WifiOff aria-hidden="true" /> 재연결 중</span>}
         {state.preview && <span className="imm-preview">운영자 테스트 · 결과에서 제외</span>}
 
-        {!entered && <div className="imm-entry">
-          <EntryCard state={state} busy={busy} onEnter={() => void enter()} />
-          <PolicyBanner state={state} />
+        {!entered && <div className="imm-home" role="status">
+          <Home size={18} aria-hidden="true" />
+          <p><b>{dateLabel(experiment.date)} · 집에서 출발해요</b>
+            <span>길 건너 마트까지 걸어가 문으로 들어가면 오늘 장보기가 시작돼요.{state.policy ? ` 이번 기간 혜택: ${policyName[state.policy]}.` : ''}</span></p>
+          <button type="button" className="btn btn-primary btn-small" disabled={busy}
+            onClick={() => void enter().then(() => setNavigation(previous => ({ destination: 'entrance', sequence: (previous?.sequence ?? 0) + 1 })))}>마트로 바로 가기</button>
         </div>}
 
         {dialogs}

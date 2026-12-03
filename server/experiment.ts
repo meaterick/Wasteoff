@@ -39,11 +39,11 @@ export function createExampleExperiment(store: Store, options: { name: string; k
   return store.transaction(() => {
     const config: ExperimentConfig = structuredClone(exampleConfig);
     if (options.design) config.design = options.design;
-    // 설문형 공개 실험: 할인 그룹·포인트 그룹을 같은 기간에 비교(동시 비교), 1기간 7일, 하루 1분 → 장보기 약 7분 + 설문
+    // 설문형 공개 실험: 할인 그룹·포인트 그룹을 같은 기간에 비교(동시 비교), 1기간 7일, 하루 3분(배속·넘기기 가능) + 설문
     if (options.survey) {
       config.design = 'parallel';
       config.mode = 'solo';
-      config.dayMinutes = 1;
+      config.dayMinutes = 3;
       options.periods = 1;
     }
     // 한 방식만 하는 실험은 기본 1기간(7일)
