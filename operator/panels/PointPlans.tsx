@@ -51,7 +51,7 @@ export function PointPlansPanel({ id, detail, tick }: { id: number; detail: Deta
               <StatTile label="반응 모수" value={<span className="stat-text">{plan.detail.label}</span>} sub={`포인트 탄력성 ${num(plan.detail.params.pointElasticity, 2)} · 1P 체감가치 ${num(plan.detail.params.pointValue, 2)}원`} />
               <StatTile label="예상 사용률 · 임박 로트 점유율" value={`${pct(plan.detail.params.redemptionRate, 0)} · ${pct(plan.detail.params.olderLotShare, 0)}`} />
               <StatTile label="상한 · 후보 간격" value={`${pct(plan.detail.cap, 0)} · ${pct(plan.detail.step, 0)}p`} />
-              <StatTile label="지급 예산 남음" value={pts(plan.remaining_budget)} progress={plan.detail.pointBudget ? plan.remaining_budget / plan.detail.pointBudget : 0} sub={`예산 ${pts(plan.detail.pointBudget)} · 이번 계산 예상 지급 ${pts(plan.expected_issued)}`} />
+              <StatTile label="지급 예산 남음" value={plan.remaining_budget < 0 ? '상한 없음' : pts(plan.remaining_budget)} progress={plan.remaining_budget < 0 ? 0 : plan.detail.pointBudget ? plan.remaining_budget / plan.detail.pointBudget : 0} sub={plan.remaining_budget < 0 ? `폐기 최소 기준 · 이번 계산 예상 지급 ${pts(plan.expected_issued)}` : `예산 ${pts(plan.detail.pointBudget)} · 이번 계산 예상 지급 ${pts(plan.expected_issued)}`} />
             </div>
 
             <Card title={`${marts.get(plan.mart_id)?.name} · ${plan.period}기간 ${plan.day}일차 로트별 계산`} icon={Calculator} flush

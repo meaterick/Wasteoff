@@ -49,6 +49,10 @@ export type ExperimentConfig = {
   survey?: SurveyInfo;
   /** 개인 진행에서 가상 하루가 기본 속도(1배)로 흐르는 실제 시간(분) */
   dayMinutes?: number;
+  /** 혜택 결정 기준: 'waste'(이익을 지키며 폐기 최소, 할인·포인트 모두 같은 방식으로 계산) 또는 'profit'(예전: 할인표·포인트 이익 최대). 없으면 'profit'. */
+  objective?: 'profit' | 'waste';
+  /** 폐기 최소 기준에서 할인율 상한(후보 간격은 pointStep과 같음) */
+  discountCap?: number;
   response: ResponseParams;
   /** 'initial' 또는 예비 실험 보정 id */
   responseSource: string;
@@ -284,6 +288,8 @@ export const exampleConfig: ExperimentConfig = {
   design: 'crossover',
   periods: 2,
   dayMinutes: 5,
+  objective: 'waste',
+  discountCap: 0.5,
   response: initialResponse,
   responseSource: 'initial',
   marts: [

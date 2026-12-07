@@ -4,7 +4,7 @@ import {
   costFor, exampleConfig, exampleDiscountTable, exampleMissions, exampleProducts, nextMonday, priceDataset,
   type ExperimentConfig,
 } from '../shared/exampleData.ts';
-import { planPoints, type LotInput } from '../shared/pointsModel.ts';
+import { planDiscounts, planPoints, type LotInput } from '../shared/pointsModel.ts';
 import { discountRate, policyFor, remainingDays, type DiscountRule } from '../shared/pricing.ts';
 import type { Store } from './store.ts';
 import { scheduleOf, scheduleTimeline } from './schedule.ts';
@@ -126,7 +126,7 @@ export function scheduleView(store: Store, id: number, daysPerPeriod: number) {
   };
 }
 
-type ConfigPatch = Partial<Pick<ExperimentConfig, 'budget' | 'pointCap' | 'pointStep' | 'pointBudget' | 'cartHoldMinutes' | 'stockBasisPerMart' | 'mode' | 'design' | 'periods' | 'dayMinutes' | 'response' | 'responseSource' | 'survey'>> & {
+type ConfigPatch = Partial<Pick<ExperimentConfig, 'budget' | 'pointCap' | 'pointStep' | 'pointBudget' | 'cartHoldMinutes' | 'stockBasisPerMart' | 'mode' | 'design' | 'periods' | 'dayMinutes' | 'objective' | 'discountCap' | 'response' | 'responseSource' | 'survey'>> & {
   name?: string;
   startDate?: string;
 };
@@ -188,6 +188,11 @@ export function updateConfig(store: Store, id: number, patch: ConfigPatch, actor
       };
     }
     if (patch.dayMinutes !== undefined) { assertNumber(patch.dayMinutes, '가상 하루 길이', 0.5, 1440); config.dayMinutes = patch.dayMinutes; }
+    if (patch.objective !== undefined) {
+      if (patch.objective !== 'profit' && patch.objective !== 'waste') throw new HttpError(400, '혜택 결정 기준이 올바르지 않아요.');
+      config.objective = patch.objective;
+    }
+    if (patch.discountCap !== undefined) { assertNumber(patch.discountCap, '할인율 상한', 0, 0.9); config.discountCap = patch.discountCap; }
     if (patch.response) {
       const response = { ...config.response, ...patch.response };
       assertNumber(response.discountElasticity, '할인 탄력성', 0, 10);
@@ -507,7 +512,18 @@ export function openMartDay(store: Store, experiment: ExperimentRow, mart: MartR
     const policy = policyFor(mart.sequence, period);
     const lots = store.all<LotRow>("SELECT * FROM lots WHERE mart_id = ? AND period = ? AND status = 'active' AND on_hand > 0", mart.id, period);
     const incentives: { lotId: number; sku: string; expiryDay: number; remainingDays: number; rate: number }[] = [];
-    if (policy === 'discount') {
+    if (policy === 'discount' && (config.objective ?? 'profit') === 'waste') {
+      // 폐기 최소 기준: 포인트와 같은 수요 예측으로 로트마다 이익이 줄지 않는 할인율 중 폐기가 가장 적은 것
+      const { params, inputs } = planInputs(store, experiment, config, mart, period, day, products, lots);
+      const plans = planDiscounts(inputs, params, { cap: config.discountCap ?? .5, step: config.pointStep, objective: 'waste' });
+      for (const lotPlan of plans) {
+        if (lotPlan.chosenRate <= 0) continue;
+        store.run('UPDATE lots SET discount_rate = ? WHERE id = ?', lotPlan.chosenRate, lotPlan.lotId);
+        incentives.push({ lotId: lotPlan.lotId, sku: products.get(lotPlan.productId)!.sku, expiryDay: lots.find(lot => lot.id === lotPlan.lotId)!.expiry_day, remainingDays: lotPlan.remainingDays, rate: lotPlan.chosenRate });
+      }
+      appendEvent(store, { experimentId: experiment.id, martId: mart.id, period, day, actor: 'system', type: 'discount_plan',
+        payload: { objective: 'waste', chosen: plans.filter(plan => plan.atRisk).map(plan => ({ lotId: plan.lotId, rate: plan.chosenRate, reason: plan.reason })) } });
+    } else if (policy === 'discount') {
       for (const lot of lots) {
         const product = products.get(lot.product_id)!;
         if (!product.perishable) continue;
@@ -556,7 +572,8 @@ export function averageMissionUnits(store: Store, experimentId: number, config: 
   return new Map(rows.map(row => [row.product_id, row.units / templates]));
 }
 
-export function computePointPlan(
+/** 혜택 계산의 입력: 상품별 수요 예측과 로트별 남은 판매일·재고·점유율(할인·포인트 공통) */
+function planInputs(
   store: Store, experiment: ExperimentRow, config: ExperimentConfig, mart: MartRow, period: number, day: number,
   products: Map<number, ProductRow>, activeLots: LotRow[],
 ) {
@@ -609,13 +626,25 @@ export function computePointPlan(
       quantity: lot.on_hand, remainingDays: remaining, productDemand: Array(remaining).fill(forecast), share,
     });
   }
+  return { params, source, label, personal, demand, inputs };
+}
+
+export function computePointPlan(
+  store: Store, experiment: ExperimentRow, config: ExperimentConfig, mart: MartRow, period: number, day: number,
+  products: Map<number, ProductRow>, activeLots: LotRow[],
+) {
+  const { params, source, label, personal, demand, inputs } = planInputs(store, experiment, config, mart, period, day, products, activeLots);
   const issued = store.get<{ total: number | null }>('SELECT SUM(points_earned) AS total FROM orders WHERE mart_id = ? AND period = ?', mart.id, period)!.total ?? 0;
   // 개인 마트의 지급 예산은 기준 인원으로 나눈 1인분입니다.
   const budget = personal ? config.pointBudget / personal.basis : config.pointBudget;
-  const remainingBudget = Math.max(0, budget - issued);
-  const result = planPoints(inputs, params, { cap: config.pointCap, step: config.pointStep, remainingBudget });
+  const waste = (config.objective ?? 'profit') === 'waste';
+  // 폐기 최소 기준: 할인과 같은 조건으로 비교하도록 지급 예산 상한을 두지 않고, 적립률 상한은 할인율 상한과
+  // 같은 체감 크기(적립률 × 1P 체감가치 v = 할인율)까지 열어 둡니다.
+  const remainingBudget = waste ? Infinity : Math.max(0, budget - issued);
+  const cap = waste ? Math.min(.9, Math.max(config.pointCap, (config.discountCap ?? .5) / Math.max(.05, params.pointValue))) : config.pointCap;
+  const result = planPoints(inputs, params, { cap, step: config.pointStep, remainingBudget, objective: config.objective ?? 'profit' });
   const detail = {
-    source, label, params, cap: config.pointCap, step: config.pointStep, pointBudget: config.pointBudget, issuedSoFar: issued,
+    source, label, params, cap, step: config.pointStep, pointBudget: config.pointBudget, issuedSoFar: issued,
     demand: [...demand.entries()].map(([productId, value]) => ({ productId, sku: products.get(productId)!.sku, name: products.get(productId)!.name, ...value })),
     plans: result.plans.map(plan => ({ ...plan, sku: products.get(plan.productId)!.sku, expiryDay: activeLots.find(lot => lot.id === plan.lotId)!.expiry_day })),
   };
@@ -623,11 +652,11 @@ export function computePointPlan(
     `INSERT INTO point_plans (mart_id, period, day, created_at, remaining_budget, expected_issued, detail) VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (mart_id, period, day) DO UPDATE SET created_at = excluded.created_at, remaining_budget = excluded.remaining_budget,
      expected_issued = excluded.expected_issued, detail = excluded.detail`,
-    mart.id, period, day, now(), remainingBudget, result.expectedIssued, JSON.stringify(detail),
+    mart.id, period, day, now(), Number.isFinite(remainingBudget) ? remainingBudget : -1, result.expectedIssued, JSON.stringify(detail),
   );
   appendEvent(store, {
     experimentId: experiment.id, martId: mart.id, period, day, actor: 'system', type: 'point_plan',
-    payload: { source, remainingBudget, expectedIssued: result.expectedIssued, chosen: result.plans.filter(plan => plan.atRisk).map(plan => ({ lotId: plan.lotId, rate: plan.chosenRate, reason: plan.reason })) },
+    payload: { source, remainingBudget: Number.isFinite(remainingBudget) ? remainingBudget : -1, expectedIssued: result.expectedIssued, chosen: result.plans.filter(plan => plan.atRisk).map(plan => ({ lotId: plan.lotId, rate: plan.chosenRate, reason: plan.reason })) },
   });
   return result;
 }

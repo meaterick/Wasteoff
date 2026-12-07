@@ -35,7 +35,8 @@ function summary(event: EventRow) {
       case 'settings_changed': return `${payload.target}`;
       case 'experiment_started': return `설정 해시 ${String(payload.settingsHash).slice(0, 16)}…`;
       case 'day_opened': return `${payload.policy === 'discount' ? '할인' : '포인트'} · 혜택 로트 ${(payload.incentives as unknown[]).length}개`;
-      case 'point_plan': return `남은 예산 ${Math.round(Number(payload.remainingBudget))}P · 예상 지급 ${Math.round(Number(payload.expectedIssued))}P`;
+      case 'point_plan': return `${Number(payload.remainingBudget) < 0 ? '지급 상한 없음' : `남은 예산 ${Math.round(Number(payload.remainingBudget))}P`} · 예상 지급 ${Math.round(Number(payload.expectedIssued))}P`;
+      case 'discount_plan': return `할인율 결정(폐기 최소) · ${(payload.chosen as { rate: number }[] | undefined)?.filter(item => item.rate > 0).length ?? 0}개 로트에 할인`;
       case 'participants_assigned': return `시드 ${payload.seed}`;
       case 'cart_add': case 'cart_remove': return `로트 #${payload.lotId} ${payload.from}→${payload.to}`;
       default: return '';

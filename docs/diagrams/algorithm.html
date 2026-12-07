@@ -63,7 +63,7 @@ h1 { margin: 0 0 28px; font-size: 30px; font-weight: 800; }
   <div class="grid">
     <div class="f d"><h2>할인</h2><div class="eq">
       <i>T</i> = 유통기한일 − 오늘 + 1<br>
-      δ(3) = 10%, &nbsp;δ(2) = 20%, &nbsp;δ(1) = 30%<br>
+      δ* = 아래 '혜택 결정'과 같은 규칙, &nbsp;δ ≤ 50%<br>
       <i>p′</i> = ⌊<i>p</i>(1 − δ) / 10⌋ × 10</div></div>
 
     <div class="f"><h2>반응</h2><div class="eq">
@@ -79,14 +79,14 @@ h1 { margin: 0 0 28px; font-size: 30px; font-weight: 800; }
       <i>d̂</i> = (<i>w d</i><sub>0</sub> + 판매) / (<i>w</i> + 경과일), &nbsp;<i>w</i> = 2<br>
       <i>d</i> = (1/<i>T</i>) Σ <i>d̂ s<sub>t</sub></i>, &nbsp;&nbsp;폐기 위험: <i>Q</i> − <i>dT</i> &gt; 0</div></div>
 
-    <div class="f p"><h2>적립률 최적화</h2><div class="eq">
-      <i>S</i>(<i>r</i>) = min(<i>Q</i>, <i>d f</i><sub>p</sub>(<i>r</i>) <i>T</i>)<br>
-      π(<i>r</i>) = <i>pS</i> − <i>cQ</i> − <i>h</i>(<i>Q</i> − <i>S</i>) − ρ<i>rpS</i><br>
-      <i>r</i>* = argmax π(<i>r</i>), &nbsp;<i>r</i> ∈ {0, 5, …, 30%}</div></div>
+    <div class="f p"><h2>혜택 결정 (할인·포인트 공통)</h2><div class="eq">
+      <i>S</i>(<i>x</i>) = min(<i>Q</i>, <i>d f</i>(<i>x</i>) <i>T</i>)<br>
+      π<sub>p</sub> = <i>pS</i> − <i>cQ</i> − <i>h</i>(<i>Q</i>−<i>S</i>) − ρ<i>rpS</i>, &nbsp;π<sub>d</sub> = <i>p</i>(1−δ)<i>S</i> − <i>cQ</i> − <i>h</i>(<i>Q</i>−<i>S</i>)<br>
+      <i>x</i>* = argmin (<i>Q</i> − <i>S</i>) &nbsp;s.t.&nbsp; π(<i>x</i>) ≥ π(0)</div></div>
 
-    <div class="f p"><h2>예산 제약</h2><div class="eq">
-      Σ <i>r p S</i> ≤ <i>B</i><br>
-      초과 시 min Δπ / Δ<i>I</i> 로트부터 −5%p</div></div>
+    <div class="f p"><h2>공정 조건</h2><div class="eq">
+      상한: δ ≤ 50%, &nbsp;<i>v r</i> ≤ 50% (<i>r</i> ≤ 83%)<br>
+      지급 예산 상한 없음 (할인과 같음)</div></div>
 
     <div class="f g"><h2>가상 구매자</h2><div class="eq">
       <i>D</i> = (미션 / 7) × 1.1 × 7<br>

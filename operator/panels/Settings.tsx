@@ -98,7 +98,7 @@ function BasicSettings({ detail, save }: { detail: Detail; save: Save }) {
     void save('PUT', '/config', {
       name: String(form.get('name')), startDate: String(form.get('startDate')), budget: Number(form.get('budget')),
       pointCap: Number(form.get('pointCap')) / 100, pointStep: Number(form.get('pointStep')) / 100,
-      pointBudget: Number(form.get('pointBudget')), cartHoldMinutes: Number(form.get('cartHoldMinutes')), stockBasisPerMart: Number(form.get('stockBasisPerMart')), mode: String(form.get('mode')), design: String(form.get('design')), ...(form.get('periods') ? { periods: Number(form.get('periods')) } : {}), dayMinutes: Number(form.get('dayMinutes')),
+      pointBudget: Number(form.get('pointBudget')), cartHoldMinutes: Number(form.get('cartHoldMinutes')), stockBasisPerMart: Number(form.get('stockBasisPerMart')), mode: String(form.get('mode')), design: String(form.get('design')), ...(form.get('periods') ? { periods: Number(form.get('periods')) } : {}), dayMinutes: Number(form.get('dayMinutes')), objective: String(form.get('objective')), discountCap: Number(form.get('discountCap')) / 100,
     }, '기본 설정을 저장했어요.');
   }
   return (
@@ -122,6 +122,11 @@ function BasicSettings({ detail, save }: { detail: Detail; save: Save }) {
           </select><small>개인 진행은 같은 마트의 다른 손님을 가상 구매자(기준 인원 − 1명)가 대신해요.</small></label>
           <label className="field">가상 하루 기본 길이(분, 개인 진행)<input name="dayMinutes" type="number" min={0.5} max={1440} step={0.5} defaultValue={config.dayMinutes ?? 5} />
             <small>참가자는 1·2·4·8배속으로 바꾸거나 바로 다음 날로 넘길 수 있어요.</small></label>
+          <label className="field">혜택 결정 기준<select name="objective" defaultValue={config.objective ?? 'profit'}>
+            <option value="waste">폐기 최소(이익 유지): 할인·포인트 모두 계산</option>
+            <option value="profit">이익 최대(예전): 할인표 · 포인트 이익 최대</option>
+          </select><small>폐기 최소는 로트마다 혜택 없음보다 이익이 줄지 않는 비율 중 예상 폐기가 가장 적은 비율을 매일 골라요.</small></label>
+          <label className="field">할인율 상한(%, 폐기 최소 기준)<input name="discountCap" type="number" min={0} max={90} step={5} defaultValue={Math.round((config.discountCap ?? .5) * 100)} /></label>
           <label className="field">재고 기준 인원(마트당)<input name="stockBasisPerMart" type="number" min={0} max={10000} defaultValue={config.stockBasisPerMart ?? 0} />
             <small>입고 계획이 이 인원 기준이에요. 공유 진행은 실제 인원에 비례해 조정하고, 개인 진행은 참가자 1명 + 가상 구매자로 이 인원을 채워요.</small></label>
           <div className="form-actions"><button className="btn btn-primary"><Save /> 저장</button></div>

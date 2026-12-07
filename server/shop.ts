@@ -261,7 +261,11 @@ export function checkout(store: Store, participantId: number, request: { pointsT
     const left = budgetLeft(store, context);
     if (totals.cashPaid > left) throw new HttpError(409, `남은 예산(${left.toLocaleString('ko-KR')}원)보다 결제 금액이 커요.`);
     const issued = store.get<{ total: number | null }>('SELECT SUM(points_earned) AS total FROM orders WHERE mart_id = ? AND period = ?', mart.id, experiment.period)!.total ?? 0;
-    const room = Math.max(0, config.pointBudget - issued);
+    // 지급 예산: 폐기 최소 기준에서는 할인처럼 상한이 없고(이익 유지 조건이 대신 제한), 이익 최대 기준에서는
+    // 적립률을 정할 때와 똑같이 개인 마트는 기준 인원으로 나눈 1인분을 씁니다.
+    const personalMart = !!store.get('SELECT 1 FROM personal_marts WHERE mart_id = ?', mart.id);
+    const pointBudget = personalMart ? config.pointBudget / Math.max(1, config.stockBasisPerMart || 1) : config.pointBudget;
+    const room = (config.objective ?? 'profit') === 'waste' ? Infinity : Math.max(0, Math.floor(pointBudget - issued));
     const earned = Math.min(totals.pointsEarnedRaw, room);
     const capped = totals.pointsEarnedRaw - earned;
     const sequence = store.get<{ n: number }>('SELECT COUNT(*) AS n FROM orders WHERE mart_id = ? AND period = ?', mart.id, experiment.period)!.n + 1;
