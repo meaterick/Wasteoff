@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createGrippingHand } from './hand';
 
 type Point = [number, number, number];
 
@@ -60,8 +61,6 @@ export function createFirstPersonBasket() {
   const rim = material('#216258', .28);
   const grip = material('#273239', .61);
   const hardware = material('#a7b8bd', .34, .75);
-  const skin = material('#bc8262', .58);
-  const nail = material('#d5a68b', .49);
   const denim = material('#304659', .88);
   const cuff = material('#233346', .82);
   const stitch = material('#7e95a4', .9);
@@ -106,32 +105,19 @@ export function createFirstPersonBasket() {
     place(new THREE.CylinderGeometry(.0168, .0168, .0028, 12), grip, [x, .19 - x * x * 2, 0], alongX);
   }
 
-  // Sleeve, wrist, knuckles and individual fingers curled around the grip.
+  // The cuff covers the wrist where the hand meets the sleeve.
   function tapered(start: Point, end: Point, profile: [number, number][], paint: THREE.Material) {
     const axis = new THREE.Vector3(...end).sub(new THREE.Vector3(...start));
     const length = axis.length();
     const rotation = new THREE.Quaternion().setFromUnitVectors(up, axis.normalize());
     place(new THREE.LatheGeometry(profile.map(([radius, along]) => new THREE.Vector2(radius, along * length)), 16), paint, start, rotation);
   }
-  tapered([.085, .194, .045], [.121, .183, .125], [[0, 0], [.024, .12], [.025, .66], [.027, .96], [0, 1]], skin);
   tapered([.109, .185, .108], [.252, .132, .445], [[0, 0], [.032, .025], [.032, .12], [.037, .48], [.047, .96], [0, 1]], denim);
   tapered([.105, .186, .102], [.132, .177, .169], [[0, 0], [.033, .06], [.034, .18], [.034, .82], [.035, .94], [0, 1]], cuff);
   tapered([.110, .184, .116], [.114, .183, .127], [[.034, 0], [.035, .25], [.035, .70], [.034, 1]], stitch);
 
-  function oval(size: Point, position: Point, paint: THREE.Material) {
-    place(new THREE.SphereGeometry(1, 14, 10).scale(...size), paint, position);
-  }
-  oval([.044, .024, .041], [.048, .205, .026], skin);
-  for (let i = 0; i < 4; i++) {
-    const x = .009 + i * .021;
-    const y = .195 - i * .003;
-    tube([[x, y + .021, .024], [x, y + .022, -.004], [x, y + .010, -.025], [x, y - .013, -.025], [x, y - .023, -.009]], .0105 - i * .0007, skin);
-    oval([.0105 - i * .0007, .009, .010], [x, y - .023, -.009], skin);
-    oval([.0068 - i * .0004, .003, .0075], [x, y - .025, -.016], nail);
-  }
-  tube([[.082, .204, .046], [.074, .220, .030], [.054, .231, .012], [.032, .226, -.001]], .013, skin);
-  oval([.013, .011, .011], [.032, .226, -.001], skin);
-  oval([.009, .003, .008], [.032, .235, -.001], nail);
+  const hand = createGrippingHand();
+  object.add(hand.object);
 
   for (const [paint, pieces] of parts) {
     const geometry = mergeGeometries(pieces);
@@ -158,6 +144,7 @@ export function createFirstPersonBasket() {
     object,
     setCount(count: number) { goods.forEach((item, i) => { item.visible = i < count; }); },
     dispose() {
+      hand.dispose();
       geometries.forEach(geometry => geometry.dispose());
       materials.forEach(paint => paint.dispose());
     },
