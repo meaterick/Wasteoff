@@ -232,6 +232,36 @@ export function nextInactivityAt(store: Store) {
   return last == null ? undefined : last + INACTIVITY_MS;
 }
 
+/** 미접속으로 닫힌 개인 마트를 운영자가 완료 집계에 포함합니다. */
+export function forceCompleteInactiveShop(store: Store, experimentId: number, participantId: number, actor: string) {
+  return store.transaction(() => {
+    const row = store.get<{
+      mart_id: number | null; status: string | null; reason: StopReason | null;
+      period: number | null; day: number | null; forced_at: string | null; test: number;
+    }>(
+      `SELECT p.mart_id, c.status, s.reason, c.period, c.day, f.completed_at AS forced_at,
+              EXISTS (SELECT 1 FROM test_participants WHERE participant_id = p.id) AS test
+       FROM participants p
+       LEFT JOIN participant_clocks c ON c.participant_id = p.id
+       LEFT JOIN participant_stops s ON s.participant_id = p.id
+       LEFT JOIN participant_forced_completions f ON f.participant_id = p.id
+       WHERE p.experiment_id = ? AND p.id = ?`, experimentId, participantId,
+    );
+    if (!row) throw new HttpError(404, '이 실험에서 참가자를 찾을 수 없어요.');
+    if (row.test || row.status !== 'completed' || row.reason !== 'inactivity') {
+      throw new HttpError(409, '미접속 종료된 일반 참가자만 강제 완료할 수 있어요.');
+    }
+    if (row.forced_at) return { changed: false, completedAt: row.forced_at };
+    const completedAt = new Date().toISOString();
+    store.run('INSERT INTO participant_forced_completions (participant_id, completed_at) VALUES (?, ?)', participantId, completedAt);
+    appendEvent(store, {
+      experimentId, martId: row.mart_id ?? undefined, period: row.period ?? undefined, day: row.day ?? undefined,
+      actor, type: 'solo_force_completed', payload: { participantId, reason: row.reason, completedAt },
+    });
+    return { changed: true, completedAt };
+  });
+}
+
 /** 참가자 화면에 보낼 시계 정보 */
 export function clockView(store: Store, participantId: number) {
   const clock = clockOf(store, participantId);
@@ -254,12 +284,13 @@ export function clockView(store: Store, participantId: number) {
 
 /** 운영자 화면: 참가자별 진행 상황 */
 export function soloProgress(store: Store, experimentId: number) {
-  return store.all<{ participant_id: number; code: string; email: string | null; test: number; group_code: string | null; sequence: string | null; status: string | null; stop_reason: StopReason | null; period: number | null; day: number | null; speed: number | null; started_at: string | null; finished_at: string | null; orders: number; spent: number; waste: number }>(
-    `SELECT p.id AS participant_id, p.code, g.email, EXISTS (SELECT 1 FROM test_participants t WHERE t.participant_id = p.id) AS test, m.group_code, m.sequence, c.status, s.reason AS stop_reason, c.period, c.day, c.speed, c.started_at, c.finished_at,
+  return store.all<{ participant_id: number; code: string; email: string | null; test: number; group_code: string | null; sequence: string | null; status: string | null; stop_reason: StopReason | null; forced_at: string | null; period: number | null; day: number | null; speed: number | null; started_at: string | null; finished_at: string | null; orders: number; spent: number; waste: number }>(
+    `SELECT p.id AS participant_id, p.code, g.email, EXISTS (SELECT 1 FROM test_participants t WHERE t.participant_id = p.id) AS test, m.group_code, m.sequence, c.status, s.reason AS stop_reason, f.completed_at AS forced_at, c.period, c.day, c.speed, c.started_at, c.finished_at,
             (SELECT COUNT(*) FROM orders o WHERE o.participant_id = p.id) AS orders,
             (SELECT COALESCE(SUM(cash_paid), 0) FROM orders o WHERE o.participant_id = p.id) AS spent,
             (SELECT COALESCE(SUM(quantity), 0) FROM waste w WHERE w.mart_id = p.mart_id) AS waste
      FROM participants p LEFT JOIN participant_clocks c ON c.participant_id = p.id LEFT JOIN marts m ON m.id = p.mart_id
-     LEFT JOIN google_accounts g ON g.participant_id = p.id LEFT JOIN participant_stops s ON s.participant_id = p.id WHERE p.experiment_id = ? ORDER BY p.code`, experimentId,
+     LEFT JOIN google_accounts g ON g.participant_id = p.id LEFT JOIN participant_stops s ON s.participant_id = p.id
+     LEFT JOIN participant_forced_completions f ON f.participant_id = p.id WHERE p.experiment_id = ? ORDER BY p.code`, experimentId,
   );
 }

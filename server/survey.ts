@@ -50,8 +50,10 @@ export function funnel(store: Store, experimentId: number) {
     visited: count('SELECT COUNT(*) AS n FROM landing_visits WHERE experiment_id = ?'),
     joined: count(`SELECT COUNT(*) AS n FROM participants WHERE ${real}`),
     started: count(`SELECT COUNT(*) AS n FROM participant_clocks c JOIN participants p ON p.id = c.participant_id WHERE p.experiment_id = ? AND p.id NOT IN (SELECT participant_id FROM test_participants)`),
-    finished: count(`SELECT COUNT(*) AS n FROM participant_clocks c JOIN participants p ON p.id = c.participant_id WHERE p.experiment_id = ? AND p.id NOT IN (SELECT participant_id FROM test_participants) AND c.status = 'completed' AND c.finished_at IS NOT NULL AND c.participant_id NOT IN (SELECT participant_id FROM participant_stops)`),
-    stopped: count(`SELECT COUNT(*) AS n FROM participant_stops s JOIN participants p ON p.id = s.participant_id WHERE p.experiment_id = ? AND p.id NOT IN (SELECT participant_id FROM test_participants)`),
+    finished: count(`SELECT COUNT(*) AS n FROM participant_clocks c JOIN participants p ON p.id = c.participant_id WHERE p.experiment_id = ? AND p.id NOT IN (SELECT participant_id FROM test_participants) AND c.status = 'completed' AND c.finished_at IS NOT NULL AND (c.participant_id NOT IN (SELECT participant_id FROM participant_stops)
+      OR c.participant_id IN (SELECT participant_id FROM participant_forced_completions))`),
+    stopped: count(`SELECT COUNT(*) AS n FROM participant_stops s JOIN participants p ON p.id = s.participant_id WHERE p.experiment_id = ? AND p.id NOT IN (SELECT participant_id FROM test_participants)
+      AND p.id NOT IN (SELECT participant_id FROM participant_forced_completions)`),
     post: count(`SELECT COUNT(*) AS n FROM survey_responses s JOIN participants p ON p.id = s.participant_id WHERE p.experiment_id = ? AND p.id NOT IN (SELECT participant_id FROM test_participants) AND s.stage = 'post'`),
   };
 }

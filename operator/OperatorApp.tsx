@@ -131,7 +131,7 @@ function NewExperiment({ onClose, onCreated }: { onClose: () => void; onCreated:
   );
 }
 
-type Confirm = { title: string; body: string; action: (reason: string) => Promise<unknown>; label: string; withReason?: boolean; danger?: boolean };
+type Confirm = { title: string; body: string; action: (reason: string) => Promise<unknown>; label: string; withReason?: boolean; danger?: boolean; success?: string };
 
 const when = new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' });
 const duration = (minutes: number) => minutes >= 1440 && minutes % 1440 === 0 ? `${minutes / 1440}일`
@@ -523,7 +523,14 @@ export default function OperatorApp() {
           </div>
           {!detail && tab !== 'sources' && <p className="loading" role="status">{experiments.length ? '불러오는 중…' : '실험이 없어요. 앱 바의 실험 선택에서 새 실험을 만들어 주세요.'}</p>}
           {detail && selected && <>
-            {tab === 'dashboard' && <DashboardPanel id={selected} tick={tick} />}
+            {tab === 'dashboard' && <DashboardPanel id={selected} tick={tick} onForceComplete={(participantId, code) => {
+              setConfirm({
+                title: `${code} 강제 완료`, label: '강제 완료',
+                body: `${code}를 완료 인원에 포함합니다. 실제 진행 일차와 구매·방문 기록은 그대로 저장되고, 상태는 ‘강제 완료’로 표시됩니다.`,
+                action: () => api('POST', `/api/operator/experiments/${selected}/participants/${participantId}/force-complete`, {}),
+                success: `${code}를 강제 완료했어요.`,
+              });
+            }} />}
             {tab === 'settings' && <SettingsPanel detail={detail} onSaved={message => { notify(message); setTick(value => value + 1); }} onError={notify} />}
             {tab === 'participants' && <ParticipantsPanel detail={detail} onChanged={message => { notify(message); setTick(value => value + 1); }} onError={notify} />}
             {tab === 'plans' && <PointPlansPanel id={selected} detail={detail} tick={tick} />}
@@ -547,7 +554,7 @@ export default function OperatorApp() {
         <div className="dialog-actions">
           <button type="button" className="btn btn-text" onClick={() => setConfirm(undefined)}>취소</button>
           <button type="button" className={'btn ' + (confirm.danger ? 'btn-danger' : 'btn-primary')} disabled={confirm.withReason && !reason.trim()}
-            onClick={() => { const action = confirm.action; const text = reason.trim(); setConfirm(undefined); void act(() => action(text), confirm.title + ' 완료'); }}>{confirm.label}</button>
+            onClick={() => { const action = confirm.action; const text = reason.trim(); setConfirm(undefined); void act(() => action(text), confirm.success ?? confirm.title + ' 완료'); }}>{confirm.label}</button>
         </div>
       </Modal>}
       <div className={'snackbar' + (notice ? ' snackbar--shown' : '')} role="status" aria-live="polite">{notice}</div>
