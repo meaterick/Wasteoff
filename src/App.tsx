@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight, BottleWine, CalendarDays, Coins, Flame, History, Home, KeyRound, Leaf, ListChecks, LogOut, Minus, Package, Plus, ShoppingBasket,
+  ArrowRight, BottleWine, CalendarDays, Coins, DoorOpen, Flame, History, Home, KeyRound, Leaf, ListChecks, LogOut, Minus, Package, Plus, ShoppingBasket,
   MapPin, Snowflake, Store as StoreIcon, Wallet, WifiOff, X,
 } from 'lucide-react';
 import { policyName, pointsText, rateText, won } from '../shared/pricing.ts';
@@ -18,7 +18,8 @@ import { Done } from './Done';
 import { HistoryDialog, Packaging, expiryText } from './ShopDialogs';
 import { ThemeToggle } from './ThemeToggle';
 import { MarketBrand, ParticipantFrame } from './ParticipantFrame';
-import type { Navigation } from './WalkStage';
+import { Minimap } from './Minimap';
+import type { Navigation, ShelfChoice } from './WalkStage';
 
 const WalkStage = lazy(() => import('./WalkStage'));
 const departmentIcon: Record<Department, typeof Snowflake> = { drinks: BottleWine, fresh: Snowflake, rescue: Leaf, noodles: Flame, snacks: Package, freezer: Snowflake };
@@ -55,6 +56,7 @@ export default function App() {
   const stage = useRef<HTMLElement>(null);
   const cartButton = useRef<HTMLButtonElement>(null);
   const goButton = useRef<HTMLButtonElement>(null);
+  const sheetClose = useRef<HTMLButtonElement>(null);
 
   function closeSheet() {
     setSheet(undefined);
@@ -63,6 +65,7 @@ export default function App() {
 
   useEffect(() => {
     if (!sheet) return;
+    sheetClose.current?.focus({ preventScroll: true });
     function onEscape(event: KeyboardEvent) {
       if (event.key === 'Escape') closeSheet();
     }
@@ -148,6 +151,7 @@ export default function App() {
   }, [catalog]);
 
   const lastPose = useRef<{ x: number; z: number; yaw: number }>();
+  const readPose = useCallback(() => lastPose.current, []);
   const sharedMart = !state?.solo;
   const reportPose = useCallback((pose: { x: number; z: number; yaw: number }) => {
     lastPose.current = pose;
@@ -243,17 +247,22 @@ export default function App() {
     const lots = (product?.lots ?? []).filter(lot => lot.available > 0).sort((a, b) => a.expiryDay - b.expiryDay);
     return { product, front: lots[0], back: lots.length > 1 && lots[lots.length - 1].expiryDay !== lots[0].expiryDay ? lots[lots.length - 1] : undefined };
   }
-  const lotText = (product: Product, lot: Lot) => `${product.perishable ? `${shortDate(lot.expiryDate)}까지 · ` : ''}${won(lot.unitPrice)}`
-    + (lot.discountRate > 0 ? ` · 할인 ${rateText(lot.discountRate)}` : lot.pointRate > 0 ? ` · 적립 ${rateText(lot.pointRate)}` : '');
+  function shelfChoice(product: Product, lot: Lot): ShelfChoice {
+    return {
+      price: won(lot.unitPrice),
+      expiry: product.perishable ? `${shortDate(lot.expiryDate)}까지` : undefined,
+      benefit: lot.discountRate > 0 ? `할인 ${rateText(lot.discountRate)}` : lot.pointRate > 0 ? `적립 ${rateText(lot.pointRate)}` : undefined,
+    };
+  }
   function describe(sku: string) {
     const { product, front, back } = shelfLots(sku);
-    return { front: product && front ? lotText(product, front) : undefined, back: product && back ? lotText(product, back) : undefined };
+    return { front: product && front ? shelfChoice(product, front) : undefined, back: product && back ? shelfChoice(product, back) : undefined };
   }
   function pick(sku: string, where: 'front' | 'back') {
     const { product, front, back } = shelfLots(sku);
     const lot = where === 'back' ? back ?? front : front;
     if (!product || !lot) { notify('다 팔렸어요.'); return; }
-    void changeCart(lot, 1).then(ok => ok && notify(`바구니에 담았어요 · ${product.name} (${lotText(product, lot)})`));
+    void changeCart(lot, 1).then(ok => ok && notify(`${product.name} · 장바구니에 담았어요`));
   }
 
   async function changeCart(lot: Lot, delta: number) {
@@ -361,9 +370,9 @@ export default function App() {
             <WalkStage items={items} tags={tags} others={others} onPose={reportPose} storeName={state.mart?.name ?? '마트'}
               mode={mode} onMode={setMode} onInspect={inspect} inventory={inventory}
               carrying={cartCount > 0} clock={`${(experiment.periods ?? 2) > 1 ? `${experiment.period}기간 ` : ''}${experiment.day}일차 · ${dateLabel(experiment.date)}`}
-              paused={!!panel} navigation={navigation} immersive
+              paused={!!panel} overlayOpen={!!sheet} onShopShortcut={setSheet} navigation={navigation} immersive
               outside={!entered} onEnterStore={() => { if (!busy) void enter(); }}
-              onQuickEnter={() => void enter(true)} entering={busy} onPick={pick} describe={describe}
+              onQuickEnter={() => void enter(true)} busy={busy} onPick={pick} describe={describe}
               hud={{ budget: won(state.budget.left), points: pointsText(state.points.usable), cartCount, cartTotal: won(cartTotal) }}
               menuExtra={<>
                 <button type="button" onClick={() => void openHistory()}><History size={16} /> 구매 내역</button>
@@ -382,20 +391,26 @@ export default function App() {
           {sheet && <button className="imm-sheet-backdrop" type="button" tabIndex={-1} aria-label="패널 닫기" onClick={closeSheet} />}
           <div className="imm-dock">
             <div className="imm-pop-wrap">
-              <button type="button" ref={goButton} className="imm-chip" aria-expanded={sheet === 'go'} aria-controls={sheet === 'go' ? 'market-go' : undefined}
+              <button type="button" ref={goButton} className="imm-chip" aria-keyshortcuts="M" aria-expanded={sheet === 'go'} aria-controls={sheet === 'go' ? 'market-go' : undefined}
                 onClick={() => setSheet(sheet === 'go' ? undefined : 'go')}>
-                <MapPin size={18} aria-hidden="true" /> <span>이동</span>
+                <MapPin size={18} aria-hidden="true" /> <span>이동</span><kbd aria-hidden="true">M</kbd>
               </button>
               {sheet === 'go' && <section id="market-go" className="imm-pop imm-go" aria-labelledby="go-title">
                 <div className="imm-pop-head"><h2 id="go-title">매장 이동</h2>
-                  <button type="button" className="imm-icon" aria-label="이동 닫기" onClick={closeSheet}><X /></button></div>
+                  <button type="button" ref={sheetClose} className="imm-icon" aria-label="이동 닫기" onClick={closeSheet}><X /></button></div>
+                <div className="imm-go-overview">
+                  <figure><Minimap pose={readPose} size={116} /><figcaption>내 위치</figcaption></figure>
+                  <div className="imm-go-links">
+                    <button type="button" onClick={() => { closeSheet(); visit('entrance'); }}><DoorOpen size={18} aria-hidden="true" />입구</button>
+                    <button type="button" onClick={() => { closeSheet(); visit('register'); }}><Wallet size={18} aria-hidden="true" />계산대</button>
+                  </div>
+                </div>
                 <div className="imm-go-list">
                   {departments.map(({ id, name }) => {
                     const Icon = departmentIcon[id];
                     const offer = catalog.products.some(item => item.department === id && item.lots.some(lot => (lot.discountRate > 0 || lot.pointRate > 0) && lot.available > 0));
                     return <button key={id} type="button" onClick={() => { closeSheet(); visit(id); }}><Icon size={18} aria-hidden="true" /><span>{name}</span>{offer && <span className="imm-offer">혜택</span>}</button>;
                   })}
-                  <button type="button" onClick={() => { closeSheet(); visit('register'); }}><Wallet size={18} aria-hidden="true" /><span>계산대</span></button>
                 </div>
               </section>}
             </div>
@@ -406,13 +421,13 @@ export default function App() {
             </div>
 
             <div className="imm-pop-wrap">
-              <button type="button" ref={cartButton} className="imm-cart-button" aria-expanded={sheet === 'cart'} aria-controls={sheet === 'cart' ? 'market-cart' : undefined}
+              <button type="button" ref={cartButton} className="imm-cart-button" aria-keyshortcuts="B" aria-expanded={sheet === 'cart'} aria-controls={sheet === 'cart' ? 'market-cart' : undefined}
                 aria-label={`장바구니 ${cartCount}개 · ${won(cartTotal)}`} onClick={() => setSheet(sheet === 'cart' ? undefined : 'cart')}>
-                <ShoppingBasket size={20} aria-hidden="true" /><span><span>장바구니 <b>{cartCount}</b></span><strong className="tabular">{won(cartTotal)}</strong></span>
+                <ShoppingBasket size={20} aria-hidden="true" /><span><span>장바구니 <b>{cartCount}</b></span><strong className="tabular">{won(cartTotal)}</strong></span><kbd aria-hidden="true">B</kbd>
               </button>
               {sheet === 'cart' && <section id="market-cart" className="imm-pop imm-pop--right" aria-labelledby="cart-title">
                 <div className="imm-pop-head"><h2 id="cart-title">장바구니 <small>{cartCount}개</small></h2>
-                  <button type="button" className="imm-icon" aria-label="장바구니 닫기" onClick={closeSheet}><X /></button></div>
+                  <button type="button" ref={sheetClose} className="imm-icon" aria-label="장바구니 닫기" onClick={closeSheet}><X /></button></div>
                 {cartList}
                 <div className="imm-cart-foot">
                   <div><span>상품 금액</span><strong className="tabular">{won(cartTotal)}</strong></div>

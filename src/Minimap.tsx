@@ -13,13 +13,17 @@ export function Minimap({ pose, size = 168 }: { pose: () => { x: number; z: numb
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     element.width = size * ratio;
     element.height = size * ratio;
-    const context = element.getContext('2d')!;
+    const context = element.getContext('2d');
+    if (!context) return;
     context.scale(ratio, ratio);
     const scale = (size - 16) / Math.max(width, depth);
     const map = (x: number, z: number) => [8 + (x - room.left) * scale, 8 + (z - room.rear) * scale] as const;
     let frame = 0;
-    const draw = () => {
+    let lastDraw = -Infinity;
+    const draw = (time: number) => {
       frame = requestAnimationFrame(draw);
+      if (time - lastDraw < 80) return;
+      lastDraw = time;
       context.clearRect(0, 0, size, size);
       context.fillStyle = 'rgba(14, 19, 25, .78)';
       context.beginPath();
@@ -83,7 +87,7 @@ export function Minimap({ pose, size = 168 }: { pose: () => { x: number; z: numb
       context.arc(size / 2, size / 2, size / 2 - 1, 0, Math.PI * 2);
       context.stroke();
     };
-    draw();
+    draw(performance.now());
     return () => cancelAnimationFrame(frame);
   }, [pose, size]);
   return <canvas ref={canvas} className="minimap" style={{ width: size, height: size }} aria-hidden="true" />;
