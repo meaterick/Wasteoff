@@ -229,6 +229,8 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   let sensitivity = .0022;
   // 터치 조작 설정(메뉴에서 바꿈): 감도 배수, 좌우·상하 반전
   let touchSettings = { sensitivity: 1, invertX: true, invertY: true };
+  // 화면 조이스틱 입력(-1~1, 위가 -y)
+  const stick = { x: 0, y: 0 };
   const has = (direction: Movement) => touch.has(direction) || moveKeys[direction].some(key => keys.has(key));
 
   function projectCamera() {
@@ -359,16 +361,20 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     if (!viewport.clientWidth || document.hidden) { renderedLast = false; return; }
     adapt(time, gap);
 
-    const forward = paused ? 0 : Number(has('forward')) - Number(has('back'));
-    const side = paused ? 0 : Number(has('right')) - Number(has('left'));
+    // 조이스틱(아날로그)이 움직이면 그 방향·세기를 쓰고, 아니면 키보드·방향 버튼(디지털)을 씁니다.
+    const analog = !paused && Math.hypot(stick.x, stick.y) > .12;
+    const forward = paused ? 0 : analog ? -stick.y : Number(has('forward')) - Number(has('back'));
+    const side = paused ? 0 : analog ? stick.x : Number(has('right')) - Number(has('left'));
     const magnitude = Math.hypot(forward, side);
+    // 살짝 밀면 천천히, 끝까지 밀면 달리기
+    const tilt = analog ? Math.min(1, (magnitude - .12) / .78) : 1;
     const crouching = !paused && (keys.has('KeyC') || keys.has('ControlLeft'));
-    const sprint = !crouching && magnitude > 0 && forward > 0 && (keys.has('ShiftLeft') || keys.has('ShiftRight'));
+    const sprint = !crouching && magnitude > 0 && forward > 0 && (keys.has('ShiftLeft') || keys.has('ShiftRight') || (analog && magnitude > .97));
     const topSpeed = crouching ? 1.35 : sprint ? 4.8 : 2.7;
     const sin = Math.sin(position.yaw);
     const cos = Math.cos(position.yaw);
-    const wantX = magnitude ? (sin * forward + cos * side) / magnitude * topSpeed : 0;
-    const wantZ = magnitude ? (-cos * forward + sin * side) / magnitude * topSpeed : 0;
+    const wantX = magnitude ? (sin * forward + cos * side) / magnitude * topSpeed * tilt : 0;
+    const wantZ = magnitude ? (-cos * forward + sin * side) / magnitude * topSpeed * tilt : 0;
     // 땅에서는 빨리 붙고(가속 12/s, 멈춤 14/s), 공중에서는 조금만 조정합니다.
     const grip = height > 0 ? 2 : magnitude ? 12 : 14;
     const blend = 1 - Math.exp(-grip * dt);
@@ -463,6 +469,8 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   function clearControls() {
     keys.clear();
     touch.clear();
+    stick.x = 0;
+    stick.y = 0;
   }
 
   function keyDown(event: KeyboardEvent) {
@@ -595,6 +603,12 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
         return { ...other, shownX: known?.shownX ?? other.x, shownZ: known?.shownZ ?? other.z, shownYaw: known?.shownYaw ?? other.yaw };
       });
       dirty = true;
+    },
+    /** 조이스틱: x 오른쪽 +, y 아래 + (각 -1~1). 손을 떼면 0,0 */
+    setStick(x: number, y: number) {
+      stick.x = Math.max(-1, Math.min(1, x));
+      stick.y = Math.max(-1, Math.min(1, y));
+      if (x || y) dirty = true;
     },
     move(direction: Movement, held: boolean) {
       if (held) touch.add(direction);

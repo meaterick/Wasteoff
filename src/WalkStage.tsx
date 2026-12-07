@@ -210,7 +210,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
               <output className="tabular">{touch.sensitivity.toFixed(1)}</output></label>
             <label className="imm-menu-row">좌우 반전<input type="checkbox" checked={touch.invertX} onChange={event => setTouch({ ...touch, invertX: event.target.checked })} /></label>
             <label className="imm-menu-row">상하 반전<input type="checkbox" checked={touch.invertY} onChange={event => setTouch({ ...touch, invertY: event.target.checked })} /></label>
-            <div className="imm-menu-row">이동 버튼
+            <div className="imm-menu-row">조이스틱 위치
               <span className="imm-seg">
                 <button type="button" aria-pressed={touch.padSide === 'left'} onClick={() => setTouch({ ...touch, padSide: 'left' })}>왼쪽</button>
                 <button type="button" aria-pressed={touch.padSide === 'right'} onClick={() => setTouch({ ...touch, padSide: 'right' })}>오른쪽</button>
@@ -262,7 +262,8 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
           })() : <button className="aim-action" type="button" onClick={() => world.current?.interact()}>
             <kbd>E</kbd> {targetName} <ChevronRight size={15} aria-hidden="true" />
           </button>)}
-          <div className="movement-pad" role="group" aria-label="매장 이동">
+          {touchDevice ? <Joystick onMove={(x, y) => world.current?.setStick(x, y)} side={touch.padSide} />
+            : <div className="movement-pad" role="group" aria-label="매장 이동">
             {pad.map(({ id, label, Icon }) => (
               <button key={id} type="button" className={'move-' + id} aria-label={label}
                 onPointerDown={event => {
@@ -280,7 +281,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
                 onBlur={() => press(id, false)}
               ><Icon size={18} aria-hidden="true" /></button>
             ))}
-          </div>
+          </div>}
           {!immersive && <div className="scene-foot">
             <div className="key-legend"><Keyboard size={17} aria-hidden="true" /><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동</span><span><kbd>Shift</kbd> 달리기</span><span><kbd>Space</kbd> 점프</span><span><kbd>C</kbd> 앉기</span><span><kbd>E</kbd> 집기</span></div>
             <div className="scene-tools">
@@ -327,6 +328,36 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
           </div>}
         </>
       )}
+    </div>
+  );
+}
+
+/** 화면 조이스틱(휴대폰): 누른 곳에서 끄는 만큼 그 방향·세기로 걷고, 끝까지 밀면 달려요. 손을 떼면 멈춰요. */
+function Joystick({ onMove, side }: { onMove: (x: number, y: number) => void; side: 'left' | 'right' }) {
+  const base = useRef<HTMLDivElement>(null);
+  const [knob, setKnob] = useState({ x: 0, y: 0, active: false });
+  const pointer = useRef<number>();
+  const RADIUS = 46;
+  function update(event: React.PointerEvent) {
+    const box = base.current!.getBoundingClientRect();
+    let dx = event.clientX - (box.left + box.width / 2);
+    let dy = event.clientY - (box.top + box.height / 2);
+    const length = Math.hypot(dx, dy);
+    if (length > RADIUS) { dx = dx / length * RADIUS; dy = dy / length * RADIUS; }
+    setKnob({ x: dx, y: dy, active: true });
+    onMove(dx / RADIUS, dy / RADIUS);
+  }
+  function release() {
+    pointer.current = undefined;
+    setKnob({ x: 0, y: 0, active: false });
+    onMove(0, 0);
+  }
+  return (
+    <div ref={base} className={'joystick joystick--' + side + (knob.active ? ' joystick--active' : '')} role="application" aria-label="이동 조이스틱"
+      onPointerDown={event => { event.preventDefault(); pointer.current = event.pointerId; event.currentTarget.setPointerCapture(event.pointerId); update(event); }}
+      onPointerMove={event => { if (pointer.current === event.pointerId) update(event); }}
+      onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}>
+      <span className="joystick-knob" style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }} />
     </div>
   );
 }
