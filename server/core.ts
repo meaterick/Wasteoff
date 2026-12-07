@@ -1,5 +1,5 @@
 // HTTP API와 실시간 재고 스트림(SSE). 표준 Request/Response만 써서 Node 서버와 Cloudflare Durable Object가 함께 씁니다.
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { assumptions, checkedOn, sources } from '../shared/sources.ts';
 import { analyze, exportCsv, exportNames, type ExportName } from './analysis.ts';
 import { calibrate, listCalibrations } from './calibration.ts';
@@ -484,10 +484,9 @@ export function createCore(options: CoreOptions) {
     const id = numberParam(request.params.id);
     const experiment = loadExperiment(store, id);
     if (configOf(experiment).mode !== 'solo') throw new HttpError(409, '참가자 화면 테스트는 개인 진행 실험에서만 할 수 있어요(공유 진행은 실제 참가자와 재고를 함께 써서).');
-    const identity = { sub: 'operator-preview', email: '운영자 테스트' };
+    // 누를 때마다 새 기기처럼 새 테스트 참가자를 만듭니다(기기별 제한·이어하기 없음, 결과에서는 빠짐).
+    const identity = { sub: `operator-preview:${randomUUID()}`, email: '운영자 테스트' };
     const participantId = store.transaction(() => {
-      const linked = store.get<{ participant_id: number }>('SELECT participant_id FROM google_accounts WHERE experiment_id = ? AND sub = ?', id, identity.sub);
-      if (linked) return linked.participant_id;
       if (experiment.status === 'completed') throw new HttpError(409, '끝난 실험이에요.');
       const [made] = addParticipants(store, id, 1, 'T', 'operator');
       const row = store.get<{ id: number }>('SELECT id FROM participants WHERE experiment_id = ? AND code = ?', id, made.code)!;

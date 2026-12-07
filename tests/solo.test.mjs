@@ -127,9 +127,11 @@ test('the operator can try the participant screen with a test participant that i
     const lot = catalog.products.flatMap(item => item.lots).find(item => item.available > 0);
     await call('op', 'POST', '/api/cart', { lotId: lot.id, delta: 1 });
     assert.equal((await call('op', 'POST', '/api/checkout', { idempotencyKey: 'preview-checkout-01' })).status, 200);
-    // 같은 운영자가 다시 열면 같은 테스트 참가자로 이어집니다.
+    // 다시 누르면 새 기기처럼 새 테스트 참가자가 됩니다.
     await call('op', 'POST', `/api/operator/experiments/${id}/preview`, {});
-    assert.equal((await call('op', 'GET', '/api/me')).data.participant.code, me.participant.code);
+    const fresh = (await call('op', 'GET', '/api/me')).data;
+    assert.notEqual(fresh.participant.code, me.participant.code, 'a new test participant each time');
+    assert.match(fresh.participant.code, /^T/);
 
     // 실제 참가자는 테스트 참가자와 상관없이 그룹이 정해지고, 결과에는 실제 참가자만 남습니다.
     await call('real', 'POST', '/api/login/google', { credential: fakeGoogleToken('real@example.com') });
