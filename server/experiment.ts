@@ -96,6 +96,11 @@ export function experimentDetail(store: Store, id: number) {
      FROM participants p LEFT JOIN marts m ON m.id = p.mart_id LEFT JOIN google_accounts g ON g.participant_id = p.id
      LEFT JOIN personal_marts pm ON pm.participant_id = p.id WHERE p.experiment_id = ? ORDER BY p.code`, id,
   );
+  const flow = funnel(store, id);
+  const clocks = isSolo(config) ? store.get<{ running: number; intermission: number }>(
+    `SELECT COALESCE(SUM(c.status = 'running'), 0) AS running, COALESCE(SUM(c.status = 'intermission'), 0) AS intermission
+     FROM participant_clocks c JOIN participants p ON p.id = c.participant_id
+     WHERE p.experiment_id = ? AND p.id NOT IN (SELECT participant_id FROM test_participants)`, id) : undefined;
   return {
     experiment: { ...experiment, config: undefined },
     config,
@@ -107,14 +112,9 @@ export function experimentDetail(store: Store, id: number) {
     missions: store.all<MissionRow>('SELECT * FROM missions WHERE experiment_id = ? ORDER BY template, use_day, id', id),
     participants,
     schedule: scheduleView(store, id, config.daysPerPeriod),
-    funnel: funnel(store, id),
+    funnel: flow,
     surveyInfo: surveyInfo(config),
-    soloCounts: isSolo(config) ? store.get<{ joined: number; running: number; intermission: number; completed: number; stopped: number }>(
-      `SELECT COUNT(*) AS joined, COALESCE(SUM(c.status = 'running'), 0) AS running, COALESCE(SUM(c.status = 'intermission'), 0) AS intermission,
-              COALESCE(SUM(c.status = 'completed' AND s.participant_id IS NULL), 0) AS completed,
-              COALESCE(SUM(s.participant_id IS NOT NULL), 0) AS stopped
-       FROM participant_clocks c JOIN participants p ON p.id = c.participant_id LEFT JOIN participant_stops s ON s.participant_id = p.id
-       WHERE p.experiment_id = ? AND p.id NOT IN (SELECT participant_id FROM test_participants)`, id) : null,
+    soloCounts: clocks ? { ...clocks, joined: flow.started, completed: flow.finished, stopped: flow.stopped } : null,
     locked: experiment.status !== 'setup',
   };
 }

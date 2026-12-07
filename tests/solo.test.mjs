@@ -167,6 +167,9 @@ test('an inactive private shop closes without a participant request and keeps it
     assert.equal(payment.status, 200);
     await call('a', 'POST', '/api/cart', { lotId: lot.id, delta: 1 });
 
+    const force = `/api/operator/experiments/${id}/participants/${pid}/force-complete`;
+    assert.equal((await call('op', 'POST', force, {})).status, 409);
+
     const last = app.store.get('SELECT last_tick_at FROM participant_clocks WHERE participant_id = ?', pid).last_tick_at;
     assert.equal(nextInactivityAt(app.store), last + INACTIVITY_MS);
     assert.deepEqual(expireInactiveShops(app.store, last + INACTIVITY_MS - 1), []);
@@ -183,6 +186,23 @@ test('an inactive private shop closes without a participant request and keeps it
     const detail = (await call('op', 'GET', `/api/operator/experiments/${id}`)).data;
     assert.equal(detail.funnel.stopped, 1);
     assert.equal(detail.funnel.finished, 0);
+
+    assert.equal((await call('a', 'POST', force, {})).status, 401);
+    assert.equal((await call('op', 'POST', force.replace(`experiments/${id}/`, `experiments/${id + 1}/`), {})).status, 404);
+    const completed = await call('op', 'POST', force, {});
+    assert.equal(completed.status, 200);
+    assert.equal(completed.data.changed, true);
+    assert.deepEqual((await call('op', 'POST', force, {})).data, { ...completed.data, changed: false });
+    const dashboard = (await call('op', 'GET', `/api/operator/experiments/${id}/dashboard`)).data;
+    assert.equal(dashboard.funnel.finished, 1);
+    assert.equal(dashboard.funnel.stopped, 0);
+    const [progress] = dashboard.progress;
+    assert.equal(progress.forced_at, completed.data.completedAt);
+    assert.equal(progress.stop_reason, 'inactivity');
+    assert.equal(progress.day, 1);
+    assert.equal(progress.orders, 1);
+    assert.equal(app.store.get('SELECT COUNT(*) AS n FROM visits WHERE participant_id = ?', pid).n, 1);
+    assert.equal(app.store.get("SELECT COUNT(*) AS n FROM events WHERE experiment_id = ? AND type = 'solo_force_completed'", id).n, 1);
   } finally {
     app.close();
   }

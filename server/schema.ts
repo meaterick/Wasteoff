@@ -133,6 +133,12 @@ CREATE TABLE IF NOT EXISTS participant_stops (
   reason TEXT NOT NULL CHECK (reason IN ('inactivity', 'experiment_ended'))
 );
 
+-- 운영자 완료 인정은 실제 종료 사유와 일차를 덮어쓰지 않습니다.
+CREATE TABLE IF NOT EXISTS participant_forced_completions (
+  participant_id INTEGER PRIMARY KEY REFERENCES participant_stops(participant_id) ON DELETE CASCADE,
+  completed_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS participant_clocks_deadline ON participant_clocks (status, last_tick_at);
 
 -- 가상 구매자(같은 마트의 다른 손님) 판매. 참가자 주문과 따로 기록합니다.
