@@ -505,6 +505,7 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
         for (const question of postQuestions) row['post_' + question.id] = post[question.id] ?? '';
         if (hasPre) row.pre_at = pre.at ?? '';
         row.post_at = post.at ?? '';
+        row.auto_completed_at = person.stop_reason === 'inactivity' && !person.forced_at ? person.finished_at : null;
         return row;
       }));
     }

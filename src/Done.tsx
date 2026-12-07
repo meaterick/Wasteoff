@@ -42,11 +42,11 @@ export function Done({ state, onLeave }: { state: ParticipantState; onLeave: () 
   }
 
   return (
-    <ParticipantFrame coverTitle={<>나의 장보기<br />기록</>} coverDetail={stopReason ? '장보기 실험 종료' : '장보기 실험 완료'}>
+    <ParticipantFrame coverTitle={<>나의 장보기<br />기록</>} coverDetail={stopReason === 'experiment_ended' ? '장보기 실험 종료' : '장보기 실험 완료'}>
       <section className="done-card" aria-labelledby="done-title">
         <h1 id="done-title">수고하셨습니다</h1>
         <p className="done-lead">{stopReason
-          ? stopReason === 'inactivity' ? '30분 동안 활동이 없어 장보기를 종료했어요. 그동안의 기록은 저장됐어요.' : '실험 기간이 끝났어요. 그동안의 장보기 기록은 저장됐어요.'
+          ? stopReason === 'inactivity' ? '30분 동안 활동이 없어 장보기 참여를 완료 처리했어요. 그동안의 기록은 저장됐어요.' : '실험 기간이 끝났어요. 그동안의 장보기 기록은 저장됐어요.'
           : `${(state.experiment.periods ?? 1) > 1 ? '두 주' : '일주일'} 장보기를 모두 마쳤어요. 참여해 주셔서 고맙습니다.`}</p>
 
         {receipts === undefined ? <p className="loading" role="status">내 장보기를 정리하는 중…</p> : (

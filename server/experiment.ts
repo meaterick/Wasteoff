@@ -728,12 +728,12 @@ export function startNextPeriod(store: Store, id: number, actor: string) {
 }
 
 /** 운영자가 실험을 끝냅니다. 영업 중이면 평소처럼 마감(장바구니 비우기, 만료 로트 폐기)한 뒤 남은 재고를 기말 재고로 닫습니다. */
-export function endExperiment(store: Store, id: number, reason: string, actor: string) {
+export function endExperiment(store: Store, id: number, reason: string, actor: string, endedAt = Date.now()) {
   return store.transaction(() => {
     const experiment = loadExperiment(store, id);
     if (experiment.status !== 'running' && experiment.status !== 'intermission') throw new HttpError(409, '진행 중인 실험만 종료할 수 있어요.');
     if (isSolo(configOf(experiment))) {
-      finalizeSolo(store, experiment);
+      finalizeSolo(store, experiment, endedAt);
       store.run("UPDATE experiments SET status = 'completed', completed_at = ? WHERE id = ?", now(), id);
       appendEvent(store, { experimentId: id, actor, type: 'experiment_completed', payload: { mode: 'solo', reason: String(reason ?? '').slice(0, 300) } });
       return;

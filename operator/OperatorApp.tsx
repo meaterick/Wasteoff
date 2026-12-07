@@ -523,14 +523,7 @@ export default function OperatorApp() {
           </div>
           {!detail && tab !== 'sources' && <p className="loading" role="status">{experiments.length ? '불러오는 중…' : '실험이 없어요. 앱 바의 실험 선택에서 새 실험을 만들어 주세요.'}</p>}
           {detail && selected && <>
-            {tab === 'dashboard' && <DashboardPanel id={selected} tick={tick} onForceComplete={(participantId, code) => {
-              setConfirm({
-                title: `${code} 강제 완료`, label: '강제 완료',
-                body: `${code}를 완료 인원에 포함합니다. 실제 진행 일차와 구매·방문 기록은 그대로 저장되고, 상태는 ‘강제 완료’로 표시됩니다.`,
-                action: () => api('POST', `/api/operator/experiments/${selected}/participants/${participantId}/force-complete`, {}),
-                success: `${code}를 강제 완료했어요.`,
-              });
-            }} />}
+            {tab === 'dashboard' && <DashboardPanel id={selected} tick={tick} />}
             {tab === 'settings' && <SettingsPanel detail={detail} onSaved={message => { notify(message); setTick(value => value + 1); }} onError={notify} />}
             {tab === 'participants' && <ParticipantsPanel detail={detail} onChanged={message => { notify(message); setTick(value => value + 1); }} onError={notify} />}
             {tab === 'plans' && <PointPlansPanel id={selected} detail={detail} tick={tick} />}

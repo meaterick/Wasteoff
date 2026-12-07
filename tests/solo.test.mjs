@@ -93,9 +93,18 @@ test('personal mode: each participant gets an own mart, clock, virtual shoppers 
     assert.equal((await call('op', 'PUT', `/api/operator/experiments/${id}/schedule`, { startAt: new Date().toISOString(), endAt: end })).status, 200);
     const shorter = new Date(Date.now() + 1000).toISOString();
     assert.equal((await call('op', 'PUT', `/api/operator/experiments/${id}/schedule`, { startAt: end, endAt: shorter })).status, 200, 'end can be moved while running');
-    syncSchedules(app.store, Date.now() + 5000);
+    const endAt = Date.parse(shorter);
+    app.store.run('UPDATE participant_clocks SET last_tick_at = ? WHERE participant_id = ?', endAt - INACTIVITY_MS, b.participant.id);
+    app.store.run('UPDATE participant_clocks SET last_tick_at = ? WHERE participant_id = ?', endAt - INACTIVITY_MS + 1, c.participant.id);
+    syncSchedules(app.store, endAt + 5000);
     assert.equal(app.store.get('SELECT status FROM experiments WHERE id = ?', id).status, 'completed');
     assert.ok(app.store.all('SELECT status FROM participant_clocks').every(row => row.status === 'completed'), 'everyone is stopped at the end');
+    const reasons = app.store.all('SELECT participant_id, reason FROM participant_stops');
+    assert.equal(reasons.find(row => row.participant_id === b.participant.id).reason, 'inactivity');
+    assert.equal(reasons.find(row => row.participant_id === c.participant.id).reason, 'experiment_ended');
+    const completed = (await call('op', 'GET', `/api/operator/experiments/${id}`)).data.funnel;
+    assert.equal(completed.finished, 1);
+    assert.equal(completed.stopped, 2);
     const lateLogin = await call('d', 'POST', '/api/login/google', { credential: fakeGoogleToken('d@example.com') });
     assert.equal(lateLogin.data.state, null, 'a newcomer after the end gets no experiment');
     assert.deepEqual(lateLogin.data.experiments, []);
@@ -151,7 +160,7 @@ test('the operator can try the participant screen with a test participant that i
 });
 
 
-test('an inactive private shop closes without a participant request and keeps its purchases', async () => {
+test('an inactive private shop counts as completed without a participant request and keeps its records', async () => {
   const { app, call, id } = await start();
   try {
     await call('op', 'POST', `/api/operator/experiments/${id}/start`, {});
@@ -173,9 +182,10 @@ test('an inactive private shop closes without a participant request and keeps it
     const last = app.store.get('SELECT last_tick_at FROM participant_clocks WHERE participant_id = ?', pid).last_tick_at;
     assert.equal(nextInactivityAt(app.store), last + INACTIVITY_MS);
     assert.deepEqual(expireInactiveShops(app.store, last + INACTIVITY_MS - 1), []);
-    assert.deepEqual(expireInactiveShops(app.store, last + INACTIVITY_MS), [id]);
-    assert.deepEqual(expireInactiveShops(app.store, last + INACTIVITY_MS + 1), []);
+    assert.deepEqual(expireInactiveShops(app.store, last + INACTIVITY_MS + 1), [id]);
+    assert.deepEqual(expireInactiveShops(app.store, last + INACTIVITY_MS + 2), []);
     assert.equal(nextInactivityAt(app.store), undefined);
+    assert.equal(app.store.get('SELECT finished_at FROM participant_clocks WHERE participant_id = ?', pid).finished_at, new Date(last + INACTIVITY_MS).toISOString());
     assert.equal(app.store.get('SELECT COUNT(*) AS n FROM cart_items WHERE participant_id = ?', pid).n, 0);
     assert.equal(app.store.get("SELECT COUNT(*) AS n FROM lots WHERE mart_id = ? AND status IN ('active', 'scheduled')", martId).n, 0);
     assert.equal((await call('a', 'GET', '/api/orders')).data.length, 1);
@@ -184,8 +194,11 @@ test('an inactive private shop closes without a participant request and keeps it
     assert.equal(returned.experiment.day, 1);
     assert.equal(returned.solo.stopReason, 'inactivity');
     const detail = (await call('op', 'GET', `/api/operator/experiments/${id}`)).data;
-    assert.equal(detail.funnel.stopped, 1);
-    assert.equal(detail.funnel.finished, 0);
+    assert.equal(detail.funnel.stopped, 0);
+    assert.equal(detail.funnel.finished, 1);
+    const automatic = (await call('op', 'GET', `/api/operator/experiments/${id}/dashboard`)).data;
+    assert.equal(automatic.progress[0].forced_at, null);
+    assert.equal(app.store.get("SELECT COUNT(*) AS n FROM events WHERE experiment_id = ? AND type = 'solo_auto_completed'", id).n, 1);
 
     assert.equal((await call('a', 'POST', force, {})).status, 401);
     assert.equal((await call('op', 'POST', force.replace(`experiments/${id}/`, `experiments/${id + 1}/`), {})).status, 404);
