@@ -1,4 +1,5 @@
 import type { Department, Destination } from '../catalog.ts';
+import { campusBounds, campusHeight, outdoorColliders } from './campusLayout.ts';
 
 type Rectangle = { x: number; z: number; width: number; depth: number; height: number };
 export type Position = { x: number; z: number };
@@ -44,6 +45,10 @@ export const fixturesOutside = [
  */
 export const house = { left: -3.6, right: 3.6, front: room.front + 9.6, back: room.front + 15.4, door: 0.62, height: 2.7 };
 export const homePose: Pose = { x: 0, z: house.back - 1.7, yaw: 0 };
+
+export function isInsideMart({ x, z }: Position) {
+  return x > room.left && x < room.right && z > room.rear && z < room.front - .15;
+}
 /** 집 안 가구(부딪힘용, 그리기는 world.ts) */
 export const houseFurniture: (Rectangle & { kind: string })[] = [
   { kind: 'sofa', x: -2.55, z: house.back - 1.6, width: .9, depth: 2.1, height: .8 },
@@ -104,18 +109,21 @@ export const colliders: Rectangle[] = [
   // 앞쪽 유리벽(가운데 출입구 2.2m만 열림)
   { x: (room.left - 1.1) / 2, z: room.front, width: -1.1 - room.left, depth: 0.20, height: room.ceiling },
   { x: (room.right + 1.1) / 2, z: room.front, width: room.right - 1.1, depth: 0.20, height: room.ceiling },
-  // 집 앞벽(가운데 문만 열림)과 그 양옆 건물 줄
+  // 마트와 집 외벽. 집 앞과 마트 앞은 기존 출입구를 그대로 사용합니다.
+  ...[room.left, room.right].map(x => ({ x, z: (room.front + room.rear) / 2, width: .19, depth: room.front - room.rear, height: room.ceiling })),
+  { x: 0, z: room.rear, width: room.right - room.left, depth: .19, height: room.ceiling },
   { x: (house.left - house.door) / 2, z: house.front, width: house.right - house.door, depth: 0.22, height: house.height },
   { x: (house.right + house.door) / 2, z: house.front, width: house.right - house.door, depth: 0.22, height: house.height },
-  { x: (room.left + house.left) / 2, z: house.front, width: house.left - room.left, depth: 0.4, height: 4 },
-  { x: (room.right + house.right) / 2, z: house.front, width: room.right - house.right, depth: 0.4, height: 4 },
+  ...[house.left, house.right].map(x => ({ x, z: (house.front + house.back) / 2, width: .2, depth: house.back - house.front, height: house.height })),
+  { x: 0, z: house.back, width: house.right - house.left, depth: .20, height: house.height },
   ...houseFurniture,
+  ...outdoorColliders,
 ];
 
-/** 걸을 수 있는 곳: 매장 안, 매장 앞 인도·길·건너편 인도, 집 안. 경계의 벽·문은 위 colliders가 막습니다. */
+/** 집과 마트의 문을 지나 캠퍼스 전체로 걸어갈 수 있습니다. */
 function walkable(x: number, z: number, radius: number) {
-  if (x >= room.left + radius && x <= room.right - radius && z >= room.rear + radius && z <= house.front) return true;
-  return x >= house.left + radius && x <= house.right - radius && z >= house.front && z <= house.back - radius;
+  return x >= campusBounds.left + radius && x <= campusBounds.right - radius
+    && z >= campusBounds.back + radius && z <= campusBounds.front - radius;
 }
 
 export function canStand(x: number, z: number, radius = 0.26) {
@@ -128,14 +136,21 @@ export function canStand(x: number, z: number, radius = 0.26) {
 }
 
 export function walk(position: Position, dx: number, dz: number): Position {
-  const x = canStand(position.x + dx, position.z) ? position.x + dx : position.x;
-  const z = canStand(x, position.z + dz) ? position.z + dz : position.z;
+  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / .16));
+  let { x, z } = position;
+  for (let step = 0; step < steps; step++) {
+    const nextX = x + dx / steps;
+    if (canStand(nextX, z)) x = nextX;
+    const nextZ = z + dz / steps;
+    if (canStand(x, nextZ)) z = nextZ;
+  }
   return { x, z };
 }
 
 export function cameraClear(x: number, z: number, y: number) {
   if (!walkable(x, z, 0.15)) return false;
-  return !colliders.some(rectangle => y <= rectangle.height + 0.2
-    && Math.abs(x - rectangle.x) < rectangle.width / 2 + 0.15
-    && Math.abs(z - rectangle.z) < rectangle.depth / 2 + 0.15);
+  if (y < campusHeight(x, z) + .2) return false;
+  return !colliders.some(rectangle => Math.abs(x - rectangle.x) < rectangle.width / 2 + 0.15
+    && Math.abs(z - rectangle.z) < rectangle.depth / 2 + 0.15
+    && y <= campusHeight(rectangle.x, rectangle.z) + rectangle.height + .2);
 }
