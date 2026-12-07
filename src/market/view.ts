@@ -300,7 +300,8 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   function choose(target = aimed, where: 'front' | 'back' = 'front') {
     if (paused || !target) return;
     // 상품은 창을 띄우지 않고 바로 집습니다(마우스 잠금·이동 유지).
-    if (target.type === 'item' && onPick) { onPick(target.sku, where); return; }
+    if (target.type === 'item') { onPick?.(target.sku, where); return; }
+    if (target.id !== 'register') return;
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     keys.clear();
     touch.clear();
@@ -425,7 +426,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       other.shownYaw += (other.yaw - other.shownYaw) * blend;
     }
     if (onPose && time - lastPose.at > 250
-      && (Math.abs(position.x - lastPose.x) > .02 || Math.abs(position.z - lastPose.z) > .02 || Math.abs(position.yaw - lastPose.yaw) > .05)) {
+      && (!Number.isFinite(lastPose.x) || Math.abs(position.x - lastPose.x) > .02 || Math.abs(position.z - lastPose.z) > .02 || Math.abs(position.yaw - lastPose.yaw) > .05)) {
       lastPose = { x: position.x, z: position.z, yaw: position.yaw, at: time };
       onPose({ ...position });
     }
@@ -584,6 +585,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       dirty = true;
       if (paused) {
         clearControls();
+        drag = undefined;
         if (document.pointerLockElement === canvas) document.exitPointerLock();
       }
     },

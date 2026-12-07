@@ -113,7 +113,7 @@ export function CheckoutCounter({ state, catalog, busy, receipt, onClose, onPay,
       <div className="pos-done">
         <div className="pos-printer"><div className="pos-slot" aria-hidden="true" /><div className="pos-paper"><ReceiptPaper receipt={receipt} /></div></div>
         <div className="pos-done-side">
-          <div className="pos-approved"><CheckCircle2 aria-hidden="true" /><strong>승인 완료</strong><span>{won(receipt.cashPaid)} · 가상 체크카드</span></div>
+          <div className="pos-approved" role="status"><CheckCircle2 aria-hidden="true" /><strong>승인 완료</strong><span>{won(receipt.cashPaid)} · 가상 체크카드</span></div>
           {receipt.pointsUsed > 0 && <p className="muted">포인트 {pointsText(receipt.pointsUsed)} 사용</p>}
           {receipt.pointsEarned > 0 && <div className="banner"><Coins aria-hidden="true" /><p><strong>+{pointsText(receipt.pointsEarned)}</strong> 적립 · {receipt.usableFromDay <= receipt.day ? '다음 결제부터 바로 사용' : `${receipt.usableFromDay}일차부터 사용`}</p></div>}
           <p className="muted">남은 예산 <strong className="tabular">{won(state.budget.left)}</strong></p>
@@ -127,14 +127,14 @@ export function CheckoutCounter({ state, catalog, busy, receipt, onClose, onPay,
     <Dialog title="계산대" detail="직원이 상품을 찍으면 카드를 대 주세요. 실제 돈은 쓰이지 않아요." onClose={onClose} wide>
       <div className="pos">
         <section className="pos-screen" aria-label="계산대 화면" aria-live="polite">
-          <header className="pos-head"><span>WASTEOFF MART · POS 02</span><span>{phase === 'scan' ? <><ScanBarcode size={14} aria-hidden="true" /> 스캔 중 {Math.min(scanned, units)}/{units}</> : `${units}개`}</span></header>
+          <header className="pos-head"><span>담은 상품</span><span>{phase === 'scan' ? <><ScanBarcode size={14} aria-hidden="true" /> 스캔 중 {Math.min(scanned, units)}/{units}</> : `${units}개`}</span></header>
           <ol className="pos-lines" ref={listRef}>
             {shown.map(line => <li key={line.lotId}>
               {line.product ? <Packaging product={line.product} className="pos-pack" /> : <span />}
               <span className="pos-name"><b>{line.product?.name}</b>
                 <small>{won(line.unitPrice)} × {line.shownQuantity}
-                  {line.discountRate > 0 && <em className="pos-tag pos-tag--discount">임박 할인 {rateText(line.discountRate)} <s>{won(line.listPrice)}</s></em>}
-                  {line.pointRate > 0 && <em className="pos-tag pos-tag--points">적립 {rateText(line.pointRate)}</em>}
+                  {line.discountRate > 0 && <em className="pos-tag">임박 할인 {rateText(line.discountRate)} <s>{won(line.listPrice)}</s></em>}
+                  {line.pointRate > 0 && <em className="pos-tag">적립 {rateText(line.pointRate)}</em>}
                 </small></span>
               <b className="tabular">{won(line.unitPrice * line.shownQuantity)}</b>
               {phase === 'pay' && <button type="button" className="pos-void" aria-label={`${line.product?.name} 1개 빼기`} disabled={busy} onClick={() => onRemove(line.lotId)}><Minus size={14} /></button>}
@@ -161,7 +161,7 @@ export function CheckoutCounter({ state, catalog, busy, receipt, onClose, onPay,
           </div>
 
           {totals.pointsEarnedRaw > 0 && phase !== 'scan' && <p className="pos-note"><Coins size={14} aria-hidden="true" /> 이번 결제로 {pointsText(totals.pointsEarnedRaw)} 적립 예정({state.experiment.pointsUsableNow ? '다음 결제부터 사용' : '다음 날부터 사용'})</p>}
-          {overBudget && phase === 'pay' && <div className="banner banner--error" role="alert"><TriangleAlert aria-hidden="true" /><p>잔액이 {won(totals.cashPaid - state.budget.left)} 모자라요. 왼쪽에서 상품을 빼거나 포인트를 써 주세요.</p></div>}
+          {overBudget && phase === 'pay' && <div className="banner banner--error" role="alert"><TriangleAlert aria-hidden="true" /><p>잔액이 {won(totals.cashPaid - state.budget.left)} 모자라요. 상품을 빼거나 포인트를 써 주세요.</p></div>}
 
           <button type="button" className={'pos-card' + (phase === 'approving' ? ' pos-card--reading' : '')} disabled={phase !== 'pay' || overBudget || busy} onClick={() => void tap()}>
             <span className="pos-card-face">

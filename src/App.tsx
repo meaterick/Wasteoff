@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BottleWine, CalendarDays, ChevronRight, Coins, DoorOpen, Flame, History, Home, KeyRound, Leaf, ListChecks, LogOut, Minus, Package, Plus, ShoppingBasket,
-  MapPin, Snowflake, Store as StoreIcon, Wallet, Wifi, WifiOff,
+  ArrowRight, BottleWine, CalendarDays, Coins, DoorOpen, Flame, History, Home, KeyRound, Leaf, ListChecks, LogOut, Minus, Package, Plus, ShoppingBasket,
+  MapPin, Snowflake, Store as StoreIcon, Wallet, WifiOff, X,
 } from 'lucide-react';
 import { policyName, pointsText, rateText, won } from '../shared/pricing.ts';
 import { api, ApiError, dateLabel, openStream, shortDate, type Catalog, type Lot, type OpenExperiment, type ParticipantState, type Product, type Receipt } from './api';
@@ -17,7 +17,9 @@ import { CheckoutCounter } from './Checkout';
 import { Done } from './Done';
 import { HistoryDialog, Packaging, expiryText } from './ShopDialogs';
 import { ThemeToggle } from './ThemeToggle';
-import type { Navigation } from './WalkStage';
+import { MarketBrand, ParticipantFrame } from './ParticipantFrame';
+import { Minimap } from './Minimap';
+import type { Navigation, ShelfChoice } from './WalkStage';
 
 const WalkStage = lazy(() => import('./WalkStage'));
 const departmentIcon: Record<Department, typeof Snowflake> = { drinks: BottleWine, fresh: Snowflake, rescue: Leaf, noodles: Flame, snacks: Package, freezer: Snowflake };
@@ -52,6 +54,24 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const timer = useRef<number>();
   const stage = useRef<HTMLElement>(null);
+  const cartButton = useRef<HTMLButtonElement>(null);
+  const goButton = useRef<HTMLButtonElement>(null);
+  const sheetClose = useRef<HTMLButtonElement>(null);
+
+  function closeSheet() {
+    setSheet(undefined);
+    (sheet === 'cart' ? cartButton : goButton).current?.focus();
+  }
+
+  useEffect(() => {
+    if (!sheet) return;
+    sheetClose.current?.focus({ preventScroll: true });
+    function onEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') closeSheet();
+    }
+    addEventListener('keydown', onEscape);
+    return () => removeEventListener('keydown', onEscape);
+  }, [sheet]);
 
   const notify = useCallback((message: string) => {
     setNotice(message);
@@ -131,6 +151,7 @@ export default function App() {
   }, [catalog]);
 
   const lastPose = useRef<{ x: number; z: number; yaw: number }>();
+  const readPose = useCallback(() => lastPose.current, []);
   const sharedMart = !state?.solo;
   const reportPose = useCallback((pose: { x: number; z: number; yaw: number }) => {
     lastPose.current = pose;
@@ -155,6 +176,7 @@ export default function App() {
     if (lastDayKey.current !== dayKey) {
       lastDayKey.current = dayKey;
       setPanel(undefined);
+      setSheet(undefined);
       if (state?.mart && state.experiment.period > 0) void api<Catalog>('GET', '/api/catalog').then(setCatalog).catch(() => undefined);
     }
   }, [dayKey]);
@@ -171,16 +193,16 @@ export default function App() {
     onEnter={async id => { const next = await api<ParticipantState>('POST', '/api/enter', { experimentId: id }); setCatalog(undefined); setChoosing(undefined); setState(next); void refresh(); }}
     onLogout={() => void api('POST', '/api/logout', {}).finally(() => { markLeft(true); setChoosing(undefined); setState(null); })} />;
   if (state === undefined && loadError) return (
-    <main className="login-screen" id="main">
-      <section className="card login-card" role="alert">
+    <ParticipantFrame>
+      <section className="participant-intro" role="alert">
         <h1>화면을 불러오지 못했어요</h1>
         <p className="muted">{loadError}</p>
         <button type="button" className="btn btn-primary btn-block" onClick={() => { setLoadError(''); void refresh(); }}>다시 시도</button>
         <button type="button" className="btn btn-outline btn-block" onClick={() => void api('POST', '/api/logout', {}).finally(() => { markLeft(true); setLoadError(''); setState(null); })}>처음 화면으로</button>
       </section>
-    </main>
+    </ParticipantFrame>
   );
-  if (state === undefined) return <main className="login-screen" id="main"><p role="status" className="loading">불러오는 중…</p></main>;
+  if (state === undefined) return <ParticipantFrame><p role="status" className="loading">불러오는 중…</p></ParticipantFrame>;
   if (state === null) return <Participate auto={!left} onJoined={next => {
     markLeft(false);
     setState(next);
@@ -193,7 +215,6 @@ export default function App() {
 
   const { experiment } = state;
   const shopping = experiment.status === 'running' && experiment.dayOpen && !!state.mart;
-  const inside = shopping && state.visitedToday && !!catalog;
   const cartCount = state.cart.reduce((sum, line) => sum + line.quantity, 0);
   const cartTotal = state.cart.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
 
@@ -211,11 +232,12 @@ export default function App() {
     }
   }
 
-  async function enter() {
+  async function enter(direct = false) {
     await run(async () => {
       const result = await api<{ state: ParticipantState }>('POST', '/api/visit', {});
       setState(result.state);
       setCatalog(await api<Catalog>('GET', '/api/catalog'));
+      if (direct) setNavigation(previous => ({ destination: 'entrance', sequence: (previous?.sequence ?? 0) + 1 }));
     });
   }
 
@@ -225,17 +247,22 @@ export default function App() {
     const lots = (product?.lots ?? []).filter(lot => lot.available > 0).sort((a, b) => a.expiryDay - b.expiryDay);
     return { product, front: lots[0], back: lots.length > 1 && lots[lots.length - 1].expiryDay !== lots[0].expiryDay ? lots[lots.length - 1] : undefined };
   }
-  const lotText = (product: Product, lot: Lot) => `${product.perishable ? `${shortDate(lot.expiryDate)}까지 · ` : ''}${won(lot.unitPrice)}`
-    + (lot.discountRate > 0 ? ` · 할인 ${rateText(lot.discountRate)}` : lot.pointRate > 0 ? ` · 적립 ${rateText(lot.pointRate)}` : '');
+  function shelfChoice(product: Product, lot: Lot): ShelfChoice {
+    return {
+      price: won(lot.unitPrice),
+      expiry: product.perishable ? `${shortDate(lot.expiryDate)}까지` : undefined,
+      benefit: lot.discountRate > 0 ? `할인 ${rateText(lot.discountRate)}` : lot.pointRate > 0 ? `적립 ${rateText(lot.pointRate)}` : undefined,
+    };
+  }
   function describe(sku: string) {
     const { product, front, back } = shelfLots(sku);
-    return { front: product && front ? lotText(product, front) : undefined, back: product && back ? lotText(product, back) : undefined };
+    return { front: product && front ? shelfChoice(product, front) : undefined, back: product && back ? shelfChoice(product, back) : undefined };
   }
   function pick(sku: string, where: 'front' | 'back') {
     const { product, front, back } = shelfLots(sku);
     const lot = where === 'back' ? back ?? front : front;
     if (!product || !lot) { notify('다 팔렸어요.'); return; }
-    void changeCart(lot, 1).then(ok => ok && notify(`바구니에 담았어요 · ${product.name} (${lotText(product, lot)})`));
+    void changeCart(lot, 1).then(ok => ok && notify(`${product.name} · 장바구니에 담았어요`));
   }
 
   async function changeCart(lot: Lot, delta: number) {
@@ -284,6 +311,7 @@ export default function App() {
     setState(null);
     setCatalog(undefined);
     setPanel(undefined);
+    setSheet(undefined);
   }
 
   function visit(destination: Destination) {
@@ -312,7 +340,7 @@ export default function App() {
 
   const cartList = cartCount === 0 ? (
     <div className="cart-empty"><ShoppingBasket size={28} aria-hidden="true" /><strong>장바구니가 비어 있어요</strong>
-      <span>진열대 앞에서 상품을 보고 E 또는 클릭으로 담아요.</span></div>
+      <span>진열대의 상품을 바라보고 화면에 나오는 집기 버튼을 눌러요.</span></div>
   ) : (
     <ul className="list cart-list">
       {state.cart.map(line => {
@@ -342,65 +370,87 @@ export default function App() {
             <WalkStage items={items} tags={tags} others={others} onPose={reportPose} storeName={state.mart?.name ?? '마트'}
               mode={mode} onMode={setMode} onInspect={inspect} inventory={inventory}
               carrying={cartCount > 0} clock={`${(experiment.periods ?? 2) > 1 ? `${experiment.period}기간 ` : ''}${experiment.day}일차 · ${dateLabel(experiment.date)}`}
-              paused={!!panel} navigation={navigation} immersive
-              outside={!entered} onEnterStore={() => { if (!busy) void enter(); }} onPick={pick} describe={describe}
+              paused={!!panel} overlayOpen={!!sheet} onShopShortcut={setSheet} navigation={navigation} immersive
+              outside={!entered} onEnterStore={() => { if (!busy) void enter(); }}
+              onQuickEnter={() => void enter(true)} busy={busy} onPick={pick} describe={describe}
               hud={{ budget: won(state.budget.left), points: pointsText(state.points.usable), cartCount, cartTotal: won(cartTotal) }}
               menuExtra={<>
-                <button type="button" role="menuitem" onClick={() => void openHistory()}><History size={16} /> 구매 내역</button>
-                <button type="button" role="menuitem" onClick={() => void api<OpenExperiment[]>('GET', '/api/experiments').then(setChoosing)}><ListChecks size={16} /> 실험 목록</button>
-                <button type="button" role="menuitem" onClick={() => void logout()}><LogOut size={16} /> 나가기</button>
-                <a role="menuitem" href="/operator" className="imm-menu-link"><KeyRound size={16} /> 운영자 로그인</a>
+                <button type="button" onClick={() => void openHistory()}><History size={16} /> 구매 내역</button>
+                <button type="button" onClick={() => void api<OpenExperiment[]>('GET', '/api/experiments').then(setChoosing)}><ListChecks size={16} /> 실험 목록</button>
+                <button type="button" onClick={() => void logout()}><LogOut size={16} /> 나가기</button>
+                <a href="/operator" className="imm-menu-link"><KeyRound size={16} /> 운영자 로그인</a>
               </>} />
           </Suspense>
         </main>
 
+        <div className="imm-brand"><MarketBrand /></div>
+
         <Timeline state={state} busy={busy} onAction={clockAction} />
 
-        <div className="imm-corner imm-corner--left">
-          {entered && <div className="imm-pop-wrap">
-            <button type="button" className="imm-chip" aria-expanded={sheet === 'go'} onClick={() => setSheet(sheet === 'go' ? undefined : 'go')}>
-              <MapPin size={16} aria-hidden="true" /> 이동</button>
-            {sheet === 'go' && <div className="imm-pop imm-pop--up imm-go">
-              {departments.map(({ id, name }) => {
-                const Icon = departmentIcon[id];
-                const offer = catalog.products.some(item => item.department === id && item.lots.some(lot => (lot.discountRate > 0 || lot.pointRate > 0) && lot.available > 0));
-                return <button key={id} type="button" onClick={() => { setSheet(undefined); visit(id); }}><Icon size={18} aria-hidden="true" /><span>{name}</span>{offer && <i className="imm-offer-dot" aria-label="혜택 있음" />}</button>;
-              })}
-              <button type="button" onClick={() => { setSheet(undefined); visit('register'); }}><Wallet size={18} aria-hidden="true" /><span>계산대</span></button>
-            </div>}
-          </div>}
-          <div className="imm-money">
-            <span><small>예산</small><b className="tabular">{won(state.budget.left)}</b></span>
-            <span><small>포인트</small><b className="tabular">{pointsText(state.points.usable)}</b>{state.points.pending > 0 && <small> +{pointsText(state.points.pending)} 내일</small>}</span>
+        {entered && <>
+          {sheet && <button className="imm-sheet-backdrop" type="button" tabIndex={-1} aria-label="패널 닫기" onClick={closeSheet} />}
+          <div className="imm-dock">
+            <div className="imm-pop-wrap">
+              <button type="button" ref={goButton} className="imm-chip" aria-keyshortcuts="M" aria-expanded={sheet === 'go'} aria-controls={sheet === 'go' ? 'market-go' : undefined}
+                onClick={() => setSheet(sheet === 'go' ? undefined : 'go')}>
+                <MapPin size={18} aria-hidden="true" /> <span>이동</span><kbd aria-hidden="true">M</kbd>
+              </button>
+              {sheet === 'go' && <section id="market-go" className="imm-pop imm-go" aria-labelledby="go-title">
+                <div className="imm-pop-head"><h2 id="go-title">매장 이동</h2>
+                  <button type="button" ref={sheetClose} className="imm-icon" aria-label="이동 닫기" onClick={closeSheet}><X /></button></div>
+                <div className="imm-go-overview">
+                  <figure><Minimap pose={readPose} size={116} /><figcaption>내 위치</figcaption></figure>
+                  <div className="imm-go-links">
+                    <button type="button" onClick={() => { closeSheet(); visit('entrance'); }}><DoorOpen size={18} aria-hidden="true" />입구</button>
+                    <button type="button" onClick={() => { closeSheet(); visit('register'); }}><Wallet size={18} aria-hidden="true" />계산대</button>
+                  </div>
+                </div>
+                <div className="imm-go-list">
+                  {departments.map(({ id, name }) => {
+                    const Icon = departmentIcon[id];
+                    const offer = catalog.products.some(item => item.department === id && item.lots.some(lot => (lot.discountRate > 0 || lot.pointRate > 0) && lot.available > 0));
+                    return <button key={id} type="button" onClick={() => { closeSheet(); visit(id); }}><Icon size={18} aria-hidden="true" /><span>{name}</span>{offer && <span className="imm-offer">혜택</span>}</button>;
+                  })}
+                </div>
+              </section>}
+            </div>
+
+            <div className="imm-money" aria-label="예산과 포인트">
+              <span><small>남은 예산</small><b className="tabular">{won(state.budget.left)}</b></span>
+              <span><small>포인트</small><b className="tabular">{pointsText(state.points.usable)}</b>{state.points.pending > 0 && <small>+{pointsText(state.points.pending)} 내일</small>}</span>
+            </div>
+
+            <div className="imm-pop-wrap">
+              <button type="button" ref={cartButton} className="imm-cart-button" aria-keyshortcuts="B" aria-expanded={sheet === 'cart'} aria-controls={sheet === 'cart' ? 'market-cart' : undefined}
+                aria-label={`장바구니 ${cartCount}개 · ${won(cartTotal)}`} onClick={() => setSheet(sheet === 'cart' ? undefined : 'cart')}>
+                <ShoppingBasket size={20} aria-hidden="true" /><span><span>장바구니 <b>{cartCount}</b></span><strong className="tabular">{won(cartTotal)}</strong></span><kbd aria-hidden="true">B</kbd>
+              </button>
+              {sheet === 'cart' && <section id="market-cart" className="imm-pop imm-pop--right" aria-labelledby="cart-title">
+                <div className="imm-pop-head"><h2 id="cart-title">장바구니 <small>{cartCount}개</small></h2>
+                  <button type="button" ref={sheetClose} className="imm-icon" aria-label="장바구니 닫기" onClick={closeSheet}><X /></button></div>
+                {cartList}
+                <div className="imm-cart-foot">
+                  <div><span>상품 금액</span><strong className="tabular">{won(cartTotal)}</strong></div>
+                  <button className="btn btn-primary btn-block" type="button" disabled={cartCount === 0} onClick={() => { closeSheet(); visit('register'); }}>계산대로 가서 결제 <ArrowRight size={16} aria-hidden="true" /></button>
+                </div>
+              </section>}
+            </div>
           </div>
-        </div>
+        </>}
 
-        <div className="imm-corner imm-corner--right">
-          <div className="imm-pop-wrap">
-            {sheet === 'cart' && <div className="imm-pop imm-pop--up imm-pop--right">
-              {cartList}
-              <div className="imm-cart-foot">
-                <button className="btn btn-primary btn-block" type="button" disabled={cartCount === 0} onClick={() => { setSheet(undefined); visit('register'); }}>계산대로 가서 결제</button>
-              </div>
-            </div>}
-            <button type="button" className="imm-cart-button" aria-expanded={sheet === 'cart'} onClick={() => setSheet(sheet === 'cart' ? undefined : 'cart')}>
-              <ShoppingBasket size={20} aria-hidden="true" /><b className="tabular">{cartCount}</b><span className="tabular">{won(cartTotal)}</span></button>
-          </div>
-        </div>
-
-        {!connected && <span className="imm-offline chip chip--warning chip--small"><WifiOff aria-hidden="true" /> 재연결 중</span>}
-        {state.preview && <span className="imm-preview">운영자 테스트 · 결과에서 제외</span>}
-
-        {!entered && <div className="imm-home" role="status">
-          <Home size={18} aria-hidden="true" />
-          <p><b>{dateLabel(experiment.date)} · 집에서 출발해요</b>
-            <span>길 건너 마트까지 걸어가 문으로 들어가면 오늘 장보기가 시작돼요.{state.policy ? ` 혜택: ${policyName[state.policy]}.` : ''}</span></p>
-          <button type="button" className="btn btn-primary btn-small" disabled={busy}
-            onClick={() => void enter().then(() => setNavigation(previous => ({ destination: 'entrance', sequence: (previous?.sequence ?? 0) + 1 })))}>마트로 바로 가기</button>
+        {(!connected || state.preview) && <div className="imm-status">
+          {!connected && <span role="status"><WifiOff size={14} aria-hidden="true" /> 재연결 중</span>}
+          {state.preview && <span>운영자 테스트 · 결과에서 제외</span>}
         </div>}
 
+        {!entered && <section className="imm-home" aria-label="오늘의 출발">
+          <span className="imm-home-icon"><Home size={19} aria-hidden="true" /></span>
+          <div><h2>집에서 출발해요</h2><p>길을 건너 마트에 들어가면 장보기가 시작돼요.</p></div>
+          <button type="button" className="btn btn-primary" disabled={busy}
+            onClick={() => void enter(true)}>마트로 바로 가기 <ArrowRight size={16} aria-hidden="true" /></button>
+        </section>}
+
         {dialogs}
-        <div className={'snackbar' + (notice ? ' snackbar--shown' : '')} role="status" aria-live="polite">{notice}</div>
       </div>
     );
   }
@@ -410,7 +460,7 @@ export default function App() {
       <a href="#main" className="skip-link">본문으로 건너뛰기</a>
       <header className="appbar">
         <div className="appbar-inner">
-          <span className="brand"><span className="brand-mark"><Leaf size={18} aria-hidden="true" /></span><span className="brand-name">Wasteoff<span>가상 마트</span></span></span>
+          <MarketBrand />
           {experiment.period > 0 && <span className="chip chip--outline appbar-phase"><CalendarDays aria-hidden="true" />{(experiment.periods ?? 2) > 1 ? `${experiment.period}기간 · ` : ''}{experiment.day}/{experiment.daysPerPeriod}일차 · {dateLabel(experiment.date)}</span>}
           <span className="appbar-spacer" />
           <div className="appbar-actions">
@@ -432,7 +482,6 @@ export default function App() {
             <p className="page-sub">
               {state.policy ? `혜택: ${policyName[state.policy]}` : state.solo ? '내 속도로 진행하는 가상 마트예요.' : '실험이 시작되면 배정된 마트가 열려요.'}
               {!connected && <span className="chip chip--warning chip--small"><WifiOff aria-hidden="true" /> 실시간 연결 재시도 중</span>}
-              {connected && inside && !state.solo && <span className="chip chip--success chip--small"><Wifi aria-hidden="true" /> 재고 실시간 공유 중</span>}
             </p>
           </div>
           <div className="stat-row">
@@ -447,7 +496,7 @@ export default function App() {
 
         {!shopping && (state.solo ? <SoloGate state={state} busy={busy} onAction={action => void clockAction(action)} /> : <Waiting state={state} />)}
 
-        {shopping && !inside && (
+        {shopping && (
           <div className="home-grid">
             <div className="column">
               <EntryCard state={state} busy={busy} onEnter={() => void enter()} />
@@ -457,71 +506,6 @@ export default function App() {
           </div>
         )}
 
-        {inside && catalog && (
-          <div className="store-layout">
-            <section className="viewport card" aria-label="3D 마트" ref={stage}>
-              <Suspense fallback={<div className="walk-stage scene-unavailable" role="status"><StoreIcon size={26} /> 매장에 입장하는 중…</div>}>
-                <WalkStage items={items} tags={tags} others={others} onPose={reportPose} storeName={state.mart?.name ?? '마트'}
-                  mode={mode} onMode={setMode} onInspect={inspect} inventory={inventory}
-                  carrying={cartCount > 0} clock={`${(experiment.periods ?? 2) > 1 ? `${experiment.period}기간 ` : ''}${experiment.day}일차 · ${dateLabel(experiment.date)}`}
-                  paused={!!panel} navigation={navigation}
-                  hud={{ budget: won(state.budget.left), points: pointsText(state.points.usable), cartCount, cartTotal: won(cartTotal) }}  onPick={pick} describe={describe} />
-              </Suspense>
-            </section>
-
-            <aside className="rail" aria-label="매장 안내, 장바구니">
-              <section className="card" aria-labelledby="guide-heading">
-                <div className="card-header">
-                  <StoreIcon size={20} aria-hidden="true" />
-                  <h2 id="guide-heading">매장 안내</h2>
-                  <button type="button" className="icon-btn icon-btn--small card-actions" title="입구로 이동" aria-label="입구로 이동" onClick={() => visit('entrance')}><DoorOpen /></button>
-                </div>
-                <ul className="list dept-list">
-                  {departments.map(({ id, name }) => {
-                    const Icon = departmentIcon[id];
-                    const offer = catalog.products.some(item => item.department === id && item.lots.some(lot => (lot.discountRate > 0 || lot.pointRate > 0) && lot.available > 0));
-                    return <li key={id}><button type="button" className="list-item" onClick={() => visit(id)}>
-                      <Icon size={18} aria-hidden="true" /><span>{name}</span>
-                      <span className="list-trail">{offer && <span className="chip chip--primary chip--small">혜택</span>}<ChevronRight size={18} aria-hidden="true" /></span>
-                    </button></li>;
-                  })}
-                </ul>
-              </section>
-
-              <section className="card" aria-labelledby="basket-heading">
-                <div className="card-header">
-                  <ShoppingBasket size={20} aria-hidden="true" />
-                  <h2 id="basket-heading">장바구니</h2>
-                  <span className="card-actions chip chip--outline chip--small tabular">{cartCount}개</span>
-                </div>
-                {cartCount === 0 ? (
-                  <div className="cart-empty"><ShoppingBasket size={28} aria-hidden="true" /><strong>장바구니가 비어 있어요</strong>
-                    <span>담은 상품은 {state.cartHoldMinutes}분 동안 다른 참가자가 가져갈 수 없어요.</span></div>
-                ) : (
-                  <ul className="list cart-list">
-                    {state.cart.map(line => {
-                      const item = names.get(line.productId) as Product | undefined;
-                      const lot = item?.lots.find(entry => entry.id === line.lotId);
-                      return <li key={line.lotId} className="list-item">
-                        {item ? <Packaging product={item} /> : <span />}
-                        <span><strong>{item?.name}</strong><small>{won(line.unitPrice)} × {line.quantity}{lot ? ` · ${expiryText(lot, !item?.perishable)}` : ''}</small></span>
-                        <span className="qty">
-                          <button type="button" className="icon-btn icon-btn--small" aria-label={`${item?.name} 1개 빼기`} disabled={busy} onClick={() => lot && void changeCart(lot, -1)}><Minus /></button>
-                          <output>{line.quantity}</output>
-                          <button type="button" className="icon-btn icon-btn--small qty-add" aria-label={`${item?.name} 1개 더 담기`} disabled={busy || !lot || lot.available === 0} onClick={() => lot && void changeCart(lot, 1)}><Plus /></button>
-                        </span>
-                      </li>;
-                    })}
-                  </ul>
-                )}
-                <div className="card-footer cart-footer">
-                  <span className="muted">상품 금액</span><strong className="tabular">{won(cartTotal)}</strong>
-                  <button className="btn btn-primary btn-block" type="button" disabled={cartCount === 0} onClick={() => visit('register')}>결제하기</button>
-                </div>
-              </section>
-            </aside>
-          </div>
-        )}
         <footer className="page-footer"><span>Wasteoff 가상 마트</span><span>가상 예산으로 진행하는 연구용 장보기 실험 · 실제 결제 없음</span></footer>
       </main>
 
