@@ -533,3 +533,9 @@ select option { background-color: var(--surface); color: var(--text); }
 .walk-stage.pad-right .movement-pad { left: auto; right: 12px; }
 .imm-menu-pop { max-height: calc(100dvh - 80px); overflow-y: auto; }
 .imm-touch .imm-menu-row { white-space: nowrap; } .imm-touch input[type="range"] { width: 96px; }
+
+/* 휴대폰에서 화면을 꾹 눌러도 글자·요소가 선택되거나 길게 누르기 메뉴가 뜨지 않게(게임 화면 전체) */
+.immersive, .immersive *, .walk-stage, .walk-stage * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.immersive input, .immersive textarea { -webkit-user-select: text; user-select: text; }
+.walk-canvas { touch-action: none; }
+@media (pointer: coarse) { .immersive kbd, .aim-pick kbd, .play-hint small { display: none; } }

@@ -130,12 +130,15 @@ export default function App() {
   }, [catalog]);
 
   const lastPose = useRef<{ x: number; z: number; yaw: number }>();
+  const sharedMart = !state?.solo;
   const reportPose = useCallback((pose: { x: number; z: number; yaw: number }) => {
     lastPose.current = pose;
+    if (!sharedMart) return;
     void fetch('/api/presence', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(pose) }).catch(() => undefined);
-  }, []);
+  }, [sharedMart]);
 
-  const inStore = !!state && state.experiment.status === 'running' && state.experiment.dayOpen && state.visitedToday;
+  // 개인 진행은 같은 마트에 다른 참가자가 없어 위치를 보낼 필요가 없습니다(요청 수 절약).
+  const inStore = !!state && !state.solo && state.experiment.status === 'running' && state.experiment.dayOpen && state.visitedToday;
   useEffect(() => {
     if (!inStore) return;
     // 멈춰 있어도 다른 참가자 화면에서 사라지지 않도록 위치를 5초마다 다시 알립니다.
