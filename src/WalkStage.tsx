@@ -188,8 +188,9 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
   const overlay = paused || overlayOpen || menu || help;
   useEffect(() => { world.current?.setPaused(overlay); }, [overlay]);
   useEffect(() => {
-    if (!locked || outside || overlay) return;
+    if (outside || overlay) return;
     function handleShortcut(event: KeyboardEvent) {
+      if (document.pointerLockElement !== canvas.current) return;
       if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       if (event.code !== 'KeyB' && event.code !== 'KeyM') return;
       event.preventDefault();
@@ -197,7 +198,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
     }
     addEventListener('keydown', handleShortcut);
     return () => removeEventListener('keydown', handleShortcut);
-  }, [locked, outside, overlay, onShopShortcut]);
+  }, [outside, overlay, onShopShortcut]);
   useEffect(() => {
     if (overlayOpen) { setMenu(false); setHelp(false); }
   }, [overlayOpen]);
