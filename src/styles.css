@@ -522,3 +522,14 @@ select option { background-color: var(--surface); color: var(--text); }
 .thanks { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--bg, #f5f6f3); }
 .thanks h1 { margin: 0; font-size: clamp(1.75rem, 6vw, 2.75rem); font-weight: 800; letter-spacing: -.02em; }
 .thanks-operator { position: fixed; right: 14px; bottom: 12px; color: var(--text-3); font-size: .75rem; text-decoration: none; }
+
+/* 터치 조작 설정(≡ 메뉴) */
+.imm-touch { display: grid; gap: 2px; margin-top: 4px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, .1); }
+.imm-touch > strong { padding: 2px 10px; color: #aab3bc; font-size: .75rem; }
+.imm-touch input[type="checkbox"] { margin-left: auto; width: 18px; height: 18px; accent-color: var(--brand, #f38020); }
+.imm-seg { display: inline-flex; margin-left: auto; border: 1px solid rgba(255, 255, 255, .2); border-radius: 6px; overflow: hidden; }
+.imm-seg > button { min-height: 28px; padding: 0 10px; border: 0; background: transparent; color: #e6e9ed; font-size: .75rem; font-weight: 650; }
+.imm-seg > button[aria-pressed="true"] { background: var(--brand, #f38020); color: #fff; }
+.walk-stage.pad-right .movement-pad { left: auto; right: 12px; }
+.imm-menu-pop { max-height: calc(100dvh - 80px); overflow-y: auto; }
+.imm-touch .imm-menu-row { white-space: nowrap; } .imm-touch input[type="range"] { width: 96px; }

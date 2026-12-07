@@ -67,6 +67,19 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
     && typeof HTMLCanvasElement !== 'undefined' && 'requestPointerLock' in HTMLCanvasElement.prototype);
   const [started, setStarted] = useState(false);
   const [lockError, setLockError] = useState(false);
+  // 터치 조작 설정(휴대폰·태블릿): 감도, 좌우·상하 반전, 이동 버튼 위치. 이 기기에 저장합니다.
+  type TouchSettings = { sensitivity: number; invertX: boolean; invertY: boolean; padSide: 'left' | 'right' };
+  const touchDevice = typeof navigator !== 'undefined' && (navigator.maxTouchPoints > 0 || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches));
+  const [touch, setTouch] = useState<TouchSettings>(() => {
+    const fallback: TouchSettings = { sensitivity: 1, invertX: true, invertY: true, padSide: 'left' };
+    try { return { ...fallback, ...JSON.parse(localStorage.getItem('wasteoff-touch') ?? '{}') }; } catch { return fallback; }
+  });
+  const touchRef = useRef(touch);
+  useEffect(() => {
+    touchRef.current = touch;
+    world.current?.setTouch(touch);
+    try { localStorage.setItem('wasteoff-touch', JSON.stringify(touch)); } catch { /* 저장 못 해도 동작 */ }
+  }, [touch]);
   const [sensitivity, setSensitivity] = useState(() => {
     try { return Number(localStorage.getItem('wasteoff-sensitivity')) || 1; } catch { return 1; }
   });
@@ -143,6 +156,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
         onPick: (sku, where) => picker.current?.(sku, where),
       });
       if (outside) world.current.goHome();
+      world.current.setTouch(touchRef.current);
     } catch (error) {
       console.error('3D 매장을 열지 못했어요', error);
       lost();
@@ -176,7 +190,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
   }
 
   return (
-    <div className={'walk-stage' + (fullscreen ? ' walk-stage--game' : '') + (immersive ? ' walk-stage--immersive' : '')} ref={viewport} data-camera={mode}>
+    <div className={'walk-stage' + (fullscreen ? ' walk-stage--game' : '') + (immersive ? ' walk-stage--immersive' : '') + (touch.padSide === 'right' ? ' pad-right' : '')} ref={viewport} data-camera={mode}>
       <canvas className="walk-canvas" tabIndex={failed ? -1 : 0} ref={canvas} hidden={failed}
         aria-label="3D 매장. 매장을 선택한 뒤 WASD로 이동하고 E로 상호작용하세요." />
       {immersive && !failed && (!gameMenu || paused) && <div className="imm-menu-wrap">
@@ -189,6 +203,19 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
               <option value="high">높음</option><option value="medium">보통</option><option value="low">낮음</option>
             </select></label>
           <button type="button" role="menuitem" onClick={() => setHelp(true)}><Hand size={16} /> 조작법</button>
+          {touchDevice && <div className="imm-touch" onClick={event => event.stopPropagation()}>
+            <strong>터치 조작</strong>
+            <label className="imm-menu-row">감도
+              <input type="range" min={.4} max={2.5} step={.1} value={touch.sensitivity} onChange={event => setTouch({ ...touch, sensitivity: Number(event.target.value) })} aria-valuetext={`${touch.sensitivity.toFixed(1)}배`} />
+              <output className="tabular">{touch.sensitivity.toFixed(1)}</output></label>
+            <label className="imm-menu-row">좌우 반전<input type="checkbox" checked={touch.invertX} onChange={event => setTouch({ ...touch, invertX: event.target.checked })} /></label>
+            <label className="imm-menu-row">상하 반전<input type="checkbox" checked={touch.invertY} onChange={event => setTouch({ ...touch, invertY: event.target.checked })} /></label>
+            <div className="imm-menu-row">이동 버튼
+              <span className="imm-seg">
+                <button type="button" aria-pressed={touch.padSide === 'left'} onClick={() => setTouch({ ...touch, padSide: 'left' })}>왼쪽</button>
+                <button type="button" aria-pressed={touch.padSide === 'right'} onClick={() => setTouch({ ...touch, padSide: 'right' })}>오른쪽</button>
+              </span></div>
+          </div>}
           {menuExtra}
         </div>}
       </div>}

@@ -227,6 +227,8 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   let drag: { id: number; x: number; y: number; distance: number } | undefined;
 
   let sensitivity = .0022;
+  // 터치 조작 설정(메뉴에서 바꿈): 감도 배수, 좌우·상하 반전
+  let touchSettings = { sensitivity: 1, invertX: true, invertY: true };
   const has = (direction: Movement) => touch.has(direction) || moveKeys[direction].some(key => keys.has(key));
 
   function projectCamera() {
@@ -512,9 +514,11 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       drag.x = event.clientX;
       drag.y = event.clientY;
       drag.distance += Math.abs(dx) + Math.abs(dy);
-      // 터치는 화면을 끌듯이 반대로 돌립니다(손가락을 오른쪽으로 밀면 시선은 왼쪽).
-      const sign = event.pointerType === 'touch' ? -1 : 1;
-      if (drag.distance > 3) look(dx * sign, dy * sign, event.pointerType === 'touch' ? .0052 : .0041);
+      // 터치는 설정에 따라 반전(기본: 화면을 끌듯이 반대로)하고 감도를 곱합니다.
+      const touchInput = event.pointerType === 'touch';
+      const sx = touchInput && touchSettings.invertX ? -1 : 1;
+      const sy = touchInput && touchSettings.invertY ? -1 : 1;
+      if (drag.distance > 3) look(dx * sx, dy * sy, touchInput ? .0052 * touchSettings.sensitivity : .0041);
     }
   }
 
@@ -601,6 +605,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     /** 미니맵용 현재 위치 */
     pose() { return { x: position.x, z: position.z, yaw: position.yaw }; },
     setSensitivity(next: number) { sensitivity = next; },
+    setTouch(next: { sensitivity: number; invertX: boolean; invertY: boolean }) { touchSettings = { ...next }; },
     jump() { if (height === 0) { vertical = 3.4; height = .0001; dirty = true; } },
     /** 마우스를 잠급니다. 거절되면(예: Esc 직후 너무 빨리 다시 누름) 문서에 pointerlockerror가 옵니다. */
     async lock() {
