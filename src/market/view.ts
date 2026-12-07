@@ -228,7 +228,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
 
   let sensitivity = .0022;
   // 터치 조작 설정(메뉴에서 바꿈): 감도 배수, 좌우·상하 반전
-  let touchSettings = { sensitivity: 1, invertX: true, invertY: true };
+  let touchSettings = { sensitivity: 1, invertX: false, invertY: false };
   // 화면 조이스틱 입력(-1~1, 위가 -y)
   const stick = { x: 0, y: 0 };
   const has = (direction: Movement) => touch.has(direction) || moveKeys[direction].some(key => keys.has(key));
@@ -500,7 +500,9 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   }
 
   function pointerDown(event: PointerEvent) {
-    if (paused || !event.isPrimary || event.button !== 0) return;
+    // 터치는 조이스틱을 누른 채 두 번째 손가락으로도 시선을 돌릴 수 있게(주 포인터가 아니어도) 받습니다.
+    if (paused || event.button !== 0 || (!event.isPrimary && event.pointerType !== 'touch')) return;
+    if (drag && drag.id !== event.pointerId) return; // 이미 다른 손가락으로 돌리는 중
     canvas.focus({ preventScroll: true });
     // 마우스: 화면을 누르면 게임처럼 마우스를 잠가 시점을 돌립니다(Esc로 해제).
     if (event.pointerType === 'mouse' && document.pointerLockElement !== canvas && mode === 'first') {

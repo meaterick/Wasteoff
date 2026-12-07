@@ -71,14 +71,15 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
   type TouchSettings = { sensitivity: number; invertX: boolean; invertY: boolean; padSide: 'left' | 'right' };
   const touchDevice = typeof navigator !== 'undefined' && (navigator.maxTouchPoints > 0 || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches));
   const [touch, setTouch] = useState<TouchSettings>(() => {
-    const fallback: TouchSettings = { sensitivity: 1, invertX: true, invertY: true, padSide: 'left' };
-    try { return { ...fallback, ...JSON.parse(localStorage.getItem('wasteoff-touch') ?? '{}') }; } catch { return fallback; }
+    // 기본은 반전 없음. 예전 기본값(반전)이 저장된 기기도 새 기본값으로 시작하도록 저장 이름을 바꿨어요.
+    const fallback: TouchSettings = { sensitivity: 1, invertX: false, invertY: false, padSide: 'left' };
+    try { return { ...fallback, ...JSON.parse(localStorage.getItem('wasteoff-touch-v2') ?? '{}') }; } catch { return fallback; }
   });
   const touchRef = useRef(touch);
   useEffect(() => {
     touchRef.current = touch;
     world.current?.setTouch(touch);
-    try { localStorage.setItem('wasteoff-touch', JSON.stringify(touch)); } catch { /* 저장 못 해도 동작 */ }
+    try { localStorage.setItem('wasteoff-touch-v2', JSON.stringify(touch)); } catch { /* 저장 못 해도 동작 */ }
   }, [touch]);
   const [sensitivity, setSensitivity] = useState(() => {
     try { return Number(localStorage.getItem('wasteoff-sensitivity')) || 1; } catch { return 1; }
