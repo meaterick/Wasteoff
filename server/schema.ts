@@ -318,4 +318,23 @@ CREATE TABLE IF NOT EXISTS events (
   hash TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS events_by_experiment ON events (experiment_id, seq);
+-- 자주 쓰는 조회가 표 전체를 훑지 않도록(Cloudflare 무료 요금제는 '읽은 행' 수로 한도를 셉니다)
+CREATE INDEX IF NOT EXISTS point_ledger_by_participant ON point_ledger (participant_id, period);
+CREATE INDEX IF NOT EXISTS point_ledger_by_order ON point_ledger (order_id);
+CREATE INDEX IF NOT EXISTS missions_by_template ON missions (experiment_id, template);
+CREATE INDEX IF NOT EXISTS order_lines_by_order ON order_lines (order_id);
+CREATE INDEX IF NOT EXISTS order_lines_by_lot ON order_lines (lot_id);
+CREATE INDEX IF NOT EXISTS orders_by_participant ON orders (participant_id, period);
+CREATE INDEX IF NOT EXISTS orders_by_mart ON orders (mart_id, period, day);
+CREATE INDEX IF NOT EXISTS cart_items_by_lot ON cart_items (lot_id);
+CREATE INDEX IF NOT EXISTS bot_sales_by_mart ON bot_sales (mart_id, period, day);
+CREATE INDEX IF NOT EXISTS google_accounts_by_sub ON google_accounts (sub);
+CREATE INDEX IF NOT EXISTS sessions_by_expiry ON sessions (expires_at);
+CREATE INDEX IF NOT EXISTS participants_by_mart ON participants (mart_id);
+CREATE INDEX IF NOT EXISTS personal_marts_by_group ON personal_marts (group_mart_id);
+CREATE INDEX IF NOT EXISTS waste_by_mart ON waste (mart_id, period);
+CREATE INDEX IF NOT EXISTS waste_by_lot ON waste (lot_id);
+CREATE INDEX IF NOT EXISTS visits_by_mart ON visits (mart_id, period);
+CREATE INDEX IF NOT EXISTS lot_days_by_mart ON lot_days (mart_id, period, day);
+CREATE INDEX IF NOT EXISTS lot_plans_by_experiment ON lot_plans (experiment_id);
 `;

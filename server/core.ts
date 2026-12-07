@@ -104,7 +104,14 @@ export function createCore(options: CoreOptions) {
   }
 
   /** 일정에 따라 실험을 자동으로 진행합니다. 요청마다, 그리고 30초마다 확인합니다. */
+  // 요청마다 일정을 확인하되, 데이터베이스 읽기를 줄이려고 5초에 한 번만 합니다(30초 타이머·알람은 그대로).
+  let tickedAt = 0;
+  function tickSoon() {
+    if (Date.now() - tickedAt < 5000) return;
+    tick();
+  }
   function tick() {
+    tickedAt = Date.now();
     try {
       for (const id of syncSchedules(store)) broadcastAll(id);
     } catch (error) {
@@ -680,7 +687,7 @@ export function createCore(options: CoreOptions) {
     const url = new URL(raw.url);
     const method = raw.method;
     const request: ApiRequest = { request: raw, url, params: {}, query: url.searchParams, body: {}, cookies: parseCookies(raw.headers.get('cookie')), ip, setCookies: [] };
-    tick();
+    tickSoon();
     try {
       if (url.pathname === '/api/stream' && method === 'GET') return stream(request);
       const matched = router.match(method, url.pathname);
