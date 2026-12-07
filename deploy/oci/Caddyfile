@@ -1,0 +1,14 @@
+# OCI VM: Caddy가 HTTPS 인증서를 자동 발급·갱신하고 Wasteoff(127.0.0.1:3000)로 넘깁니다.
+# 도메인을 바꾸면 아래 줄만 고치고 main에 올리면 배포 때 /etc/caddy/Caddyfile에 반영됩니다.
+dostervibes.kro.kr {
+	# 실시간 재고 스트림(SSE)은 압축·버퍼링 없이 바로 흘려보냅니다.
+	handle /api/stream {
+		reverse_proxy 127.0.0.1:3000 {
+			flush_interval -1
+		}
+	}
+	handle {
+		encode zstd gzip
+		reverse_proxy 127.0.0.1:3000
+	}
+}

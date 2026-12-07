@@ -1,0 +1,62 @@
+name: Deploy (OCI)
+
+# main에 들어오면 GitHub 러너에서 테스트·빌드하고, OCI VM의 self-hosted runner가 결과물을 받아 PM2로 실행합니다.
+# VM에 이 저장소용 runner를 등록한 뒤 저장소 Variables에 DEPLOY_OCI=true 를 넣어야 deploy가 실행됩니다
+# (없으면 build만 하고 끝나, runner가 없을 때 작업이 계속 대기하지 않습니다).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-oci
+  cancel-in-progress: false
+
+jobs:
+  # VM 메모리(1GB)가 작아 빌드는 GitHub 러너에서 합니다.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
+      - run: bash scripts/oci-package.sh bundle.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasteoff-bundle
+          path: bundle.tar.gz
+          retention-days: 7
+
+  deploy:
+    needs: build
+    if: vars.DEPLOY_OCI == 'true'
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: wasteoff-bundle
+      - name: Extract bundle
+        run: |
+          rm -rf bundle
+          mkdir bundle
+          tar -xzf bundle.tar.gz -C bundle
+          rm bundle.tar.gz
+      - name: Deploy with PM2
+        run: bash bundle/oci-deploy.sh bundle
+        env:
+          GIT_COMMIT: ${{ github.sha }}
+          # 운영자 이메일·구글 클라이언트 ID는 저장소 Secrets에 넣습니다(코드에 적지 않음).
+          OPERATOR_EMAILS: ${{ secrets.OPERATOR_EMAILS }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          # 러너가 잡 종료 때 자기가 띄운 프로세스를 정리하지 않도록(PM2 유지)
+          RUNNER_TRACKING_ID: ""
