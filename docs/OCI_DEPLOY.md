@@ -39,6 +39,10 @@ doster 저장소가 쓰던 OCI VM(1 vCPU / 1GB, Ubuntu, PM2, Caddy, `dostervibes
 
 7. 확인: `https://dostervibes.kro.kr/api/health`가 `{"ok":true}`면 성공. 운영자 화면은 `https://dostervibes.kro.kr/operator`.
 
+## 이 VM 기록
+
+- runner: `/home/server/actions-runner`(또는 새 폴더)에서 `ubuntu` 사용자로 Wasteoff에 등록, 서비스로 실행.
+
 ## 알아 둘 점
 
 - **데이터는 새로 시작합니다.** Cloudflare의 실험 기록은 옮겨지지 않으니, 필요하면 Cloudflare 쪽 결과 CSV를 먼저 받아 두세요. 새 DB에는 예시 실험을 넣지 않습니다.
