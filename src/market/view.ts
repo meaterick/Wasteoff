@@ -512,7 +512,9 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       drag.x = event.clientX;
       drag.y = event.clientY;
       drag.distance += Math.abs(dx) + Math.abs(dy);
-      if (drag.distance > 3) look(dx, dy, event.pointerType === 'touch' ? .0052 : .0041);
+      // 터치는 화면을 끌듯이 반대로 돌립니다(손가락을 오른쪽으로 밀면 시선은 왼쪽).
+      const sign = event.pointerType === 'touch' ? -1 : 1;
+      if (drag.distance > 3) look(dx * sign, dy * sign, event.pointerType === 'touch' ? .0052 : .0041);
     }
   }
 

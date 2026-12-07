@@ -9,7 +9,6 @@ import { ExperimentChooser } from './ExperimentChooser';
 import { Timeline } from './Timeline';
 import { departments, toItem, type Department, type Destination } from './catalog';
 import { DayStrip, EntryCard, PolicyBanner, SoloClock, SoloGate, Stat, TodayDeals, Waiting } from './HomeScreens';
-import { Finish } from './Finish';
 import { Participate } from './Participate';
 import type { CameraMode } from './market/view';
 import type { ShelfTag } from './market/textures';
@@ -185,14 +184,11 @@ export default function App() {
     if (next.solo?.canStart) void api<ParticipantState>('POST', '/api/clock', { action: 'start' }).then(setState).finally(() => void refresh());
     else void refresh();
   }} />;
-  // 장보기를 마치면 사후 설문 → 완료 코드
-  if (state.experiment.status === 'completed' && state.survey?.enabled) return (
-    <main className="participate" id="main">
-      <Finish state={state} onState={setState} />
-      <nav className="finish-links" aria-label="다른 곳으로">
-        <button type="button" className="btn btn-text" onClick={() => void logout()}><LogOut size={16} aria-hidden="true" /> 나가기</button>
-        <a className="btn btn-text" href="/operator"><KeyRound size={16} aria-hidden="true" /> 운영자 로그인</a>
-      </nav>
+  // 장보기를 마치면 인사만 보여 줍니다(설문·완료 코드 없음). 오른쪽 아래 작은 운영자 입구만 둡니다.
+  if (state.experiment.status === 'completed') return (
+    <main className="thanks" id="main">
+      <h1>수고하셨습니다</h1>
+      <a className="thanks-operator" href="/operator">운영자</a>
     </main>
   );
 

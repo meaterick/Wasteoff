@@ -423,8 +423,6 @@ select option { background-color: var(--surface); color: var(--text); }
 .imm-menu-row input[type="range"] { width: 110px; padding: 0; border: 0; accent-color: var(--brand, #1a73e8); }
 .imm-menu-row output { min-width: 2.2em; text-align: right; color: #a9b1ba; font-size: .75rem; }
 
-/* 실험을 마친 화면 아래: 나가기·운영자 로그인 */
-.finish-links { display: flex; justify-content: center; gap: 8px; margin-top: 12px; }
 
 /* 계산대(POS): 왼쪽 계산대 화면(스캔 목록), 오른쪽 결제(받을 금액·포인트·카드 대기), 결제 뒤 영수증 출력 */
 .pos { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; padding: 16px 20px 20px; }
@@ -519,3 +517,8 @@ select option { background-color: var(--surface); color: var(--text); }
 .aim-pick kbd { min-width: 20px; padding: 0 5px; border: 1px solid rgba(255, 255, 255, .35); border-radius: 4px; font: 700 .6875rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; }
 .aim-pick-empty { padding: 4px; color: #b8c1ca; font-size: .8125rem; }
 @media (pointer: coarse) { .aim-pick kbd { display: none; } .aim-pick button { min-height: 42px; } }
+
+/* 실험을 마친 화면: 인사 한 줄 */
+.thanks { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--bg, #f5f6f3); }
+.thanks h1 { margin: 0; font-size: clamp(1.75rem, 6vw, 2.75rem); font-weight: 800; letter-spacing: -.02em; }
+.thanks-operator { position: fixed; right: 14px; bottom: 12px; color: var(--text-3); font-size: .75rem; text-decoration: none; }
