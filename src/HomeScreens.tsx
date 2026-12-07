@@ -42,7 +42,7 @@ export function DayStrip({ state }: { state: ParticipantState }) {
   });
   return (
     <nav className="day-strip card" aria-label="실험 진행 단계">
-      <span className="day-strip-period"><CalendarDays size={18} aria-hidden="true" /> {experiment.period}기간{(experiment.periods ?? 2) > 1 && <small>/ {experiment.periods ?? 2}기간</small>}</span>
+      <span className="day-strip-period"><CalendarDays size={18} aria-hidden="true" /> {(experiment.periods ?? 2) > 1 ? <>{experiment.period}기간<small>/ {experiment.periods ?? 2}기간</small></> : '일주일'}</span>
       <ol className="stepper">
         {days.map(({ day, iso }) => {
           const done = finished || day < experiment.day || (day === experiment.day && !experiment.dayOpen);
@@ -97,7 +97,7 @@ export function PolicyBanner({ state }: { state: ParticipantState }) {
     <div className="banner">
       <Info aria-hidden="true" />
       <div>
-        <strong>이번 기간 혜택: {policyName[state.policy]}</strong>
+        <strong>혜택: {policyName[state.policy]}</strong>
         {state.policy === 'discount'
           ? <p>유통기한이 임박한 상품은 남은 날짜에 따라 할인돼요.</p>
           : <p>임박 상품을 사면 결제액 일부를 포인트로 적립해요. 다음 날부터 모든 상품에 쓸 수 있고, 기간이 끝나면 사라져요.</p>}
@@ -178,7 +178,7 @@ export function EntryCard({ state, busy, onEnter }: { state: ParticipantState; b
   return (
     <section className="card hero-card" aria-labelledby="entry-heading">
       <div className="card-body">
-        <p className="eyebrow">{experiment.period}기간 · {experiment.day}/{experiment.daysPerPeriod}일차</p>
+        <p className="eyebrow">{(experiment.periods ?? 2) > 1 ? `${experiment.period}기간 · ` : ''}{experiment.day}/{experiment.daysPerPeriod}일차</p>
         <h2 id="entry-heading">오늘은 {dateLabel(experiment.date)}이에요</h2>
         <p className="muted">오늘 마트에 갈지 정해 주세요. 방문하지 않아도 되고, 방문 여부도 실험 기록에 남아요.</p>
         <div className="hero-actions">
@@ -215,7 +215,7 @@ export function SoloClock({ state, busy, onAction }: { state: ParticipantState; 
   return (
     <section className="card solo-clock" aria-label="내 가상 시계">
       <div className="solo-clock-time">
-        <span className="muted">{state.experiment.period}기간 {state.experiment.day}일차 마감까지</span>
+        <span className="muted">{(state.experiment.periods ?? 2) > 1 ? `${state.experiment.period}기간 ` : ''}{state.experiment.day}일차 마감까지</span>
         <strong className="tabular" aria-live="off">{countdown(left)}</strong>
         <span className="progress" aria-hidden="true"><span style={{ width: `${Math.min(100, Math.max(0, ratio * 100))}%` }} /></span>
       </div>

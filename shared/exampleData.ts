@@ -56,10 +56,10 @@ export type ExperimentConfig = {
   templates: { id: string; name: string; description: string }[];
 };
 
-/** 기간 수: 교차 설계는 항상 2, 그 밖에는 설정값(1 또는 2) */
+/** 기간 수: 교차 설계(예전 실험)는 2, 그 밖에는 항상 1 */
 export function periodsOf(config: Pick<ExperimentConfig, 'design' | 'periods'>) {
-  if ((config.design ?? 'crossover') === 'crossover') return 2;
-  return config.periods === 1 ? 1 : 2;
+  // 한 사람은 한 가지 혜택(할인 또는 포인트)만 일주일 겪습니다. 예전 교차 실험만 2기간으로 남습니다.
+  return (config.design ?? 'crossover') === 'crossover' ? 2 : 1;
 }
 
 export const departmentNames: Record<Department, { name: string; label: string }> = {

@@ -342,7 +342,7 @@ export default function App() {
           <Suspense fallback={<div className="walk-stage scene-unavailable" role="status"><StoreIcon size={26} /> 매장에 입장하는 중…</div>}>
             <WalkStage items={items} tags={tags} others={others} onPose={reportPose} storeName={state.mart?.name ?? '마트'}
               mode={mode} onMode={setMode} onInspect={inspect} inventory={inventory}
-              carrying={cartCount > 0} clock={`${experiment.period}기간 ${experiment.day}일차 · ${dateLabel(experiment.date)}`}
+              carrying={cartCount > 0} clock={`${(experiment.periods ?? 2) > 1 ? `${experiment.period}기간 ` : ''}${experiment.day}일차 · ${dateLabel(experiment.date)}`}
               paused={!!panel} navigation={navigation} immersive
               outside={!entered} onEnterStore={() => { if (!busy) void enter(); }} onPick={pick} describe={describe}
               hud={{ budget: won(state.budget.left), points: pointsText(state.points.usable), cartCount, cartTotal: won(cartTotal) }}
@@ -395,7 +395,7 @@ export default function App() {
         {!entered && <div className="imm-home" role="status">
           <Home size={18} aria-hidden="true" />
           <p><b>{dateLabel(experiment.date)} · 집에서 출발해요</b>
-            <span>길 건너 마트까지 걸어가 문으로 들어가면 오늘 장보기가 시작돼요.{state.policy ? ` 이번 기간 혜택: ${policyName[state.policy]}.` : ''}</span></p>
+            <span>길 건너 마트까지 걸어가 문으로 들어가면 오늘 장보기가 시작돼요.{state.policy ? ` 혜택: ${policyName[state.policy]}.` : ''}</span></p>
           <button type="button" className="btn btn-primary btn-small" disabled={busy}
             onClick={() => void enter().then(() => setNavigation(previous => ({ destination: 'entrance', sequence: (previous?.sequence ?? 0) + 1 })))}>마트로 바로 가기</button>
         </div>}
@@ -412,7 +412,7 @@ export default function App() {
       <header className="appbar">
         <div className="appbar-inner">
           <span className="brand"><span className="brand-mark"><Leaf size={18} aria-hidden="true" /></span><span className="brand-name">Wasteoff<span>가상 마트</span></span></span>
-          {experiment.period > 0 && <span className="chip chip--outline appbar-phase"><CalendarDays aria-hidden="true" />{experiment.period}기간 · {experiment.day}/{experiment.daysPerPeriod}일차 · {dateLabel(experiment.date)}</span>}
+          {experiment.period > 0 && <span className="chip chip--outline appbar-phase"><CalendarDays aria-hidden="true" />{(experiment.periods ?? 2) > 1 ? `${experiment.period}기간 · ` : ''}{experiment.day}/{experiment.daysPerPeriod}일차 · {dateLabel(experiment.date)}</span>}
           <span className="appbar-spacer" />
           <div className="appbar-actions">
             <button type="button" className="btn btn-text" onClick={() => void api<OpenExperiment[]>('GET', '/api/experiments').then(setChoosing)}>실험 목록</button>
@@ -431,7 +431,7 @@ export default function App() {
             {state.preview && <span className="chip chip--warning chip--small">운영자 테스트 · 결과에서 제외</span>}
             <h1>{state.mart?.name ?? 'Wasteoff 가상 마트'}</h1>
             <p className="page-sub">
-              {state.policy ? `이번 기간 혜택: ${policyName[state.policy]}` : state.solo ? '내 속도로 진행하는 가상 마트예요.' : '실험이 시작되면 배정된 마트가 열려요.'}
+              {state.policy ? `혜택: ${policyName[state.policy]}` : state.solo ? '내 속도로 진행하는 가상 마트예요.' : '실험이 시작되면 배정된 마트가 열려요.'}
               {!connected && <span className="chip chip--warning chip--small"><WifiOff aria-hidden="true" /> 실시간 연결 재시도 중</span>}
               {connected && inside && !state.solo && <span className="chip chip--success chip--small"><Wifi aria-hidden="true" /> 재고 실시간 공유 중</span>}
             </p>
@@ -464,7 +464,7 @@ export default function App() {
               <Suspense fallback={<div className="walk-stage scene-unavailable" role="status"><StoreIcon size={26} /> 매장에 입장하는 중…</div>}>
                 <WalkStage items={items} tags={tags} others={others} onPose={reportPose} storeName={state.mart?.name ?? '마트'}
                   mode={mode} onMode={setMode} onInspect={inspect} inventory={inventory}
-                  carrying={cartCount > 0} clock={`${experiment.period}기간 ${experiment.day}일차 · ${dateLabel(experiment.date)}`}
+                  carrying={cartCount > 0} clock={`${(experiment.periods ?? 2) > 1 ? `${experiment.period}기간 ` : ''}${experiment.day}일차 · ${dateLabel(experiment.date)}`}
                   paused={!!panel} navigation={navigation}
                   hud={{ budget: won(state.budget.left), points: pointsText(state.points.usable), cartCount, cartTotal: won(cartTotal) }}  onPick={pick} describe={describe} />
               </Suspense>

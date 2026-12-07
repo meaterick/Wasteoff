@@ -362,6 +362,13 @@ export function createCore(options: CoreOptions) {
     const experimentId = numberParam(String(request.body.experimentId ?? ''), '실험');
     const device = deviceOf(request, true)!;
     const existing = store.get<{ participant_id: number }>('SELECT participant_id FROM google_accounts WHERE experiment_id = ? AND sub = ?', experimentId, device.sub);
+    // 한 사람(기기)은 실험 하나만: 이미 다른 실험에 참여했으면 새로 등록하지 않습니다.
+    if (!existing) {
+      const other = store.get<{ name: string }>(
+        `SELECT e.name FROM google_accounts g JOIN experiments e ON e.id = g.experiment_id
+         WHERE g.sub = ? AND g.experiment_id != ? AND g.participant_id NOT IN (SELECT participant_id FROM test_participants)`, device.sub, experimentId);
+      if (other) throw new HttpError(409, '이미 다른 실험에 참여했어요. 한 사람은 실험 하나만 참여할 수 있어요.');
+    }
     const token = createSession('participant', null);
     store.run('INSERT INTO session_identities (token_hash, sub, email) VALUES (?, ?, ?)', hashToken(token), device.sub, device.email);
     request.setCookies.push(cookie(PARTICIPANT_COOKIE, token, SESSION_HOURS * 3600, secure(request)));

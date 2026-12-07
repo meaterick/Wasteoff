@@ -113,11 +113,9 @@ function BasicSettings({ detail, save }: { detail: Detail; save: Save }) {
           <label className="field">포인트 지급 예산(마트·기간당, P)<input name="pointBudget" type="number" min={0} step={1000} defaultValue={config.pointBudget} /></label>
           <label className="field">장바구니 확보 시간(분)<input name="cartHoldMinutes" type="number" min={1} max={240} defaultValue={config.cartHoldMinutes} /></label>
           <label className="field">실험 설계<select name="design" defaultValue={config.design ?? 'crossover'} onChange={event => setDesign(event.target.value as Design)}>
-            {(Object.keys(designName) as Design[]).map(key => <option key={key} value={key}>{designName[key]}</option>)}
+            {/* 한 사람은 한 가지 혜택만 겪습니다. 교차 비교는 예전 실험에만 보입니다. */}
+            {(Object.keys(designName) as Design[]).filter(key => key !== 'crossover' || config.design === 'crossover' || config.design === undefined).map(key => <option key={key} value={key}>{designName[key]}</option>)}
           </select><small>{designHelp[design]}</small></label>
-          <label className="field">기간 수<select name="periods" defaultValue={String(design === 'crossover' ? 2 : config.periods ?? 2)} key={design === 'crossover' ? 'fixed' : 'free'} disabled={design === 'crossover'}>
-            <option value="1">1기간</option><option value="2">2기간</option>
-          </select><small>{design === 'crossover' ? '교차 비교는 항상 2기간이에요.' : '2기간이면 같은 방식으로 한 번 더 진행해 반복 측정해요.'}</small></label>
           <label className="field">진행 방식<select name="mode" defaultValue={config.mode ?? 'shared'}>
             <option value="solo">개인 진행: 각자 개인 마트, 자기 속도</option>
             <option value="shared">공유 진행: 같은 마트 재고·날짜 공유</option>

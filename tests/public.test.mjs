@@ -78,3 +78,19 @@ test('participants join by link without logging in; only operators can log in', 
     app.close();
   }
 });
+
+test('one device takes part in only one experiment', async () => {
+  const { app, call, id } = await start();
+  try {
+    await call('op', 'POST', `/api/operator/experiments/${id}/start`, {});
+    const other = (await call('op', 'POST', '/api/operator/experiments', { name: '포인트 실험', kind: 'main', design: 'points' })).data.id;
+    await call('op', 'POST', `/api/operator/experiments/${other}/start`, {});
+    assert.equal((await call('a', 'POST', '/api/join', { experimentId: id })).status, 200);
+    const second = await call('a', 'POST', '/api/join', { experimentId: other });
+    assert.equal(second.status, 409, 'cannot join a second experiment');
+    assert.match(second.data.error, /다른 실험/);
+    assert.equal((await call('a', 'POST', '/api/join', { experimentId: id })).status, 200, 'can still resume the first one');
+  } finally {
+    app.close();
+  }
+});

@@ -95,7 +95,8 @@ export function Participate({ onJoined, auto = true }: { onJoined: (state: Parti
 
         {error && <>
           <div className="banner banner--error" role="alert"><p>{error}</p></div>
-          <button type="button" className="btn btn-primary btn-block" onClick={() => void load()}>다시 시도</button>
+          {error.includes('다른 실험') ? <a className="btn btn-primary btn-block" href="/">참여 중인 실험으로</a>
+            : <button type="button" className="btn btn-primary btn-block" onClick={() => void load()}>다시 시도</button>}
         </>}
         <a className={'btn btn-block participate-operator ' + (operator ? 'btn-primary' : 'btn-outline')} href="/operator"><KeyRound size={16} aria-hidden="true" /> {operator ? '운영자 화면으로' : '운영자 로그인'}</a>
         <p className="participate-foot">Wasteoff 연구 · 참가자는 로그인 없이 익명으로 기록돼요</p>

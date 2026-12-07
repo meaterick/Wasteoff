@@ -48,19 +48,21 @@ test('parallel design: group A gets discounts and group B points in the same per
   }
 });
 
-test('single-policy designs give everyone the same incentive in every period', async () => {
+test('single-policy designs give everyone the same incentive and run one week only', async () => {
   for (const design of ['points', 'discount']) {
     const { app, call, id } = await start();
     try {
+      // 예전처럼 2기간을 요청해도 한 사람은 한 혜택으로 일주일만 합니다.
       await call('op', 'PUT', `/api/operator/experiments/${id}/config`, { design, periods: 2 });
       await call('op', 'POST', `/api/operator/experiments/${id}/start`, {});
       const a = await join(call, 'a');
       const b = await join(call, 'b');
       assert.equal(a.policy, design);
       assert.equal(b.policy, design);
-      for (let day = 1; day <= 7; day++) await call('a', 'POST', '/api/clock', { action: 'skip' });
-      const second = (await call('a', 'POST', '/api/clock', { action: 'next-period' })).data;
-      assert.equal(second.policy, design, 'no switch in period 2');
+      assert.equal(a.experiment.periods, 1);
+      let last;
+      for (let day = 1; day <= 7; day++) last = (await call('a', 'POST', '/api/clock', { action: 'skip' })).data;
+      assert.equal(last.experiment.status, 'completed', 'done after one week');
       const results = (await call('op', 'GET', `/api/operator/experiments/${id}/results`)).data;
       assert.equal(results.parallel, null);
       assert.ok(results.byPolicy.find(row => row.policy !== design).cells === 0);
