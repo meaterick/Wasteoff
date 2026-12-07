@@ -263,7 +263,7 @@ select option { background-color: var(--surface); color: var(--text); }
 .pos-name { display: grid; min-width: 0; }
 .pos-name b { font-size: .8125rem; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pos-name small { color: #9aa6b2; font-size: .6875rem; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.pos-tag { font-style: normal; font-weight: 700; padding: 0 5px; border-radius: 3px; background: #31453a; color: #d1e9bf; }
+.pos-tag { font-style: normal; font-weight: 700; padding: 0 5px; border-radius: 3px; background: #393d53; color: #e8ebff; }
 .pos-tag s { font-weight: 500; opacity: .7; margin-left: 2px; }
 .pos-lines li > b { font-size: .875rem; }
 .pos-void { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 4px; background: transparent; color: #e8edf2; cursor: pointer; }
@@ -297,7 +297,7 @@ select option { background-color: var(--surface); color: var(--text); }
 .pos-card-balance { font-size: .75rem; opacity: .85; }
 .pos-card-action { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; border-radius: 8px; background: var(--brand); color: #fff; font-weight: 750; }
 .pos-card:disabled .pos-card-action { background: var(--surface-3); color: var(--text-3); }
-.pos-card--reading .pos-card-action { background: #2b5545; color: #fff; }
+.pos-card--reading .pos-card-action { background: #35394a; color: #fff; }
 .pos-empty { display: grid; justify-items: center; gap: 12px; padding: 28px 20px; text-align: center; color: var(--text-2); }
 .pos-empty > svg { width: 36px; height: 36px; }
 .pos-done { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; padding: 16px 20px 20px; align-items: start; }

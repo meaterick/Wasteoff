@@ -1,6 +1,6 @@
 // 실험을 마친 화면: 인사와 함께 내 일주일 장보기를 돌아봅니다(장 본 날, 산 상품, 쓴 돈, 임박 상품, 받은 혜택).
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarCheck, Coins, Leaf, Share2, ShoppingBasket, Sparkles, Wallet } from 'lucide-react';
+import { CalendarCheck, Coins, Leaf, Share2, ShoppingBasket, Wallet } from 'lucide-react';
 import { pointsText, won } from '../shared/pricing.ts';
 import { api, type ParticipantState, type Receipt } from './api';
 import { ParticipantFrame } from './ParticipantFrame';
@@ -41,9 +41,8 @@ export function Done({ state, onLeave }: { state: ParticipantState; onLeave: () 
   }
 
   return (
-    <ParticipantFrame>
+    <ParticipantFrame coverTitle={<>나의 장보기<br />기록</>} coverDetail="장보기 실험 완료">
       <section className="done-card" aria-labelledby="done-title">
-        <span className="done-badge" aria-hidden="true"><Sparkles /></span>
         <h1 id="done-title">수고하셨습니다</h1>
         <p className="done-lead">{(state.experiment.periods ?? 1) > 1 ? '두 주' : '일주일'} 장보기를 모두 마쳤어요. 참여해 주셔서 고맙습니다.</p>
 

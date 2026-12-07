@@ -1,6 +1,6 @@
 // 로그인 없는 참여: 링크를 열면 묻는 것 없이 바로 등록하고 장보기로 들어갑니다. 같은 기기로 다시 오면 이어서 합니다.
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, KeyRound, Store } from 'lucide-react';
+import { ArrowUpRight, KeyRound } from 'lucide-react';
 import type { SurveyInfo } from '../shared/survey.ts';
 import { api, ApiError, type ParticipantState } from './api';
 import { ParticipantFrame } from './ParticipantFrame';
@@ -71,7 +71,6 @@ export function Participate({ onJoined, auto = true }: { onJoined: (state: Parti
   return (
     <ParticipantFrame actions={<a className="btn btn-text participant-operator" href="/operator"><KeyRound size={16} aria-hidden="true" /><span>운영자 로그인</span></a>}>
       <section className="participant-intro" aria-live="polite">
-        <p className="participant-kicker"><Store size={16} aria-hidden="true" /> 가상 마트 장보기 실험</p>
         {waiting && !error && <><h1>Wasteoff 가상 마트</h1><p className="loading" role="status">마트로 들어가는 중…</p></>}
 
         {ended && <>
@@ -80,7 +79,7 @@ export function Participate({ onJoined, auto = true }: { onJoined: (state: Parti
         </>}
 
         {!waiting && !ended && !error && <>
-          <h1>{operator ? '운영자로 로그인돼 있어요' : auto ? '참여할 실험을 골라 주세요' : '장보기에서 나왔어요'}</h1>
+          <h1>{operator ? '운영자로 로그인돼 있어요' : auto ? '실험을 선택하세요' : '장보기에서 나왔어요'}</h1>
           {operator ? <p className="muted">참가자로 자동 등록하지 않았어요. 참가자 화면은 운영 화면의 '참가자 화면 테스트'로 보면 결과에 섞이지 않아요.</p>
             : !auto && <p className="muted">다시 들어가면 하던 곳부터 이어서 해요.</p>}
           {choices.length === 0 ? <p className="muted">지금 참여할 수 있는 실험이 없어요. 받은 링크로 다시 들어와 주세요.</p> : (
@@ -103,7 +102,7 @@ export function Participate({ onJoined, auto = true }: { onJoined: (state: Parti
             : <button type="button" className="btn btn-primary btn-block" onClick={() => void load()}>다시 시도</button>}
         </>}
         {operator && <a className="btn btn-primary" href="/operator">운영자 화면으로 <ArrowUpRight size={16} aria-hidden="true" /></a>}
-        <p className="participant-foot">로그인 없이 참여 · 가상 예산으로 장보기</p>
+        <p className="participant-foot">로그인 없이 참여하며, 장보기 기록은 익명으로 남아요.</p>
       </section>
     </ParticipantFrame>
   );
