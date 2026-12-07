@@ -108,9 +108,24 @@ export function ResultsPanel({ id, tick }: { id: number; tick: number }) {
 
   if (error) return <Banner tone="error"><p>{error}</p></Banner>;
   if (!data) return <p className="loading" role="status">불러오는 중…</p>;
-  if (!data.cells.length) return <Banner><p>실험을 시작하면 결과가 쌓여요. 결과는 실제 참가자의 구매 기록에서만 계산해요.</p></Banner>;
+  if (!data.cells.length) return <Banner><p>실험을 시작하면 구매·재고·폐기 결과가 표시돼요.</p></Banner>;
 
   const byPolicy: Partial<Record<Policy, Row>> = Object.fromEntries(data.byPolicy.map(row => [row.policy, { ...row, incentiveCost: (value(row, 'discountCost') ?? 0) + (value(row, 'pointsUsed') ?? 0) } as Row]));
+  const projectedDays = data.cells.reduce((sum, cell) => sum + (value(cell, 'projectedDays') ?? 0), 0);
+  const virtual = data.cells.some(cell => (value(cell, 'virtualUnits') ?? 0) > 0);
+  const metrics = [...tableMetrics,
+    ...(virtual ? [
+      { key: 'virtualUnits', label: '가상 판매 수량', unit: 'units' },
+      { key: 'virtualSales', label: '가상 판매액', unit: 'won' },
+      { key: 'virtualCogs', label: '가상 판매 원가', unit: 'won' },
+      { key: 'virtualPointValue', label: '가상 판매의 명목 적립액', unit: 'points' },
+      { key: 'profitWithVirtualSales', label: '손익(가상 판매 포함, 잔여 포인트 제외)', unit: 'won' },
+    ] : []),
+    ...(projectedDays ? [
+      { key: 'projectedDays', label: '완료 시뮬레이션 일수', unit: 'count' },
+      { key: 'projectedWasteUnits', label: '완료 시뮬레이션 폐기량(총 폐기에 포함)', unit: 'units' },
+    ] : []),
+  ];
   const complete = data.cells.every(cell => cell.complete);
   const difference = (key: string, unit: string) => {
     const discount = value(byPolicy.discount, key);
@@ -138,6 +153,7 @@ export function ResultsPanel({ id, tick }: { id: number; tick: number }) {
           points: '포인트 방식만 진행한 실험이라 비교 대상 없이 수준만 보여요.',
         }[data.design]} 차이는 포인트 − 할인이며, 좋고 나쁨은 연구 질문에 따라 해석하세요.</p>
       </Banner>
+      {projectedDays > 0 && <Banner><p>자동·강제 완료 후 계산한 {projectedDays}일의 재고와 폐기가 합계에 반영됐어요. 이 기간의 예상 구매는 가상 판매에 집계돼요.</p></Banner>}
       <div className="tile-grid">
         {headline.map(item => {
           const diff = difference(item.key, item.unit);
@@ -164,7 +180,7 @@ export function ResultsPanel({ id, tick }: { id: number; tick: number }) {
           <table className="table table--dense">
             <thead><tr><th scope="col">지표</th><th scope="col" className="num">할인</th><th scope="col" className="num">포인트</th><th scope="col" className="num">포인트 − 할인</th></tr></thead>
             <tbody>
-              {tableMetrics.map(metric => {
+              {metrics.map(metric => {
                 const discount = value(byPolicy.discount, metric.key);
                 const points = value(byPolicy.points, metric.key);
                 return <tr key={metric.key}><th scope="row">{metric.label}</th><td className="num">{formatUnit(discount, metric.unit)}</td><td className="num">{formatUnit(points, metric.unit)}</td>
@@ -176,13 +192,13 @@ export function ResultsPanel({ id, tick }: { id: number; tick: number }) {
         {view === 'cells' && <div className="table-wrap">
           <table className="table table--dense">
             <thead><tr><th scope="col">지표</th>{data.cells.map(cell => <th scope="col" className="num" key={`${cell.mart}${cell.period}`}>{cell.mart} · {cell.period}기간<small>{policyLabel[cell.policy]} · {cell.participants}명{cell.complete ? '' : ' · 진행 중'}</small></th>)}</tr></thead>
-            <tbody>{tableMetrics.map(metric => <tr key={metric.key}><th scope="row">{metric.label}</th>{data.cells.map(cell => <td className="num" key={`${cell.mart}${cell.period}`}>{formatUnit(value(cell, metric.key), metric.unit)}</td>)}</tr>)}</tbody>
+            <tbody>{metrics.map(metric => <tr key={metric.key}><th scope="row">{metric.label}</th>{data.cells.map(cell => <td className="num" key={`${cell.mart}${cell.period}`}>{formatUnit(value(cell, metric.key), metric.unit)}</td>)}</tr>)}</tbody>
           </table>
         </div>}
         {view === 'groups' && <div className="table-wrap">
           <table className="table table--dense">
             <thead><tr><th scope="col">지표</th>{data.groups.map(group => <th scope="col" className="num" key={`${group.group}${group.period}`}>그룹 {group.group} · {group.period}기간<small>{sequenceLabel(group.sequence, data.periods)} · {policyLabel[group.policy]}</small></th>)}</tr></thead>
-            <tbody>{tableMetrics.map(metric => <tr key={metric.key}><th scope="row">{metric.label}</th>{data.groups.map(group => <td className="num" key={`${group.group}${group.period}`}>{formatUnit(value(group, metric.key), metric.unit)}</td>)}</tr>)}</tbody>
+            <tbody>{metrics.map(metric => <tr key={metric.key}><th scope="row">{metric.label}</th>{data.groups.map(group => <td className="num" key={`${group.group}${group.period}`}>{formatUnit(value(group, metric.key), metric.unit)}</td>)}</tr>)}</tbody>
           </table>
         </div>}
         {view === 'parallel' && data.parallel && <div className="crossover">

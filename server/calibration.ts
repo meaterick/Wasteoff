@@ -46,15 +46,23 @@ export function calibrate(store: Store, sourceExperimentId: number, actor: strin
   let perishableSold = 0;
   let missionUnits = 0;
 
+  const stops = new Map(store.all<{ mart_id: number; day: number; period: number }>(
+    `SELECT p.mart_id, c.day, c.period FROM participants p JOIN participant_stops s ON s.participant_id = p.id
+     JOIN participant_clocks c ON c.participant_id = p.id WHERE p.experiment_id = ? AND s.reason = 'inactivity'`, sourceExperimentId,
+  ).map(row => [row.mart_id, row]));
   for (const mart of marts) {
     for (const period of [1, 2]) {
-      const days = store.all<{ day: number }>('SELECT DISTINCT day FROM lot_days WHERE mart_id = ? AND period = ?', mart.id, period).map(row => row.day);
+      const stopped = stops.get(mart.id);
+      if (stopped && period > stopped.period) continue;
+      const dayLimit = stopped?.period === period ? stopped.day : config.daysPerPeriod;
+      const observed = store.all<LotDay>(
+        `SELECT d.lot_id, d.day, d.product_id, d.on_hand_open, d.discount_rate, d.point_rate, d.fresher_available, l.expiry_day
+         FROM lot_days d JOIN lots l ON l.id = d.lot_id WHERE d.mart_id = ? AND d.period = ? AND d.day <= ?`, mart.id, period, dayLimit,
+      );
+      const days = [...new Set(observed.map(row => row.day))];
       if (!days.length) continue;
       const policy = policyFor(mart.sequence, period);
-      const lotDays = store.all<LotDay>(
-        `SELECT d.lot_id, d.day, d.product_id, d.on_hand_open, d.discount_rate, d.point_rate, d.fresher_available, l.expiry_day
-         FROM lot_days d JOIN lots l ON l.id = d.lot_id WHERE d.mart_id = ? AND d.period = ?`, mart.id, period,
-      ).filter(row => perishable.has(row.product_id));
+      const lotDays = observed.filter(row => perishable.has(row.product_id));
       const sold = new Map(store.all<{ lot_id: number; day: number; units: number }>(
         `SELECT l.lot_id, o.day, SUM(l.quantity) AS units FROM order_lines l JOIN orders o ON o.id = l.order_id
          WHERE o.mart_id = ? AND o.period = ? GROUP BY l.lot_id, o.day`, mart.id, period,
