@@ -80,7 +80,7 @@ export function ReceiptPaper({ receipt }: { receipt: Receipt }) {
         {receipt.discountTotal > 0 && <div><dt>임박 할인</dt><dd>−{won(receipt.discountTotal)}</dd></div>}
         {receipt.pointsUsed > 0 && <div><dt>포인트 사용</dt><dd>−{pointsText(receipt.pointsUsed)}</dd></div>}
         <div className="receipt-charged"><dt>예산 결제</dt><dd>{won(receipt.cashPaid)}</dd></div>
-        {receipt.pointsEarned > 0 && <div><dt>적립(다음 날부터)</dt><dd>+{pointsText(receipt.pointsEarned)}</dd></div>}
+        {receipt.pointsEarned > 0 && <div><dt>{receipt.usableFromDay <= receipt.day ? '적립(바로 사용)' : '적립(다음 날부터)'}</dt><dd>+{pointsText(receipt.pointsEarned)}</dd></div>}
         {receipt.pointsCapped > 0 && <div><dt>적립 예산 소진으로 미적립</dt><dd>{pointsText(receipt.pointsCapped)}</dd></div>}
       </dl>
     </section>

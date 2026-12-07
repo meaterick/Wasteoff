@@ -53,6 +53,8 @@ export type ExperimentConfig = {
   objective?: 'profit' | 'waste';
   /** 폐기 최소 기준에서 할인율 상한(후보 간격은 pointStep과 같음) */
   discountCap?: number;
+  /** 적립 포인트를 바로 다음 결제부터 쓸 수 있음(true) / 다음 날부터(false·없음). 결과 보고 때 함께 밝힐 조건입니다. */
+  pointsUsableNow?: boolean;
   response: ResponseParams;
   /** 'initial' 또는 예비 실험 보정 id */
   responseSource: string;
@@ -290,6 +292,7 @@ export const exampleConfig: ExperimentConfig = {
   dayMinutes: 5,
   objective: 'waste',
   discountCap: 0.5,
+  pointsUsableNow: true,
   response: initialResponse,
   responseSource: 'initial',
   marts: [

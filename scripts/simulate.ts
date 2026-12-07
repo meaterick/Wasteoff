@@ -172,7 +172,7 @@ try {
       `SELECT COUNT(*) AS n FROM point_ledger u WHERE u.kind = 'use' AND u.participant_id IN (SELECT id FROM participants WHERE experiment_id = ?)
        AND u.amount > (SELECT COALESCE(SUM(amount), 0) FROM point_ledger e WHERE e.kind = 'earn' AND e.participant_id = u.participant_id AND e.period = u.period AND e.available_from_day <= u.day)
          - (SELECT COALESCE(SUM(amount), 0) FROM point_ledger x WHERE x.kind = 'use' AND x.participant_id = u.participant_id AND x.period = u.period AND x.id < u.id)`, experimentId)!.n === 0;
-    check(`실험 #${experimentId} 포인트는 적립 다음 날부터, 보유액 안에서만 사용`, pointsOk);
+    check(`실험 #${experimentId} 포인트는 사용 가능 시점부터, 보유액 안에서만 사용`, pointsOk);
   }
   check('같은 결제 키 동시 2회 전송 → 주문 1건', stats.duplicateOrders === 0, `중복 응답 ${stats.duplicateReplays}회, 새 주문 중복 ${stats.duplicateOrders}회`);
   const chain = await ok<{ ok: boolean; count: number }>('operator', 'GET', '/api/operator/events/verify');

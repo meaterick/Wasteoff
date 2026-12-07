@@ -126,7 +126,7 @@ export function scheduleView(store: Store, id: number, daysPerPeriod: number) {
   };
 }
 
-type ConfigPatch = Partial<Pick<ExperimentConfig, 'budget' | 'pointCap' | 'pointStep' | 'pointBudget' | 'cartHoldMinutes' | 'stockBasisPerMart' | 'mode' | 'design' | 'periods' | 'dayMinutes' | 'objective' | 'discountCap' | 'response' | 'responseSource' | 'survey'>> & {
+type ConfigPatch = Partial<Pick<ExperimentConfig, 'budget' | 'pointCap' | 'pointStep' | 'pointBudget' | 'cartHoldMinutes' | 'stockBasisPerMart' | 'mode' | 'design' | 'periods' | 'dayMinutes' | 'objective' | 'discountCap' | 'pointsUsableNow' | 'response' | 'responseSource' | 'survey'>> & {
   name?: string;
   startDate?: string;
 };
@@ -192,6 +192,7 @@ export function updateConfig(store: Store, id: number, patch: ConfigPatch, actor
       if (patch.objective !== 'profit' && patch.objective !== 'waste') throw new HttpError(400, '혜택 결정 기준이 올바르지 않아요.');
       config.objective = patch.objective;
     }
+    if (patch.pointsUsableNow !== undefined) config.pointsUsableNow = patch.pointsUsableNow === true;
     if (patch.discountCap !== undefined) { assertNumber(patch.discountCap, '할인율 상한', 0, 0.9); config.discountCap = patch.discountCap; }
     if (patch.response) {
       const response = { ...config.response, ...patch.response };

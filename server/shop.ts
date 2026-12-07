@@ -105,7 +105,7 @@ export function participantState(store: Store, participantId: number) {
     participant: { id: participant.id, code: participant.code },
     experiment: {
       id: experiment.id, name: experiment.name, status: experiment.status, period: experiment.period, day: experiment.day,
-      dayOpen: !!experiment.day_open, daysPerPeriod: config.daysPerPeriod,
+      dayOpen: !!experiment.day_open, daysPerPeriod: config.daysPerPeriod, pointsUsableNow: !!config.pointsUsableNow,
       date: virtualDate(experiment.start_date, period, day, config.daysPerPeriod), startDate: experiment.start_date,
       nextChangeAt: nextChangeAt(store, experiment.id, config.daysPerPeriod, config.mode === 'solo', periodsOf(config)),
       periods: periodsOf(config),
@@ -206,14 +206,20 @@ export function updateCart(store: Store, participantId: number, lotId: number, d
   });
 }
 
+/** 적립 포인트를 쓸 수 있게 되기까지의 날 수: 바로 다음 결제부터면 0, 아니면 다음 날(1) */
+function usableDelay(config: { pointsUsableNow?: boolean }) {
+  return config.pointsUsableNow ? 0 : 1;
+}
+
 function receiptOf(store: Store, order: OrderRow) {
+  const usableFrom = store.get<{ day: number }>("SELECT available_from_day AS day FROM point_ledger WHERE order_id = ? AND kind = 'earn'", order.id)?.day ?? order.day + 1;
   const lines = store.all<OrderLineRow & { name: string; sku: string }>(
     'SELECT l.*, p.name, p.sku FROM order_lines l JOIN products p ON p.id = l.product_id WHERE l.order_id = ? ORDER BY l.id', order.id,
   );
   return {
     id: order.id, receiptNo: order.receipt_no, period: order.period, day: order.day, policy: order.policy,
     listTotal: order.list_total, discountTotal: order.discount_total, netTotal: order.net_total, pointsUsed: order.points_used,
-    cashPaid: order.cash_paid, pointsEarned: order.points_earned, pointsCapped: order.points_capped, usableFromDay: order.day + 1, createdAt: order.created_at,
+    cashPaid: order.cash_paid, pointsEarned: order.points_earned, pointsCapped: order.points_capped, usableFromDay: usableFrom, createdAt: order.created_at,
     lines: lines.map(line => ({
       sku: line.sku, name: line.name, quantity: line.quantity, listPrice: line.list_price, unitPrice: line.unit_price,
       discountRate: line.discount_rate, pointRate: line.point_rate, expiryDay: line.expiry_day, remainingDays: line.remaining_days,
@@ -296,8 +302,8 @@ export function checkout(store: Store, participantId: number, request: { pointsT
     }
     if (earned > 0) {
       store.run('INSERT INTO point_ledger (participant_id, mart_id, period, day, kind, amount, available_from_day, order_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        participant.id, mart.id, experiment.period, experiment.day, 'earn', earned, experiment.day + 1, orderId);
-      appendEvent(store, { ...scope, type: 'points_earned', payload: { orderId, receiptNo, amount: earned, usableFromDay: experiment.day + 1, cappedByBudget: capped } });
+        participant.id, mart.id, experiment.period, experiment.day, 'earn', earned, experiment.day + usableDelay(config), orderId);
+      appendEvent(store, { ...scope, type: 'points_earned', payload: { orderId, receiptNo, amount: earned, usableFromDay: experiment.day + usableDelay(config), cappedByBudget: capped } });
     } else if (capped > 0) {
       appendEvent(store, { ...scope, type: 'points_budget_exhausted', payload: { orderId, receiptNo, notIssued: capped } });
     }

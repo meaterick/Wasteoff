@@ -115,7 +115,7 @@ export function CheckoutCounter({ state, catalog, busy, receipt, onClose, onPay,
         <div className="pos-done-side">
           <div className="pos-approved"><CheckCircle2 aria-hidden="true" /><strong>승인 완료</strong><span>{won(receipt.cashPaid)} · 가상 체크카드</span></div>
           {receipt.pointsUsed > 0 && <p className="muted">포인트 {pointsText(receipt.pointsUsed)} 사용</p>}
-          {receipt.pointsEarned > 0 && <div className="banner"><Coins aria-hidden="true" /><p><strong>+{pointsText(receipt.pointsEarned)}</strong> 적립 · {receipt.usableFromDay}일차부터 사용</p></div>}
+          {receipt.pointsEarned > 0 && <div className="banner"><Coins aria-hidden="true" /><p><strong>+{pointsText(receipt.pointsEarned)}</strong> 적립 · {receipt.usableFromDay <= receipt.day ? '다음 결제부터 바로 사용' : `${receipt.usableFromDay}일차부터 사용`}</p></div>}
           <p className="muted">남은 예산 <strong className="tabular">{won(state.budget.left)}</strong></p>
           <button type="button" className="btn btn-primary btn-block btn-large" onClick={onClose}><ShoppingBasket /> 영수증 받고 장보기 계속</button>
         </div>
@@ -160,7 +160,7 @@ export function CheckoutCounter({ state, catalog, busy, receipt, onClose, onPay,
             {limit > 0 && <input type="range" aria-label="사용할 포인트" min={0} max={limit} step={10} value={used} disabled={phase !== 'pay'} onChange={event => setPoints(Number(event.target.value))} />}
           </div>
 
-          {totals.pointsEarnedRaw > 0 && phase !== 'scan' && <p className="pos-note"><Coins size={14} aria-hidden="true" /> 이번 결제로 {pointsText(totals.pointsEarnedRaw)} 적립 예정(다음 날부터 사용)</p>}
+          {totals.pointsEarnedRaw > 0 && phase !== 'scan' && <p className="pos-note"><Coins size={14} aria-hidden="true" /> 이번 결제로 {pointsText(totals.pointsEarnedRaw)} 적립 예정({state.experiment.pointsUsableNow ? '다음 결제부터 사용' : '다음 날부터 사용'})</p>}
           {overBudget && phase === 'pay' && <div className="banner banner--error" role="alert"><TriangleAlert aria-hidden="true" /><p>잔액이 {won(totals.cashPaid - state.budget.left)} 모자라요. 왼쪽에서 상품을 빼거나 포인트를 써 주세요.</p></div>}
 
           <button type="button" className={'pos-card' + (phase === 'approving' ? ' pos-card--reading' : '')} disabled={phase !== 'pay' || overBudget || busy} onClick={() => void tap()}>

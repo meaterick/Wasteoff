@@ -439,7 +439,7 @@ export default function App() {
           <div className="stat-row">
             <Stat icon={Wallet} label="남은 예산" value={won(state.budget.left)} sub={`기간 예산 ${won(state.budget.total)}`} />
             <Stat icon={Coins} label="포인트" value={pointsText(state.points.usable)}
-              sub={state.points.pending > 0 ? `지금 사용 가능 · 내일부터 +${pointsText(state.points.pending)}` : '지금 사용 가능'} />
+              sub={state.points.pending > 0 ? `지금 사용 가능 · 다음부터 +${pointsText(state.points.pending)}` : '지금 사용 가능'} />
           </div>
         </div>
 

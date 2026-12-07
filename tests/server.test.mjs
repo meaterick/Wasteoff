@@ -93,6 +93,12 @@ test('repeated or simultaneous submissions of one payment create a single order'
 test('budget, next-visit point use, partial use and earning on the cash part', async () => {
   const server = await startServer();
   try {
+    // 이 테스트는 예전 규칙(적립 포인트는 다음 날부터)을 확인합니다.
+    const setUsable = now => {
+      const row = server.app.store.get('SELECT config FROM experiments WHERE id = ?', server.id);
+      server.app.store.run('UPDATE experiments SET config = ? WHERE id = ?', JSON.stringify({ ...JSON.parse(row.config), pointsUsableNow: now }), server.id);
+    };
+    setUsable(false);
     const participant = (await server.begin()).find(item => item.mart_code === 'B');
     const who = await server.enter(participant);
     let catalog = await server.catalog(who);
@@ -299,6 +305,28 @@ test('the operator can end an experiment early and results mark the unfinished p
     assert.equal(JSON.parse(events[0].payload).reason, '기술 점검');
     const closed = await server.request(who, 'POST', '/api/visit', {});
     assert.equal(closed.status, 409);
+  } finally {
+    server.close();
+  }
+});
+
+test('with points usable now, points earned at checkout can be spent on the very next payment', async () => {
+  const server = await startServer();
+  try {
+    const participant = (await server.begin()).find(item => item.mart_code === 'B');
+    const who = await server.enter(participant);
+    const catalog = await server.catalog(who);
+    const pointLot = catalog.products.flatMap(product => product.lots.map(lot => ({ ...lot, price: product.price }))).find(lot => lot.pointRate > 0);
+    assert.ok(pointLot);
+    await server.ok(who, 'POST', '/api/cart', { lotId: pointLot.id, delta: 1 });
+    const first = await server.ok(who, 'POST', '/api/checkout', { idempotencyKey: key('now-earn') });
+    assert.ok(first.receipt.pointsEarned > 0);
+    assert.equal(first.receipt.usableFromDay, first.receipt.day, 'usable the same day');
+    assert.equal(first.state.points.usable, first.receipt.pointsEarned);
+    const cutlet = lotOf(catalog, 'cutlet');
+    await server.ok(who, 'POST', '/api/cart', { lotId: cutlet.id, delta: 1 });
+    const second = await server.ok(who, 'POST', '/api/checkout', { pointsToUse: 1, idempotencyKey: key('now-use') });
+    assert.equal(second.receipt.pointsUsed, 1);
   } finally {
     server.close();
   }

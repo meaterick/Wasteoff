@@ -100,7 +100,7 @@ export function PolicyBanner({ state }: { state: ParticipantState }) {
         <strong>혜택: {policyName[state.policy]}</strong>
         {state.policy === 'discount'
           ? <p>유통기한이 임박한 상품은 남은 날짜에 따라 할인돼요.</p>
-          : <p>임박 상품을 사면 결제액 일부를 포인트로 적립해요. 다음 날부터 모든 상품에 쓸 수 있고, 기간이 끝나면 사라져요.</p>}
+          : <p>임박 상품을 사면 결제액 일부를 포인트로 적립해요. {state.experiment.pointsUsableNow ? '다음 결제부터 바로' : '다음 날부터'} 모든 상품에 쓸 수 있고, 기간이 끝나면 사라져요.</p>}
       </div>
     </div>
   );

@@ -98,7 +98,7 @@ function BasicSettings({ detail, save }: { detail: Detail; save: Save }) {
     void save('PUT', '/config', {
       name: String(form.get('name')), startDate: String(form.get('startDate')), budget: Number(form.get('budget')),
       pointCap: Number(form.get('pointCap')) / 100, pointStep: Number(form.get('pointStep')) / 100,
-      pointBudget: Number(form.get('pointBudget')), cartHoldMinutes: Number(form.get('cartHoldMinutes')), stockBasisPerMart: Number(form.get('stockBasisPerMart')), mode: String(form.get('mode')), design: String(form.get('design')), ...(form.get('periods') ? { periods: Number(form.get('periods')) } : {}), dayMinutes: Number(form.get('dayMinutes')), objective: String(form.get('objective')), discountCap: Number(form.get('discountCap')) / 100,
+      pointBudget: Number(form.get('pointBudget')), cartHoldMinutes: Number(form.get('cartHoldMinutes')), stockBasisPerMart: Number(form.get('stockBasisPerMart')), mode: String(form.get('mode')), design: String(form.get('design')), ...(form.get('periods') ? { periods: Number(form.get('periods')) } : {}), dayMinutes: Number(form.get('dayMinutes')), objective: String(form.get('objective')), pointsUsableNow: form.get('pointsUsableNow') === 'now', discountCap: Number(form.get('discountCap')) / 100,
     }, '기본 설정을 저장했어요.');
   }
   return (
@@ -126,6 +126,10 @@ function BasicSettings({ detail, save }: { detail: Detail; save: Save }) {
             <option value="waste">폐기 최소(이익 유지): 할인·포인트 모두 계산</option>
             <option value="profit">이익 최대(예전): 할인표 · 포인트 이익 최대</option>
           </select><small>폐기 최소는 로트마다 혜택 없음보다 이익이 줄지 않는 비율 중 예상 폐기가 가장 적은 비율을 매일 골라요.</small></label>
+          <label className="field">적립 포인트 사용 시점<select name="pointsUsableNow" defaultValue={config.pointsUsableNow ? 'now' : 'next-day'}>
+            <option value="now">바로 다음 결제부터(실제 포인트 앱처럼)</option>
+            <option value="next-day">다음 날부터(예전)</option>
+          </select><small>결과를 보고할 때 이 조건을 함께 밝혀 주세요.</small></label>
           <label className="field">할인율 상한(%, 폐기 최소 기준)<input name="discountCap" type="number" min={0} max={90} step={5} defaultValue={Math.round((config.discountCap ?? .5) * 100)} /></label>
           <label className="field">재고 기준 인원(마트당)<input name="stockBasisPerMart" type="number" min={0} max={10000} defaultValue={config.stockBasisPerMart ?? 0} />
             <small>입고 계획이 이 인원 기준이에요. 공유 진행은 실제 인원에 비례해 조정하고, 개인 진행은 참가자 1명 + 가상 구매자로 이 인원을 채워요.</small></label>
