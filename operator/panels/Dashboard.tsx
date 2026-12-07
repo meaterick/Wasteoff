@@ -125,7 +125,7 @@ function SoloDashboard({ data, query, onQuery }: { data: Dashboard; query: strin
                 <StatTile label="참가자" value={`${members.length}명`} />
                 <StatTile label="완료" value={`${completed}명`} progress={members.length ? completed / members.length : 0} sub={breakdown || undefined} />
                 <StatTile label="결제" value={`${members.reduce((sum, row) => sum + row.orders, 0)}건`} sub={won(members.reduce((sum, row) => sum + row.spent, 0))} />
-                <StatTile label="폐기" value={`${members.reduce((sum, row) => sum + row.waste, 0)}개`} sub="가상 구매자 몫 포함" />
+                <StatTile label="폐기" value={`${members.reduce((sum, row) => sum + row.waste, 0)}개`} sub="가상 구매 및 완료 시뮬레이션 반영" />
               </div>
             </Card>
           );
@@ -151,7 +151,8 @@ function SoloDashboard({ data, query, onQuery }: { data: Dashboard; query: strin
                       : <span className="muted">시작 전</span>}</td>
                     <td className="num">{row.speed ? `${row.speed}×` : '—'}</td>
                     <td className="num">{row.orders}건 <small>{won(row.spent)}</small></td>
-                    <td className="num">{row.waste}개</td>
+                    <td className="num">{row.waste}개{row.stop_reason === 'inactivity' && !row.test &&
+                      <small>{row.simulated_days == null ? '통계 계산 중' : `시뮬레이션 ${row.simulated_days}일`}</small>}</td>
                   </tr>
                 );
               })}

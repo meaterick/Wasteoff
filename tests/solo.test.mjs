@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { exportCsv } from '../server/analysis.ts';
 import { createApp } from '../server/app.ts';
 import { syncSchedules } from '../server/schedule.ts';
-import { expireInactiveShops, INACTIVITY_MS, nextInactivityAt, tickClock } from '../server/solo.ts';
+import { expireInactiveShops, INACTIVITY_MS, nextInactivityAt, simulatePendingCompletions, tickClock } from '../server/solo.ts';
 import { fakeGoogleOptions, fakeGoogleToken } from '../scripts/fakeGoogle.ts';
 
 async function start() {
@@ -214,8 +215,55 @@ test('an inactive private shop counts as completed without a participant request
     assert.equal(progress.stop_reason, 'inactivity');
     assert.equal(progress.day, 1);
     assert.equal(progress.orders, 1);
+    assert.equal(progress.simulated_days, 14);
     assert.equal(app.store.get('SELECT COUNT(*) AS n FROM visits WHERE participant_id = ?', pid).n, 1);
     assert.equal(app.store.get("SELECT COUNT(*) AS n FROM events WHERE experiment_id = ? AND type = 'solo_force_completed'", id).n, 1);
+    assert.deepEqual(simulatePendingCompletions(app.store), []);
+
+    const periods = app.store.all('SELECT DISTINCT period FROM lots WHERE mart_id = ? ORDER BY period', martId);
+    assert.deepEqual(periods.map(row => row.period), [1, 2]);
+    const unreconciled = app.store.get(`SELECT COUNT(*) AS n FROM lots l WHERE l.mart_id = ?
+      AND l.received <> l.on_hand + COALESCE((SELECT SUM(o.quantity) FROM order_lines o WHERE o.lot_id = l.id), 0)
+        + COALESCE((SELECT SUM(b.quantity) FROM bot_sales b WHERE b.lot_id = l.id), 0)
+        + COALESCE((SELECT SUM(w.quantity) FROM waste w WHERE w.lot_id = l.id), 0)`, martId);
+    assert.equal(unreconciled.n, 0, 'each lot reconciles after restoring the interrupted day');
+    assert.ok(app.store.get('SELECT COUNT(*) AS n FROM point_plans WHERE mart_id = ? AND period = 2', martId).n > 0);
+    const report = (await call('op', 'GET', `/api/operator/experiments/${id}/results`)).data;
+    assert.equal(report.cells.reduce((sum, cell) => sum + cell.projectedDays, 0), 14);
+    assert.equal(report.cells.reduce((sum, cell) => sum + cell.orders, 0), 1);
+    assert.equal(report.cells.reduce((sum, cell) => sum + cell.wasteUnits, 0), progress.waste);
+    assert.ok(report.cells.some(cell => cell.virtualUnits > 0));
+    assert.ok(report.cells.some(cell => cell.profitWithVirtualSales !== cell.profitExcludingRemaining));
+    const daily = exportCsv(app.store, id, 'daily').trim().split('\r\n');
+    assert.equal(daily.length, 15);
+    assert.match(daily[0], /virtual_units,virtual_sales,virtual_point_value,simulated$/);
+    assert.ok(daily.slice(1).every(line => line.endsWith(',1')));
+    assert.match(exportCsv(app.store, id, 'lots'), /virtual_sold,simulated_waste/);
+    assert.match(exportCsv(app.store, id, 'survey'), /simulated_from_period,simulated_from_day,simulated_days/);
+  } finally {
+    app.close();
+  }
+});
+
+test('automatic completion between periods simulates only the next period', async () => {
+  const { app, call, id } = await start();
+  try {
+    await call('op', 'POST', `/api/operator/experiments/${id}/start`, {});
+    await call('a', 'POST', '/api/login/google', { credential: fakeGoogleToken('between@example.com') });
+    const state = (await call('a', 'POST', '/api/clock', { action: 'start' })).data;
+    for (let day = 1; day <= state.experiment.daysPerPeriod; day++) await call('a', 'POST', '/api/clock', { action: 'skip' });
+    const clock = app.store.get('SELECT * FROM participant_clocks WHERE participant_id = ?', state.participant.id);
+    assert.equal(clock.status, 'intermission');
+    const lotsBefore = app.store.all('SELECT * FROM lots WHERE mart_id = ? AND period = 1 ORDER BY id', state.mart.id);
+    const wasteBefore = app.store.all('SELECT * FROM waste WHERE mart_id = ? AND period = 1 ORDER BY id', state.mart.id);
+    expireInactiveShops(app.store, clock.last_tick_at + INACTIVITY_MS);
+    assert.deepEqual(simulatePendingCompletions(app.store), [id]);
+    assert.deepEqual(simulatePendingCompletions(app.store), []);
+    const sim = app.store.get('SELECT first_period, first_day, days FROM participant_completion_simulations WHERE participant_id = ?', state.participant.id);
+    assert.deepEqual({ ...sim }, { first_period: 2, first_day: 1, days: state.experiment.daysPerPeriod });
+    assert.deepEqual(app.store.all('SELECT * FROM lots WHERE mart_id = ? AND period = 1 ORDER BY id', state.mart.id), lotsBefore);
+    assert.deepEqual(app.store.all('SELECT * FROM waste WHERE mart_id = ? AND period = 1 ORDER BY id', state.mart.id), wasteBefore);
+    assert.equal((await call('op', 'GET', '/api/operator/events/verify')).data.ok, true);
   } finally {
     app.close();
   }

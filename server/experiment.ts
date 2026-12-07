@@ -488,13 +488,14 @@ function openDay(store: Store, experiment: ExperimentRow, period: number, day: n
 /** 한 마트의 가상일을 엽니다: 입고, 할인표 또는 포인트 적립률 계산, 개점 재고 기록. */
 export function openMartDay(store: Store, experiment: ExperimentRow, mart: MartRow, period: number, day: number, actor: string) {
   const config = configOf(experiment);
+  const systemActor = actor === 'system:simulation' ? actor : 'system';
   const rules = discountRulesOf(store, experiment.id);
   const products = new Map(productsOf(store, experiment.id).map(product => [product.id, product]));
   {
     const arrived = store.all<LotRow>("SELECT * FROM lots WHERE mart_id = ? AND period = ? AND status = 'scheduled' AND arrival_day <= ?", mart.id, period, day);
     store.run("UPDATE lots SET status = 'active' WHERE mart_id = ? AND period = ? AND status = 'scheduled' AND arrival_day <= ?", mart.id, period, day);
     for (const lot of arrived) {
-      appendEvent(store, { experimentId: experiment.id, martId: mart.id, period, day, actor: 'system', type: 'lot_received', payload: { lotId: lot.id, sku: products.get(lot.product_id)?.sku, quantity: lot.received, expiryDay: lot.expiry_day } });
+      appendEvent(store, { experimentId: experiment.id, martId: mart.id, period, day, actor: systemActor, type: 'lot_received', payload: { lotId: lot.id, sku: products.get(lot.product_id)?.sku, quantity: lot.received, expiryDay: lot.expiry_day } });
     }
     store.run('UPDATE lots SET discount_rate = 0, point_rate = 0 WHERE mart_id = ? AND period = ?', mart.id, period);
     const policy = policyFor(mart.sequence, period);
@@ -509,7 +510,7 @@ export function openMartDay(store: Store, experiment: ExperimentRow, mart: MartR
         store.run('UPDATE lots SET discount_rate = ? WHERE id = ?', lotPlan.chosenRate, lotPlan.lotId);
         incentives.push({ lotId: lotPlan.lotId, sku: products.get(lotPlan.productId)!.sku, expiryDay: lots.find(lot => lot.id === lotPlan.lotId)!.expiry_day, remainingDays: lotPlan.remainingDays, rate: lotPlan.chosenRate });
       }
-      appendEvent(store, { experimentId: experiment.id, martId: mart.id, period, day, actor: 'system', type: 'discount_plan',
+      appendEvent(store, { experimentId: experiment.id, martId: mart.id, period, day, actor: systemActor, type: 'discount_plan',
         payload: { objective: 'waste', chosen: plans.filter(plan => plan.atRisk).map(plan => ({ lotId: plan.lotId, rate: plan.chosenRate, reason: plan.reason })) } });
     } else if (policy === 'discount') {
       for (const lot of lots) {
@@ -523,7 +524,7 @@ export function openMartDay(store: Store, experiment: ExperimentRow, mart: MartR
         }
       }
     } else {
-      const plan = computePointPlan(store, experiment, config, mart, period, day, products, lots);
+      const plan = computePointPlan(store, experiment, config, mart, period, day, products, lots, systemActor);
       for (const lotPlan of plan.plans) {
         if (lotPlan.chosenRate > 0) {
           store.run('UPDATE lots SET point_rate = ? WHERE id = ?', lotPlan.chosenRate, lotPlan.lotId);
@@ -640,7 +641,7 @@ function planInputs(
 
 export function computePointPlan(
   store: Store, experiment: ExperimentRow, config: ExperimentConfig, mart: MartRow, period: number, day: number,
-  products: Map<number, ProductRow>, activeLots: LotRow[],
+  products: Map<number, ProductRow>, activeLots: LotRow[], actor = 'system',
 ) {
   const { params, source, label, personal, demand, inputs } = planInputs(store, experiment, config, mart, period, day, products, activeLots);
   const issued = store.get<{ total: number | null }>('SELECT SUM(points_earned) AS total FROM orders WHERE mart_id = ? AND period = ?', mart.id, period)!.total ?? 0;
@@ -664,7 +665,7 @@ export function computePointPlan(
     mart.id, period, day, now(), Number.isFinite(remainingBudget) ? remainingBudget : -1, result.expectedIssued, JSON.stringify(detail),
   );
   appendEvent(store, {
-    experimentId: experiment.id, martId: mart.id, period, day, actor: 'system', type: 'point_plan',
+    experimentId: experiment.id, martId: mart.id, period, day, actor, type: 'point_plan',
     payload: { source, remainingBudget: Number.isFinite(remainingBudget) ? remainingBudget : -1, expectedIssued: result.expectedIssued, chosen: result.plans.filter(plan => plan.atRisk).map(plan => ({ lotId: plan.lotId, rate: plan.chosenRate, reason: plan.reason })) },
   });
   return result;
@@ -680,7 +681,7 @@ function closeDay(store: Store, experiment: ExperimentRow, actor: string) {
 }
 
 /** 한 마트의 영업 마감: 오늘까지인 로트의 남은 수량을 폐기로 기록합니다. */
-export function closeMartDay(store: Store, experiment: ExperimentRow, martId: number, period: number, day: number) {
+export function closeMartDay(store: Store, experiment: ExperimentRow, martId: number, period: number, day: number, actor = 'system') {
   const products = new Map(productsOf(store, experiment.id).map(product => [product.id, product]));
   const expiring = store.all<LotRow>("SELECT * FROM lots WHERE mart_id = ? AND period = ? AND status = 'active' AND expiry_day <= ?", martId, period, day);
   for (const lot of expiring) {
@@ -688,7 +689,7 @@ export function closeMartDay(store: Store, experiment: ExperimentRow, martId: nu
     if (lot.on_hand > 0) {
       store.run('INSERT INTO waste (lot_id, mart_id, period, day, product_id, quantity, unit_cost, disposal_cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         lot.id, martId, period, day, lot.product_id, lot.on_hand, product.cost, product.disposal_cost);
-      appendEvent(store, { experimentId: experiment.id, martId, period, day, actor: 'system', type: 'waste', payload: { lotId: lot.id, sku: product.sku, quantity: lot.on_hand, unitCost: product.cost, disposalCost: product.disposal_cost } });
+      appendEvent(store, { experimentId: experiment.id, martId, period, day, actor, type: 'waste', payload: { lotId: lot.id, sku: product.sku, quantity: lot.on_hand, unitCost: product.cost, disposalCost: product.disposal_cost } });
     }
     store.run("UPDATE lots SET status = 'expired', on_hand = 0 WHERE id = ?", lot.id);
   }

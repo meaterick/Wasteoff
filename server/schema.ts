@@ -139,6 +139,14 @@ CREATE TABLE IF NOT EXISTS participant_forced_completions (
   completed_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS participant_completion_simulations (
+  participant_id INTEGER PRIMARY KEY REFERENCES participant_stops(participant_id) ON DELETE CASCADE,
+  first_period INTEGER NOT NULL,
+  first_day INTEGER NOT NULL,
+  days INTEGER NOT NULL,
+  simulated_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS participant_clocks_deadline ON participant_clocks (status, last_tick_at);
 
 -- 가상 구매자(같은 마트의 다른 손님) 판매. 참가자 주문과 따로 기록합니다.
@@ -332,6 +340,7 @@ CREATE TABLE IF NOT EXISTS events (
   hash TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS events_by_experiment ON events (experiment_id, seq);
+CREATE INDEX IF NOT EXISTS events_by_mart_day ON events (mart_id, period, day, type);
 -- 자주 쓰는 조회가 표 전체를 훑지 않도록(Cloudflare 무료 요금제는 '읽은 행' 수로 한도를 셉니다)
 CREATE INDEX IF NOT EXISTS point_ledger_by_participant ON point_ledger (participant_id, period);
 CREATE INDEX IF NOT EXISTS point_ledger_by_order ON point_ledger (order_id);
@@ -342,6 +351,7 @@ CREATE INDEX IF NOT EXISTS orders_by_participant ON orders (participant_id, peri
 CREATE INDEX IF NOT EXISTS orders_by_mart ON orders (mart_id, period, day);
 CREATE INDEX IF NOT EXISTS cart_items_by_lot ON cart_items (lot_id);
 CREATE INDEX IF NOT EXISTS bot_sales_by_mart ON bot_sales (mart_id, period, day);
+CREATE INDEX IF NOT EXISTS bot_sales_by_lot ON bot_sales (lot_id);
 CREATE INDEX IF NOT EXISTS google_accounts_by_sub ON google_accounts (sub);
 CREATE INDEX IF NOT EXISTS sessions_by_expiry ON sessions (expires_at);
 CREATE INDEX IF NOT EXISTS participants_by_mart ON participants (mart_id);
