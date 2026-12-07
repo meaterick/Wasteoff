@@ -1,9 +1,9 @@
 // 로그인 없는 참여: 링크를 열면 묻는 것 없이 바로 등록하고 장보기로 들어갑니다. 같은 기기로 다시 오면 이어서 합니다.
 import { useEffect, useRef, useState } from 'react';
-import { KeyRound, Leaf } from 'lucide-react';
+import { ArrowUpRight, KeyRound, Store } from 'lucide-react';
 import type { SurveyInfo } from '../shared/survey.ts';
 import { api, ApiError, type ParticipantState } from './api';
-import { ThemeToggle } from './ThemeToggle';
+import { ParticipantFrame } from './ParticipantFrame';
 
 export type PublicExperiment = {
   id: number; name: string; status: string; design: string; mode: string; periods: number; daysPerPeriod: number; dayMinutes: number;
@@ -69,11 +69,10 @@ export function Participate({ onJoined, auto = true }: { onJoined: (state: Parti
   const waiting = list === undefined || busy;
 
   return (
-    <main className="participate" id="main">
-      <div className="login-theme"><ThemeToggle /></div>
-      <section className="card participate-card" aria-live="polite">
-        <span className="brand-mark brand-mark--large"><Leaf size={24} aria-hidden="true" /></span>
-        {waiting && !error && <p className="loading" role="status">마트로 들어가는 중…</p>}
+    <ParticipantFrame actions={<a className="btn btn-text participant-operator" href="/operator"><KeyRound size={16} aria-hidden="true" /><span>운영자 로그인</span></a>}>
+      <section className="participant-intro" aria-live="polite">
+        <p className="participant-kicker"><Store size={16} aria-hidden="true" /> 가상 마트 장보기 실험</p>
+        {waiting && !error && <><h1>Wasteoff 가상 마트</h1><p className="loading" role="status">마트로 들어가는 중…</p></>}
 
         {ended && <>
           <h1>{ended.survey.title || ended.name}</h1>
@@ -81,14 +80,19 @@ export function Participate({ onJoined, auto = true }: { onJoined: (state: Parti
         </>}
 
         {!waiting && !ended && !error && <>
-          <h1>{operator ? '운영자로 로그인돼 있어요' : auto ? '참여할 실험' : '장보기에서 나왔어요'}</h1>
+          <h1>{operator ? '운영자로 로그인돼 있어요' : auto ? '참여할 실험을 골라 주세요' : '장보기에서 나왔어요'}</h1>
           {operator ? <p className="muted">참가자로 자동 등록하지 않았어요. 참가자 화면은 운영 화면의 '참가자 화면 테스트'로 보면 결과에 섞이지 않아요.</p>
             : !auto && <p className="muted">다시 들어가면 하던 곳부터 이어서 해요.</p>}
           {choices.length === 0 ? <p className="muted">지금 참여할 수 있는 실험이 없어요. 받은 링크로 다시 들어와 주세요.</p> : (
             <ul className="chooser-list">
-              {choices.map(item => <li key={item.id}><button type="button" className="chooser-item" onClick={() => void join(item)}>
-                <span className="chooser-main"><strong>{item.survey.title || item.name}</strong><small>{item.joinedAs ? '이어서 하기' : `약 ${item.survey.minutes}분 · 시작하기`}</small></span>
-              </button></li>)}
+              {choices.map(item => {
+                const title = item.survey.title || item.name;
+                const duplicate = choices.some(other => other.id !== item.id && (other.survey.title || other.name) === title);
+                return <li key={item.id}><button type="button" className="chooser-item" onClick={() => void join(item)}>
+                  <span className="chooser-main"><strong>{duplicate ? item.name : title}</strong><small>{item.joinedAs ? '이어서 하기' : `약 ${item.survey.minutes}분 · 시작하기`}</small></span>
+                  <ArrowUpRight size={19} aria-hidden="true" />
+                </button></li>;
+              })}
             </ul>
           )}
         </>}
@@ -98,9 +102,9 @@ export function Participate({ onJoined, auto = true }: { onJoined: (state: Parti
           {error.includes('다른 실험') ? <a className="btn btn-primary btn-block" href="/">참여 중인 실험으로</a>
             : <button type="button" className="btn btn-primary btn-block" onClick={() => void load()}>다시 시도</button>}
         </>}
-        <a className={'btn btn-block participate-operator ' + (operator ? 'btn-primary' : 'btn-outline')} href="/operator"><KeyRound size={16} aria-hidden="true" /> {operator ? '운영자 화면으로' : '운영자 로그인'}</a>
-        <p className="participate-foot">Wasteoff 연구 · 참가자는 로그인 없이 익명으로 기록돼요</p>
+        {operator && <a className="btn btn-primary" href="/operator">운영자 화면으로 <ArrowUpRight size={16} aria-hidden="true" /></a>}
+        <p className="participant-foot">로그인 없이 참여 · 가상 예산으로 장보기</p>
       </section>
-    </main>
+    </ParticipantFrame>
   );
 }

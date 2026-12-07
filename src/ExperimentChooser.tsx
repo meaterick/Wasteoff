@@ -1,8 +1,8 @@
 // 참가자: 공개된 실험 중 하나를 골라 들어갑니다. 할인 실험과 포인트 실험에 따로 참여할 수 있어요.
 import { useState } from 'react';
-import { ChevronRight, Leaf, LogOut } from 'lucide-react';
+import { ChevronRight, LogOut } from 'lucide-react';
 import type { OpenExperiment } from './api';
-import { ThemeToggle } from './ThemeToggle';
+import { ParticipantFrame } from './ParticipantFrame';
 
 const when = new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' });
 const designText: Record<string, string> = { discount: '임박 상품 할인', points: '임박 상품 포인트 적립', parallel: '할인 또는 포인트(그룹별)', crossover: '할인과 포인트를 번갈아' };
@@ -24,10 +24,8 @@ export function ExperimentChooser({ experiments, onEnter, onLogout }: { experime
     try { await onEnter(id); } catch (reason) { setError(reason instanceof Error ? reason.message : '들어가지 못했어요.'); setBusy(undefined); }
   }
   return (
-    <main className="login-screen" id="main">
-      <div className="login-theme"><ThemeToggle /> <button type="button" className="icon-btn" aria-label="나가기" title="나가기" onClick={onLogout}><LogOut /></button></div>
-      <section className="card chooser" aria-labelledby="chooser-title">
-        <span className="brand-mark brand-mark--large"><Leaf size={24} aria-hidden="true" /></span>
+    <ParticipantFrame actions={<button type="button" className="icon-btn" aria-label="나가기" title="나가기" onClick={onLogout}><LogOut /></button>}>
+      <section className="participant-intro" aria-labelledby="chooser-title">
         <h1 id="chooser-title">참여할 실험을 고르세요</h1>
         <p className="muted">실험마다 기간이 따로 있고, 여러 실험에 각각 참여할 수 있어요.</p>
         {experiments.length === 0 && <p className="banner"><span>지금 참여할 수 있는 실험이 없어요. 운영자가 실험을 열면 여기에 보여요.</span></p>}
@@ -52,6 +50,6 @@ export function ExperimentChooser({ experiments, onEnter, onLogout }: { experime
         </ul>
         {error && <div className="banner banner--error" role="alert"><p>{error}</p></div>}
       </section>
-    </main>
+    </ParticipantFrame>
   );
 }

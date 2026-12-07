@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Box, Camera, Menu, Play, ChevronRight, Coins, Crosshair, Hand, Keyboard, Maximize, Minimize, Mouse, ShoppingBasket, Store as StoreIcon, UserRound, Wallet,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Box, Camera, Menu, Play, ChevronRight, Coins, Crosshair, Hand, Keyboard, Maximize, Minimize, Mouse, Settings2, ShoppingBasket, Store as StoreIcon, UserRound, Wallet,
 } from 'lucide-react';
 import type { Destination, Item } from './catalog';
 import type { Pose } from './market/layout';
@@ -34,6 +34,8 @@ type Props = {
   /** 오늘 아직 마트에 안 들어옴: 집에서 시작하고, 걸어서 마트 문을 지나면 onEnterStore */
   outside?: boolean;
   onEnterStore?: () => void;
+  onQuickEnter: () => void;
+  entering: boolean;
   /** 상품을 바로 집기와, 조준한 상품의 앞쪽·뒤쪽 설명(유통기한·가격) */
   onPick?: (sku: string, where: 'front' | 'back') => void;
   describe?: (sku: string) => { front?: string; back?: string };
@@ -45,7 +47,7 @@ const pad = [
   { id: 'right', label: '오른쪽으로 이동', Icon: ArrowRight },
 ] as const;
 
-export default function WalkStage({ items, tags, others, onPose, storeName, mode, onMode, onInspect, inventory, carrying, clock, paused, navigation, hud, immersive = false, menuExtra, outside = false, onEnterStore, onPick, describe }: Props) {
+export default function WalkStage({ items, tags, others, onPose, storeName, mode, onMode, onInspect, inventory, carrying, clock, paused, navigation, hud, immersive = false, menuExtra, outside = false, onEnterStore, onQuickEnter, entering, onPick, describe }: Props) {
   const [menu, setMenu] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
@@ -193,17 +195,17 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
   return (
     <div className={'walk-stage' + (fullscreen ? ' walk-stage--game' : '') + (immersive ? ' walk-stage--immersive' : '') + (touch.padSide === 'right' ? ' pad-right' : '')} ref={viewport} data-camera={mode}>
       <canvas className="walk-canvas" tabIndex={failed ? -1 : 0} ref={canvas} hidden={failed}
-        aria-label="3D 매장. 매장을 선택한 뒤 WASD로 이동하고 E로 상호작용하세요." />
+        aria-label={touchDevice ? "3D 매장. 조이스틱으로 이동하고 화면을 밀어 둘러보세요." : "3D 매장. WASD로 이동하고 E로 상호작용하세요."} />
       {immersive && !failed && (!gameMenu || paused) && <div className="imm-menu-wrap">
         <button type="button" className="imm-icon" aria-label="메뉴" aria-expanded={menu} onClick={() => setMenu(!menu)}><Menu /></button>
-        {menu && <div className="imm-menu-pop" role="menu" onClick={() => setMenu(false)}>
-          <button type="button" role="menuitem" onClick={() => onMode(mode === 'first' ? 'third' : 'first')}>{mode === 'first' ? <UserRound size={16} /> : <Camera size={16} />} {mode === 'first' ? '3인칭으로 보기' : '1인칭으로 보기'}</button>
-          <button type="button" role="menuitem" onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize size={16} /> : <Maximize size={16} />} {fullscreen ? '전체 화면 끝내기' : '전체 화면'}</button>
+        {menu && <div className="imm-menu-pop" role="group" aria-label="매장 설정" onClick={() => setMenu(false)}>
+          <button type="button" onClick={() => onMode(mode === 'first' ? 'third' : 'first')}>{mode === 'first' ? <UserRound size={16} /> : <Camera size={16} />} {mode === 'first' ? '3인칭으로 보기' : '1인칭으로 보기'}</button>
+          <button type="button" onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize size={16} /> : <Maximize size={16} />} {fullscreen ? '전체 화면 끝내기' : '전체 화면'}</button>
           <label className="imm-menu-row" onClick={event => event.stopPropagation()}><Box size={16} /> 그래픽
             <select value={quality} onChange={event => setQuality(event.target.value as Quality)}>
               <option value="high">높음</option><option value="medium">보통</option><option value="low">낮음</option>
             </select></label>
-          <button type="button" role="menuitem" onClick={() => setHelp(true)}><Hand size={16} /> 조작법</button>
+          <button type="button" onClick={() => setHelp(true)}><Hand size={16} /> 조작법</button>
           {touchDevice && <div className="imm-touch" onClick={event => event.stopPropagation()}>
             <strong>터치 조작</strong>
             <label className="imm-menu-row">감도
@@ -236,7 +238,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
         <div className="scene-unavailable" role="status">
           <Box size={32} aria-hidden="true" />
           <strong>3D 화면을 열 수 없어요</strong>
-          <span>매장 안내에서 진열대를 열어 장보기를 계속할 수 있어요.</span>
+          <span>다시 불러오려면 페이지를 새로고침해 주세요.</span>
         </div>
       ) : (
         <>
@@ -298,25 +300,29 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
             </div>
           </div>}
           {gameMenu && !locked && !paused && !help && <div className="imm-pause" onClick={event => { if (event.target === event.currentTarget) resume(); }}>
-            <div className="imm-pause-card" role="dialog" aria-modal="true" aria-labelledby="pause-title">
-              <h2 id="pause-title">{started ? '일시정지' : outside ? '오늘의 장보기' : storeName}</h2>
+            <div className="imm-pause-card" role="region" aria-labelledby="pause-title">
+              <h2 id="pause-title">{started ? '장보기 일시정지' : outside ? '오늘의 장보기' : storeName}</h2>
               <p className="imm-pause-sub">{started ? 'Esc로 메뉴를 열었어요. 계속하면 다시 마우스로 둘러봐요.'
                 : outside ? '집에서 출발해 길 건너 마트로 걸어가요. WASD 이동 · 마우스 시선 · Esc 메뉴' : 'WASD 이동 · 마우스 시선 · E 또는 클릭으로 집기 · Esc 메뉴'}</p>
-              <button type="button" className="imm-pause-primary" autoFocus onClick={resume}><Play size={18} /> {started ? '계속하기' : outside ? '집에서 출발하기' : '매장 둘러보기 시작'}</button>
+              <button type="button" className="imm-pause-primary" onClick={resume}><Play size={18} /> {started ? '계속하기' : outside ? '집에서 출발하기' : '매장 둘러보기 시작'}</button>
+              {outside && <button type="button" className="imm-pause-quick" disabled={entering} onClick={onQuickEnter}>마트로 바로 가기 <ArrowRight size={16} aria-hidden="true" /></button>}
               {lockError && <p className="imm-pause-note" role="status">브라우저가 잠시 막았어요. 1초 뒤 다시 눌러 주세요.</p>}
-              <div className="imm-pause-list">
-                <button type="button" onClick={() => onMode(mode === 'first' ? 'third' : 'first')}>{mode === 'first' ? <UserRound size={16} /> : <Camera size={16} />} {mode === 'first' ? '3인칭으로 보기' : '1인칭으로 보기'}</button>
-                <button type="button" onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize size={16} /> : <Maximize size={16} />} {fullscreen ? '전체 화면 끝내기' : '전체 화면'}</button>
-                <label className="imm-menu-row"><Box size={16} /> 그래픽
-                  <select value={quality} onChange={event => setQuality(event.target.value as Quality)}>
-                    <option value="high">높음</option><option value="medium">보통</option><option value="low">낮음</option>
-                  </select></label>
-                <label className="imm-menu-row"><Mouse size={16} /> 마우스 감도
-                  <input type="range" min={.4} max={2.5} step={.1} value={sensitivity} onChange={event => setSensitivity(Number(event.target.value))} aria-valuetext={`${sensitivity.toFixed(1)}배`} />
-                  <output className="tabular">{sensitivity.toFixed(1)}</output></label>
-                <button type="button" onClick={() => setHelp(true)}><Hand size={16} /> 조작법</button>
-                {menuExtra}
-              </div>
+              <details className="imm-pause-settings">
+                <summary><Settings2 size={17} aria-hidden="true" /> 설정 및 메뉴</summary>
+                <div className="imm-pause-list">
+                  <button type="button" onClick={() => onMode(mode === 'first' ? 'third' : 'first')}>{mode === 'first' ? <UserRound size={16} /> : <Camera size={16} />} {mode === 'first' ? '3인칭으로 보기' : '1인칭으로 보기'}</button>
+                  <button type="button" onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize size={16} /> : <Maximize size={16} />} {fullscreen ? '전체 화면 끝내기' : '전체 화면'}</button>
+                  <label className="imm-menu-row"><Box size={16} /> 그래픽
+                    <select value={quality} onChange={event => setQuality(event.target.value as Quality)}>
+                      <option value="high">높음</option><option value="medium">보통</option><option value="low">낮음</option>
+                    </select></label>
+                  <label className="imm-menu-row"><Mouse size={16} /> 마우스 감도
+                    <input type="range" min={.4} max={2.5} step={.1} value={sensitivity} onChange={event => setSensitivity(Number(event.target.value))} aria-valuetext={`${sensitivity.toFixed(1)}배`} />
+                    <output className="tabular">{sensitivity.toFixed(1)}</output></label>
+                  <button type="button" onClick={() => setHelp(true)}><Hand size={16} /> 조작법</button>
+                  {menuExtra}
+                </div>
+              </details>
             </div>
           </div>}
           {help && <div className="scene-help">
@@ -324,7 +330,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
             <p><Mouse size={15} /> 마우스로 시선을 돌려요. Esc를 누르면 일시정지 메뉴(그래픽·감도·나가기 등)가 열려요.</p>
             <p><Keyboard size={15} /> WASD 이동 · Shift 달리기 · Space 점프 · C 앉기 · E 또는 클릭으로 상품 집기 · V 시점 전환</p>
             <p><Box size={15} /> 그래픽이 버벅이면 메뉴에서 그래픽 품질을 낮추세요.</p>
-            <p><Hand size={15} /> 터치 화면은 방향 버튼으로 걷고, 화면을 밀어 둘러봐요.</p>
+            <p><Hand size={15} /> 터치 화면에서는 조이스틱으로 걷고, 화면을 밀어 둘러봐요.</p>
             <button type="button" onClick={() => { if (gameMenu) resume(); else { setHelp(false); canvas.current?.focus({ preventScroll: true }); } }}>매장으로 돌아가기</button>
           </div>}
         </>
@@ -338,15 +344,15 @@ function Joystick({ onMove, side }: { onMove: (x: number, y: number) => void; si
   const base = useRef<HTMLDivElement>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0, active: false });
   const pointer = useRef<number>();
-  const RADIUS = 46;
   function update(event: React.PointerEvent) {
     const box = base.current!.getBoundingClientRect();
+    const radius = box.width * .34;
     let dx = event.clientX - (box.left + box.width / 2);
     let dy = event.clientY - (box.top + box.height / 2);
     const length = Math.hypot(dx, dy);
-    if (length > RADIUS) { dx = dx / length * RADIUS; dy = dy / length * RADIUS; }
+    if (length > radius) { dx = dx / length * radius; dy = dy / length * radius; }
     setKnob({ x: dx, y: dy, active: true });
-    onMove(dx / RADIUS, dy / RADIUS);
+    onMove(dx / radius, dy / radius);
   }
   function release() {
     pointer.current = undefined;
