@@ -452,7 +452,7 @@ export default function App() {
 
         {!entered && <section className="imm-home" aria-label="오늘의 출발">
           <span className="imm-home-icon"><Home size={19} aria-hidden="true" /></span>
-          <div><h2>집에서 출발해요</h2><p>길을 건너 마트에 들어가면 장보기가 시작돼요.</p></div>
+          <div><h2>캠퍼스 앞, 우리 집</h2><p>길 건너 마트에서 장을 보거나 죽전캠퍼스를 둘러보세요.</p></div>
           <button type="button" className="btn btn-primary" disabled={busy}
             onClick={() => void enter(true)}>마트로 바로 가기 <ArrowRight size={16} aria-hidden="true" /></button>
         </section>}
