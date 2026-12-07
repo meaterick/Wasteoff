@@ -222,7 +222,7 @@ function Lifecycle({ detail, onConfirm, onActivate, onSchedule }: { detail: Deta
     primary = {
       label: '지금 시작', Icon: Play, disabled: participants.length >= marts.length ? undefined : `참가자가 ${marts.length}명 이상 필요해요`, confirm: {
         title: '실험 시작', label: '시작',
-        body: `참가자 ${participants.length}명을 두 마트에 무작위로 나누고, 재고를 인원에 맞춘 뒤 1기간 1일차를 엽니다. 시작하면 설정이 고정되고 더는 참가자를 받지 않아요.`,
+        body: `참가자 ${participants.length}명을 등록 순서대로 마트에 번갈아 배정하고, 재고를 인원에 맞춘 뒤 1기간 1일차를 엽니다. 시작하면 설정이 고정되고 더는 참가자를 받지 않아요.`,
         action: () => api('POST', `${base}/start`, {}),
       },
     };

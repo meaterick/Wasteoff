@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createApp } from '../server/app.ts';
 import { syncSchedules } from '../server/schedule.ts';
-import { tickClock } from '../server/solo.ts';
+import { expireInactiveShops, INACTIVITY_MS, nextInactivityAt, tickClock } from '../server/solo.ts';
 import { fakeGoogleOptions, fakeGoogleToken } from '../scripts/fakeGoogle.ts';
 
 async function start() {
@@ -48,6 +48,10 @@ test('personal mode: each participant gets an own mart, clock, virtual shoppers 
     assert.notEqual(b.mart.id, me.mart.id, 'stock is not shared');
     const groups = app.store.all('SELECT m.group_code FROM personal_marts p JOIN marts m ON m.id = p.mart_id ORDER BY m.group_code').map(row => row.group_code);
     assert.deepEqual(groups, ['A', 'B'], 'the second person goes to the emptier group');
+    await call('c', 'POST', '/api/login/google', { credential: fakeGoogleToken('c@example.com') });
+    const c = (await call('c', 'POST', '/api/clock', { action: 'start' })).data;
+    const assignments = [me, b, c].map(state => app.store.get('SELECT group_code FROM marts WHERE id = ?', state.mart.id).group_code);
+    assert.deepEqual(assignments, ['A', 'B', 'A'], 'ties start with A, then the smaller group receives the next participant');
 
     // 쇼핑: 개인 재고에서 산다.
     await call('a', 'POST', '/api/visit', {});
@@ -84,7 +88,7 @@ test('personal mode: each participant gets an own mart, clock, virtual shoppers 
 
     // 운영자: 진행 현황, 기간 연장·단축
     const dash = (await call('op', 'GET', `/api/operator/experiments/${id}/dashboard`)).data;
-    assert.equal(dash.progress.length, 2);
+    assert.equal(dash.progress.length, 3);
     const end = new Date(Date.now() + 3600_000).toISOString();
     assert.equal((await call('op', 'PUT', `/api/operator/experiments/${id}/schedule`, { startAt: new Date().toISOString(), endAt: end })).status, 200);
     const shorter = new Date(Date.now() + 1000).toISOString();
@@ -92,10 +96,10 @@ test('personal mode: each participant gets an own mart, clock, virtual shoppers 
     syncSchedules(app.store, Date.now() + 5000);
     assert.equal(app.store.get('SELECT status FROM experiments WHERE id = ?', id).status, 'completed');
     assert.ok(app.store.all('SELECT status FROM participant_clocks').every(row => row.status === 'completed'), 'everyone is stopped at the end');
-    const lateLogin = await call('c', 'POST', '/api/login/google', { credential: fakeGoogleToken('c@example.com') });
+    const lateLogin = await call('d', 'POST', '/api/login/google', { credential: fakeGoogleToken('d@example.com') });
     assert.equal(lateLogin.data.state, null, 'a newcomer after the end gets no experiment');
     assert.deepEqual(lateLogin.data.experiments, []);
-    assert.equal((await call('c', 'POST', '/api/enter', { experimentId: id })).status, 404);
+    assert.equal((await call('d', 'POST', '/api/enter', { experimentId: id })).status, 404);
 
     const results = (await call('op', 'GET', `/api/operator/experiments/${id}/results`)).data;
     const groupOfA = app.store.get('SELECT m.group_code FROM marts m WHERE m.id = ?', me.mart.id).group_code;
@@ -141,6 +145,44 @@ test('the operator can try the participant screen with a test participant that i
     assert.equal(results.participants.length, 2, 'one real participant × two periods');
     const list = (await call('op', 'GET', '/api/operator/experiments')).data;
     assert.equal(list.find(item => item.id === id).participants, 1);
+  } finally {
+    app.close();
+  }
+});
+
+
+test('an inactive private shop closes without a participant request and keeps its purchases', async () => {
+  const { app, call, id } = await start();
+  try {
+    await call('op', 'POST', `/api/operator/experiments/${id}/start`, {});
+    const login = await call('a', 'POST', '/api/login/google', { credential: fakeGoogleToken('idle@example.com') });
+    const pid = login.data.state.participant.id;
+    const started = await call('a', 'POST', '/api/clock', { action: 'start' });
+    const martId = started.data.mart.id;
+    await call('a', 'POST', '/api/visit', {});
+    const catalog = (await call('a', 'GET', '/api/catalog')).data;
+    const lot = catalog.products.flatMap(p => p.lots).find(lot => lot.available > 1);
+    await call('a', 'POST', '/api/cart', { lotId: lot.id, delta: 1 });
+    const payment = await call('a', 'POST', '/api/checkout', { idempotencyKey: 'inactive-purchase-0001' });
+    assert.equal(payment.status, 200);
+    await call('a', 'POST', '/api/cart', { lotId: lot.id, delta: 1 });
+
+    const last = app.store.get('SELECT last_tick_at FROM participant_clocks WHERE participant_id = ?', pid).last_tick_at;
+    assert.equal(nextInactivityAt(app.store), last + INACTIVITY_MS);
+    assert.deepEqual(expireInactiveShops(app.store, last + INACTIVITY_MS - 1), []);
+    assert.deepEqual(expireInactiveShops(app.store, last + INACTIVITY_MS), [id]);
+    assert.deepEqual(expireInactiveShops(app.store, last + INACTIVITY_MS + 1), []);
+    assert.equal(nextInactivityAt(app.store), undefined);
+    assert.equal(app.store.get('SELECT COUNT(*) AS n FROM cart_items WHERE participant_id = ?', pid).n, 0);
+    assert.equal(app.store.get("SELECT COUNT(*) AS n FROM lots WHERE mart_id = ? AND status IN ('active', 'scheduled')", martId).n, 0);
+    assert.equal((await call('a', 'GET', '/api/orders')).data.length, 1);
+    const returned = (await call('a', 'GET', '/api/me')).data;
+    assert.equal(returned.experiment.status, 'completed');
+    assert.equal(returned.experiment.day, 1);
+    assert.equal(returned.solo.stopReason, 'inactivity');
+    const detail = (await call('op', 'GET', `/api/operator/experiments/${id}`)).data;
+    assert.equal(detail.funnel.stopped, 1);
+    assert.equal(detail.funnel.finished, 0);
   } finally {
     app.close();
   }

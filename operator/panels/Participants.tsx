@@ -13,7 +13,8 @@ export function ParticipantsPanel({ detail, onChanged, onError }: { detail: Deta
   const templates = new Map(detail.config.templates.map(template => [template.id, template.name]));
   const needle = query.trim().toLowerCase();
   const rows = detail.participants.filter(participant => participant.code.toLowerCase().includes(needle) || (participant.google_email ?? '').toLowerCase().includes(needle));
-  const unassigned = detail.participants.filter(participant => !participant.mart_id).length;
+  const real = detail.participants.filter(participant => !participant.test);
+  const unassigned = real.filter(participant => !participant.mart_id).length;
 
   async function remove(id: number, code: string) {
     try {
@@ -26,8 +27,9 @@ export function ParticipantsPanel({ detail, onChanged, onError }: { detail: Deta
 
   function exportCards() {
     const header = ['참가자 코드', '계정', '마트', '그룹', '순서', '미션 유형'];
-    const body = detail.participants.map(participant => {
-      const mart = participant.mart_id ? marts.get(participant.mart_id) : undefined;
+    const body = real.map(participant => {
+      const groupId = participant.group_mart_id ?? participant.mart_id;
+      const mart = groupId ? marts.get(groupId) : undefined;
       return [participant.code, participant.google_email ?? '', mart?.name ?? '', mart?.group_code ?? '', mart ? sequenceLabel(mart.sequence, periodsOf(detail.config)) : '', templates.get(participant.template ?? '') ?? ''];
     });
     download(`wasteoff-experiment${detail.experiment.id}-participants.csv`, '﻿' + [header, ...body].map(row => row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(',')).join('\r\n'));
@@ -36,12 +38,12 @@ export function ParticipantsPanel({ detail, onChanged, onError }: { detail: Deta
   return (
     <div className="stack">
       <div className="tile-grid">
-        <StatTile label="전체 참가자" value={`${detail.participants.length}명`} />
+        <StatTile label="전체 참가자" value={`${real.length}명`} />
         {detail.marts.map(mart => (
-          <StatTile key={mart.id} label={`${mart.name} · 그룹 ${mart.group_code}`} value={`${detail.participants.filter(participant => participant.mart_id === mart.id).length}명`}
+          <StatTile key={mart.id} label={`${mart.name} · 그룹 ${mart.group_code}`} value={`${real.filter(participant => (participant.group_mart_id ?? participant.mart_id) === mart.id).length}명`}
             sub={sequenceLabel(mart.sequence, periodsOf(detail.config))} />
         ))}
-        <StatTile label="미배정" value={`${unassigned}명`} sub={detail.experiment.random_seed ? `배정 시드 ${detail.experiment.random_seed}` : '진행 단계에서 무작위 배정'} />
+        <StatTile label="미배정" value={`${unassigned}명`} sub={detail.experiment.random_seed ? `배정 시드 ${detail.experiment.random_seed}` : '등록 순서대로 교대 배정'} />
       </div>
       <Card title="참가자 목록" icon={Users} flush sub="참가자는 공유 링크로 로그인 없이 참여하면 자동 등록돼요(같은 기기는 한 번만). 익명 참가자는 '익명 참가자'로 보여요."
         actions={<>
@@ -53,10 +55,11 @@ export function ParticipantsPanel({ detail, onChanged, onError }: { detail: Deta
             <thead><tr><th scope="col">코드</th><th scope="col">계정</th><th scope="col">마트·그룹</th><th scope="col">순서</th><th scope="col">미션 유형</th><th scope="col"><span className="sr-only">삭제</span></th></tr></thead>
             <tbody>
               {rows.map(participant => {
-                const mart = participant.mart_id ? marts.get(participant.mart_id) : undefined;
+                const groupId = participant.group_mart_id ?? participant.mart_id;
+                const mart = groupId ? marts.get(groupId) : undefined;
                 return (
                   <tr key={participant.id}>
-                    <th scope="row" className="tabular">{participant.code}</th>
+                    <th scope="row" className="tabular">{participant.code}{participant.test ? <small> · 테스트</small> : null}</th>
                     <td className="muted">{participant.google_email ?? '—'}</td>
                     <td>{mart ? <span className="chip chip--outline chip--small">{mart.name} · {mart.group_code}</span> : <span className="chip chip--warning chip--small">미배정</span>}</td>
                     <td>{mart ? (sequenceLabel(mart.sequence, periodsOf(detail.config))) : '—'}</td>

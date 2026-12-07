@@ -28,13 +28,15 @@ test('settings that affect the comparison are locked once the experiment starts'
   }
 });
 
-test('random assignment balances marts and mission types', async () => {
+test('registration order alternates marts and balances mission types', async () => {
   const server = await startServer();
   try {
     const participants = await server.begin();
     const byMart = Object.groupBy(participants, participant => participant.mart_code);
     assert.equal(byMart.A.length, 8);
     assert.equal(byMart.B.length, 8);
+    const ordered = [...participants].sort((a, b) => a.id - b.id);
+    assert.deepEqual(ordered.map(p => p.mart_code), Array.from({ length: 16 }, (_, i) => i % 2 ? 'B' : 'A'));
     for (const group of Object.values(byMart)) {
       const templates = Object.groupBy(group, participant => participant.template);
       assert.equal(templates.single.length, 4);

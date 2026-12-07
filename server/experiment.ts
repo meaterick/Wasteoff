@@ -89,8 +89,12 @@ export function createExampleExperiment(store: Store, options: { name: string; k
 export function experimentDetail(store: Store, id: number) {
   const experiment = loadExperiment(store, id);
   const config = configOf(experiment);
-  const participants = store.all<Omit<ParticipantRow, 'pin'> & { mart_code: string | null; google_email: string | null }>(
-    'SELECT p.id, p.experiment_id, p.code, p.mart_id, p.template, p.created_at, m.code AS mart_code, g.email AS google_email FROM participants p LEFT JOIN marts m ON m.id = p.mart_id LEFT JOIN google_accounts g ON g.participant_id = p.id WHERE p.experiment_id = ? ORDER BY p.code', id,
+  const participants = store.all<Omit<ParticipantRow, 'pin'> & { mart_code: string | null; group_mart_id: number | null; google_email: string | null; test: number }>(
+    `SELECT p.id, p.experiment_id, p.code, p.mart_id, p.template, p.created_at, m.code AS mart_code, g.email AS google_email,
+            COALESCE(pm.group_mart_id, p.mart_id) AS group_mart_id,
+            EXISTS (SELECT 1 FROM test_participants t WHERE t.participant_id = p.id) AS test
+     FROM participants p LEFT JOIN marts m ON m.id = p.mart_id LEFT JOIN google_accounts g ON g.participant_id = p.id
+     LEFT JOIN personal_marts pm ON pm.participant_id = p.id WHERE p.experiment_id = ? ORDER BY p.code`, id,
   );
   return {
     experiment: { ...experiment, config: undefined },
@@ -105,10 +109,12 @@ export function experimentDetail(store: Store, id: number) {
     schedule: scheduleView(store, id, config.daysPerPeriod),
     funnel: funnel(store, id),
     surveyInfo: surveyInfo(config),
-    soloCounts: isSolo(config) ? store.get<{ joined: number; running: number; intermission: number; completed: number }>(
+    soloCounts: isSolo(config) ? store.get<{ joined: number; running: number; intermission: number; completed: number; stopped: number }>(
       `SELECT COUNT(*) AS joined, COALESCE(SUM(c.status = 'running'), 0) AS running, COALESCE(SUM(c.status = 'intermission'), 0) AS intermission,
-              COALESCE(SUM(c.status = 'completed'), 0) AS completed
-       FROM participant_clocks c JOIN participants p ON p.id = c.participant_id WHERE p.experiment_id = ?`, id) : null,
+              COALESCE(SUM(c.status = 'completed' AND s.participant_id IS NULL), 0) AS completed,
+              COALESCE(SUM(s.participant_id IS NOT NULL), 0) AS stopped
+       FROM participant_clocks c JOIN participants p ON p.id = c.participant_id LEFT JOIN participant_stops s ON s.participant_id = p.id
+       WHERE p.experiment_id = ? AND p.id NOT IN (SELECT participant_id FROM test_participants)`, id) : null,
     locked: experiment.status !== 'setup',
   };
 }
@@ -126,7 +132,7 @@ export function scheduleView(store: Store, id: number, daysPerPeriod: number) {
   };
 }
 
-type ConfigPatch = Partial<Pick<ExperimentConfig, 'budget' | 'pointCap' | 'pointStep' | 'pointBudget' | 'cartHoldMinutes' | 'stockBasisPerMart' | 'mode' | 'design' | 'periods' | 'dayMinutes' | 'objective' | 'discountCap' | 'pointsUsableNow' | 'response' | 'responseSource' | 'survey'>> & {
+type ConfigPatch = Partial<Pick<ExperimentConfig, 'budget' | 'pointCap' | 'pointStep' | 'pointBudget' | 'cartHoldMinutes' | 'stockBasisPerMart' | 'mode' | 'design' | 'periods' | 'dayMinutes' | 'objective' | 'discountCap' | 'spreadExtraDemand' | 'pointsUsableNow' | 'response' | 'responseSource' | 'survey'>> & {
   name?: string;
   startDate?: string;
 };
@@ -188,6 +194,10 @@ export function updateConfig(store: Store, id: number, patch: ConfigPatch, actor
       };
     }
     if (patch.dayMinutes !== undefined) { assertNumber(patch.dayMinutes, '가상 하루 길이', 0.5, 1440); config.dayMinutes = patch.dayMinutes; }
+    if (patch.spreadExtraDemand !== undefined) {
+      if (typeof patch.spreadExtraDemand !== 'boolean') throw new HttpError(400, '추가 구매 수요 설정이 올바르지 않아요.');
+      config.spreadExtraDemand = patch.spreadExtraDemand;
+    }
     if (patch.objective !== undefined) {
       if (patch.objective !== 'profit' && patch.objective !== 'waste') throw new HttpError(400, '혜택 결정 기준이 올바르지 않아요.');
       config.objective = patch.objective;
@@ -362,52 +372,31 @@ export function removeParticipant(store: Store, id: number, participantId: numbe
   });
 }
 
-/** 재현 가능한 셔플을 위한 32비트 의사난수 생성기(mulberry32) */
-function seeded(seed: number) {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let value = state;
-    value = Math.imul(value ^ (value >>> 15), value | 1);
-    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/**
- * 참가자를 무작위로 섞어 그룹(마트)에 번갈아 배정하고, 각 마트 안에서 미션 유형도 번갈아 배정합니다.
- * 시드를 기록해 같은 결과를 다시 계산할 수 있습니다.
- */
+/** 등록 순서대로 마트에 번갈아 배정하고, 마트 안에서 미션 유형도 번갈아 배정합니다. */
 export function assignParticipants(store: Store, id: number, actor: string) {
   return store.transaction(() => {
     const experiment = loadExperiment(store, id);
     requireSetup(experiment);
-    if (isSolo(configOf(experiment))) throw new HttpError(409, '개인 진행 실험은 참가자가 시작할 때 그룹이 정해져요.');
     const config = configOf(experiment);
+    if (isSolo(config)) throw new HttpError(409, '개인 진행 실험은 참가자가 시작할 때 그룹이 정해져요.');
     const marts = groupMartsOf(store, experiment);
-    const participants = store.all<ParticipantRow>('SELECT * FROM participants WHERE experiment_id = ? ORDER BY code', id);
+    const participants = store.all<ParticipantRow>('SELECT * FROM participants WHERE experiment_id = ? ORDER BY id', id);
     if (participants.length < marts.length) throw new HttpError(409, `참가자가 마트 수(${marts.length})보다 적어요.`);
-    const seed = randomInt(0, 2 ** 31);
-    const random = seeded(seed);
-    const order = participants.slice();
-    for (let i = order.length - 1; i > 0; i--) {
-      const j = Math.floor(random() * (i + 1));
-      [order[i], order[j]] = [order[j], order[i]];
-    }
-    const martOrder = marts.slice();
-    if (random() < 0.5) martOrder.reverse();
-    const counts = new Map<number, number>();
-    const assignment: { code: string; mart: string; template: string }[] = [];
-    order.forEach((participant, index) => {
-      const mart = martOrder[index % martOrder.length];
-      const slot = counts.get(mart.id) ?? 0;
-      counts.set(mart.id, slot + 1);
+    let changed = false;
+    const assignment = participants.map((participant, index) => {
+      const mart = marts[index % marts.length];
+      const slot = Math.floor(index / marts.length);
       const template = config.templates[slot % config.templates.length].id;
-      store.run('UPDATE participants SET mart_id = ?, template = ? WHERE id = ?', mart.id, template, participant.id);
-      assignment.push({ code: participant.code, mart: mart.code, template });
+      if (participant.mart_id !== mart.id || participant.template !== template) {
+        store.run('UPDATE participants SET mart_id = ?, template = ? WHERE id = ?', mart.id, template, participant.id);
+        changed = true;
+      }
+      return { code: participant.code, mart: mart.code, template };
     });
-    store.run('UPDATE experiments SET random_seed = ? WHERE id = ?', String(seed), id);
-    appendEvent(store, { experimentId: id, actor, type: 'participants_assigned', payload: { seed, method: 'mulberry32 Fisher-Yates, 마트 번갈아 배정, 마트 안 미션 유형 번갈아 배정', assignment } });
+    if (experiment.random_seed !== null) store.run('UPDATE experiments SET random_seed = NULL WHERE id = ?', id);
+    if (changed || experiment.random_seed !== null) {
+      appendEvent(store, { experimentId: id, actor, type: 'participants_assigned', payload: { method: '등록 순서대로 마트 교대 배정, 마트별 미션 교대 배정', assignment } });
+    }
     return assignment;
   });
 }
@@ -434,9 +423,7 @@ export function startExperiment(store: Store, id: number, actor: string) {
     requireSetup(experiment);
     if (isSolo(configOf(experiment))) return startSolo(store, experiment, actor);
     const marts = groupMartsOf(store, experiment);
-    const unassigned = store.get<{ n: number }>('SELECT COUNT(*) AS n FROM participants WHERE experiment_id = ? AND (mart_id IS NULL OR template IS NULL)', id)!.n;
-    // 모집 중에 새로 들어온 참가자가 있으면 시작하면서 전체를 다시 무작위 배정합니다(시드는 기록).
-    if (unassigned > 0) assignParticipants(store, id, actor);
+    assignParticipants(store, id, actor);
     for (const mart of marts) {
       const count = store.get<{ n: number }>('SELECT COUNT(*) AS n FROM participants WHERE mart_id = ?', mart.id)!.n;
       if (count === 0) throw new HttpError(409, `${mart.name}에 배정된 참가자가 없어요.`);
@@ -565,12 +552,32 @@ export function personalOf(store: Store, config: ExperimentConfig, martId: numbe
   return { groupMartId: row.group_mart_id, participantId: row.participant_id, basis, bots: basis - 1 };
 }
 
-/** 포인트 기간 마트에서 매 가상일 시작에 적립률을 다시 계산하고 후보별 계산을 저장합니다. */
 /** 미션 유형 평균 1인 수요(기간 전체, 상품별) */
 export function averageMissionUnits(store: Store, experimentId: number, config: ExperimentConfig) {
   const rows = store.all<{ product_id: number; units: number }>('SELECT product_id, SUM(quantity) AS units FROM missions WHERE experiment_id = ? GROUP BY product_id', experimentId);
   const templates = Math.max(1, config.templates.length);
   return new Map(rows.map(row => [row.product_id, row.units / templates]));
+}
+
+/** 미션 외 구매 수요는 같은 코너 신선상품에 나눠요. 코너의 예상 추가 수요 총량은 유지합니다. */
+export function priorMissionDemand(products: Iterable<ProductRow>, units: Map<number, number>, days: number, extraDemand: number, spread: boolean) {
+  const list = [...products];
+  const departments = new Map<string, { units: number; count: number }>();
+  if (spread) {
+    for (const product of list) {
+      if (!product.perishable) continue;
+      const total = departments.get(product.department) ?? { units: 0, count: 0 };
+      total.units += units.get(product.id) ?? 0;
+      total.count++;
+      departments.set(product.department, total);
+    }
+  }
+  return new Map(list.map(product => {
+    const base = units.get(product.id) ?? 0;
+    const department = product.perishable ? departments.get(product.department) : undefined;
+    const extraBasis = department ? department.units / department.count : base;
+    return [product.id, (base + extraBasis * extraDemand) / days];
+  }));
 }
 
 /** 혜택 계산의 입력: 상품별 수요 예측과 로트별 남은 판매일·재고·점유율(할인·포인트 공통) */
@@ -598,11 +605,12 @@ function planInputs(
        UNION ALL SELECT product_id, quantity FROM bot_sales WHERE mart_id = ? AND period = ? AND day < ?
      ) GROUP BY product_id`, mart.id, period, day, mart.id, period, day,
   ).map(row => [row.product_id, row.units]));
+  const priorDemand = priorMissionDemand(products.values(), missionUnits, config.daysPerPeriod, params.extraDemand, config.spreadExtraDemand === true);
   const elapsed = day - 1;
   const demand = new Map<number, { prior: number; observed: number; forecast: number }>();
   for (const product of products.values()) {
     if (!product.perishable) continue;
-    const prior = ((missionUnits.get(product.id) ?? 0) / config.daysPerPeriod) * (1 + params.extraDemand);
+    const prior = priorDemand.get(product.id) ?? 0;
     const observed = sold.get(product.id) ?? 0;
     const weight = params.priorWeightDays;
     const forecast = weight + elapsed > 0 ? (weight * prior + observed) / (weight + elapsed) : prior;
@@ -645,7 +653,7 @@ export function computePointPlan(
   const cap = waste ? Math.min(.9, Math.max(config.pointCap, (config.discountCap ?? .5) / Math.max(.05, params.pointValue))) : config.pointCap;
   const result = planPoints(inputs, params, { cap, step: config.pointStep, remainingBudget, objective: config.objective ?? 'profit' });
   const detail = {
-    source, label, params, cap, step: config.pointStep, pointBudget: config.pointBudget, issuedSoFar: issued,
+    source, label, params, spreadExtraDemand: config.spreadExtraDemand === true, cap, step: config.pointStep, pointBudget: config.pointBudget, issuedSoFar: issued,
     demand: [...demand.entries()].map(([productId, value]) => ({ productId, sku: products.get(productId)!.sku, name: products.get(productId)!.name, ...value })),
     plans: result.plans.map(plan => ({ ...plan, sku: products.get(plan.productId)!.sku, expiryDay: activeLots.find(lot => lot.id === plan.lotId)!.expiry_day })),
   };

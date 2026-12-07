@@ -8,6 +8,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { Destination, Item } from '../catalog';
 import { cameraClear, colliders, destinations, fixtures, homePose, room, walk, type Pose } from './layout';
+import { createFirstPersonBasket } from './firstPerson';
 import type { ShelfTag } from './textures';
 import { buildWorld, type OtherShopper, type Target } from './world';
 
@@ -110,53 +111,10 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   const camera = new THREE.PerspectiveCamera(66, 1, .1, 75);
   scene.add(camera);
 
-  // 1인칭 손에 든 장바구니(FPS 게임의 무기 자리). 담은 개수만큼 상자가 쌓이고, 걸으면 흔들립니다.
-  const basket = new THREE.Group();
-  const basketMaterials: THREE.Material[] = [];
-  const basketGeometries: THREE.BufferGeometry[] = [];
-  const mat = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) => {
-    const material = new THREE.MeshStandardMaterial({ color, roughness: .45, ...extra });
-    basketMaterials.push(material);
-    return material;
-  };
-  const geo = <T extends THREE.BufferGeometry>(geometry: T) => { basketGeometries.push(geometry); return geometry; };
-  const red = mat('#c8372d', { roughness: .38 });
-  const grip = mat('#2a2d31', { roughness: .7 });
-  const skin = mat('#c99474', { roughness: .62 });
-  const sleeve = mat('#3f5163', { roughness: .8 });
-  for (const [w, h, d, x, y, z] of [[.42, .02, .28, 0, -.12, 0], [.42, .16, .015, 0, -.045, .14], [.42, .16, .015, 0, -.045, -.14], [.015, .16, .28, .21, -.045, 0], [.015, .16, .28, -.21, -.045, 0]] as const) {
-    const part = new THREE.Mesh(geo(new THREE.BoxGeometry(w, h, d)), red);
-    part.position.set(x, y, z);
-    basket.add(part);
-  }
-  for (let i = -3; i <= 3; i++) {
-    const slot = new THREE.Mesh(geo(new THREE.BoxGeometry(.012, .1, .017)), grip);
-    slot.position.set(i * .055, -.05, -.142);
-    basket.add(slot);
-  }
-  const handle = new THREE.Mesh(geo(new THREE.TorusGeometry(.13, .012, 8, 24, Math.PI)), grip);
-  handle.position.set(0, .03, 0);
-  basket.add(handle);
-  const hand = new THREE.Mesh(geo(new THREE.SphereGeometry(.032, 16, 12)), skin);
-  hand.scale.set(1.25, .75, 1.5);
-  hand.position.set(.03, .155, .0);
-  basket.add(hand);
-  const arm = new THREE.Mesh(geo(new THREE.CylinderGeometry(.032, .04, .42, 12)), sleeve);
-  arm.rotation.set(-1.25, 0, -.2);
-  arm.position.set(.07, .2, .22);
-  basket.add(arm);
-  const goods = Array.from({ length: 8 }, (_, index) => {
-    const colors = ['#e3c35a', '#5b8fd4', '#e8e4da', '#d65f4b', '#6aa56b', '#b884c9', '#f0a04b', '#7fb6c2'];
-    const item = new THREE.Mesh(geo(new THREE.BoxGeometry(.11, .09 + (index % 3) * .02, .075)), mat(colors[index]));
-    item.position.set(-.13 + (index % 4) * .085, -.06 + Math.floor(index / 4) * .07, (index % 2 ? .05 : -.04));
-    item.rotation.y = (index % 3 - 1) * .25;
-    item.visible = false;
-    basket.add(item);
-    return item;
-  });
-  basket.scale.setScalar(.7);
+  const firstPerson = createFirstPersonBasket();
+  const basket = firstPerson.object;
+  basket.scale.setScalar(.76);
   camera.add(basket);
-  let basketCount = 0;
 
   // 후처리: 앰비언트 오클루전(구석·진열대 사이 그늘)과 조명 번짐. 품질에 따라 켜고 끕니다.
   const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: initialQuality === 'high' ? 4 : 2 });
@@ -245,8 +203,9 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       camera.lookAt(position.x + fx * pitchCos, view + Math.sin(pitch), position.z + fz * pitchCos);
       camera.rotateZ(Math.cos(phase * .5) * .006 * Math.min(1, speed / 2.6));
       const sway = Math.min(1, speed / 2.6);
-      basket.position.set(.36 + Math.cos(phase * .5) * .012 * sway, -.47 + Math.abs(Math.sin(phase)) * .018 * sway - (eye < EYE - .1 ? .04 : 0), -.7);
-      basket.rotation.set(.18, -.32 + Math.cos(phase * .5) * .03 * sway, 0);
+      const side = Math.min(.38, camera.aspect * .29);
+      basket.position.set(side + Math.cos(phase * .5) * .012 * sway, -.39 + Math.abs(Math.sin(phase)) * .017 * sway - (eye < EYE - .1 ? .035 : 0), -.73);
+      basket.rotation.set(.15, -.24 + Math.cos(phase * .5) * .025 * sway, -.04);
     } else {
       const camY = 2.40;
       const shoulderX = -fz * .34;
@@ -591,8 +550,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     },
     setInventory(next: Record<string, number>, holding: boolean, count = 0) {
       carrying = holding;
-      basketCount = count;
-      goods.forEach((item, index) => { item.visible = index < Math.min(goods.length, basketCount); });
+      firstPerson.setCount(count);
       world.setStock(next);
       dirty = true;
     },
@@ -649,8 +607,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       world.dispose();
       overhead.shadow.dispose();
       composer.dispose();
-      basketMaterials.forEach(material => material.dispose());
-      basketGeometries.forEach(geometry => geometry.dispose());
+      firstPerson.dispose();
       target.dispose();
       environment.dispose();
       pmrem.dispose();
