@@ -196,19 +196,24 @@ function stopPersonalShop(store: Store, experiment: ExperimentRow, clock: ClockR
     closeMartDay(store, experiment, clock.mart_id, clock.period, clock.day);
   }
   store.run("UPDATE lots SET status = 'closed' WHERE mart_id = ? AND status IN ('active', 'scheduled')", clock.mart_id);
-  store.run("UPDATE participant_clocks SET status = 'completed', day_open = 0, finished_at = ? WHERE participant_id = ?", new Date(now).toISOString(), clock.participant_id);
+  const finishedAt = new Date(reason === 'inactivity' ? clock.last_tick_at + INACTIVITY_MS : now).toISOString();
+  store.run("UPDATE participant_clocks SET status = 'completed', day_open = 0, finished_at = ? WHERE participant_id = ?", finishedAt, clock.participant_id);
   store.run('INSERT INTO participant_stops (participant_id, reason) VALUES (?, ?)', clock.participant_id, reason);
   appendEvent(store, {
-    experimentId: experiment.id, martId: clock.mart_id, period: clock.period, day: clock.day, actor: 'system', type: 'solo_stopped',
+    experimentId: experiment.id, martId: clock.mart_id, period: clock.period, day: clock.day,
+    actor: 'system', type: reason === 'inactivity' ? 'solo_auto_completed' : 'solo_stopped',
     payload: { reason, stoppedAt: { period: clock.period, day: clock.day } },
   });
 }
 
 /** 실험 기간이 끝나면 진행 중인 개인 하루를 마감하고 남은 재고를 닫습니다. */
-export function finalizeSolo(store: Store, experiment: ExperimentRow) {
+export function finalizeSolo(store: Store, experiment: ExperimentRow, endedAt: number) {
   for (const clock of store.all<ClockRow & { mart_id: number }>(
     `SELECT c.*, p.mart_id FROM participant_clocks c JOIN participants p ON p.id = c.participant_id WHERE p.experiment_id = ? AND c.status != 'completed'`, experiment.id,
-  )) stopPersonalShop(store, experiment, clock, 'experiment_ended', Date.now());
+  )) {
+    const reason = clock.last_tick_at + INACTIVITY_MS <= endedAt ? 'inactivity' : 'experiment_ended';
+    stopPersonalShop(store, experiment, clock, reason, endedAt);
+  }
 }
 
 /** 참가자가 연결을 끊어도 서버 타이머와 Durable Object 알람이 개인 마트를 닫습니다. */

@@ -6,9 +6,7 @@ import { api } from '../../src/api';
 import type { Dashboard } from '../types';
 import { Banner, Card, FilterField, pct, policyLabel, pts, StatTile, won } from '../ui';
 
-type ForceComplete = (id: number, code: string) => void;
-
-export function DashboardPanel({ id, tick, onForceComplete }: { id: number; tick: number; onForceComplete: ForceComplete }) {
+export function DashboardPanel({ id, tick }: { id: number; tick: number }) {
   const [data, setData] = useState<Dashboard>();
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -23,7 +21,7 @@ export function DashboardPanel({ id, tick, onForceComplete }: { id: number; tick
 
   if (error) return <Banner tone="error"><p>{error}</p></Banner>;
   if (!data) return <p className="loading" role="status">불러오는 중…</p>;
-  if (data.progress) return <SoloDashboard data={data} query={query} onQuery={setQuery} onForceComplete={onForceComplete} />;
+  if (data.progress) return <SoloDashboard data={data} query={query} onQuery={setQuery} />;
   const { experiment } = data;
   const started = experiment.period > 0;
   const products = data.products.filter(product => (!freshOnly || product.perishable) && product.name.includes(query.trim()));
@@ -95,7 +93,7 @@ export function DashboardPanel({ id, tick, onForceComplete }: { id: number; tick
 const stateLabel = { running: '진행 중', intermission: '기간 사이', completed: '완료' } as const;
 
 /** 개인 진행: 그룹 요약과 참가자별 진행 상황 */
-function SoloDashboard({ data, query, onQuery, onForceComplete }: { data: Dashboard; query: string; onQuery: (value: string) => void; onForceComplete: ForceComplete }) {
+function SoloDashboard({ data, query, onQuery }: { data: Dashboard; query: string; onQuery: (value: string) => void }) {
   const flow = data.funnel;
   const rows = (data.progress ?? []).filter(row => (row.code + (row.email ?? '')).toLowerCase().includes(query.trim().toLowerCase()));
   const total = data.config.daysPerPeriod * periodsOf(data.config);
@@ -116,10 +114,11 @@ function SoloDashboard({ data, query, onQuery, onForceComplete }: { data: Dashbo
       <div className="mart-grid">
         {data.marts.map(mart => {
           const members = (data.progress ?? []).filter(row => row.group_code === mart.group_code && !row.test);
-          const completed = members.filter(row => row.status === 'completed' && (!row.stop_reason || row.forced_at)).length;
+          const completed = members.filter(row => row.status === 'completed' && row.stop_reason !== 'experiment_ended').length;
+          const automatic = members.filter(row => row.stop_reason === 'inactivity' && !row.forced_at).length;
           const forced = members.filter(row => row.forced_at).length;
-          const stopped = members.filter(row => row.stop_reason && !row.forced_at).length;
-          const breakdown = [forced && `강제 완료 ${forced}명`, stopped && `중도 종료 ${stopped}명`].filter(Boolean).join(' · ');
+          const stopped = members.filter(row => row.stop_reason === 'experiment_ended').length;
+          const breakdown = [automatic && `자동 완료 ${automatic}명`, forced && `강제 완료 ${forced}명`, stopped && `중도 종료 ${stopped}명`].filter(Boolean).join(' · ');
           return (
             <Card key={mart.id} title={`그룹 ${mart.group_code}`} icon={Store} sub={sequenceLabel(mart.sequence, periodsOf(data.config))}>
               <div className="tile-grid">
@@ -136,12 +135,12 @@ function SoloDashboard({ data, query, onQuery, onForceComplete }: { data: Dashbo
         actions={<FilterField value={query} onChange={onQuery} placeholder="코드·이메일로 필터" />}>
         <div className="table-wrap">
           <table className="table table--dense">
-            <thead><tr><th scope="col">코드</th><th scope="col">계정</th><th scope="col">그룹</th><th scope="col">진행</th><th scope="col" className="num">속도</th><th scope="col" className="num">결제</th><th scope="col" className="num">폐기</th><th scope="col">처리</th></tr></thead>
+            <thead><tr><th scope="col">코드</th><th scope="col">계정</th><th scope="col">그룹</th><th scope="col">진행</th><th scope="col" className="num">속도</th><th scope="col" className="num">결제</th><th scope="col" className="num">폐기</th></tr></thead>
             <tbody>
               {rows.map(row => {
                 const periodDone = row.status === 'intermission' || (row.status === 'completed' && !row.stop_reason);
                 const done = row.period ? (row.period - 1) * data.config.daysPerPeriod + (periodDone ? data.config.daysPerPeriod : (row.day ?? 1) - 1) : 0;
-                const label = row.forced_at ? '강제 완료' : row.stop_reason === 'inactivity' ? '미접속 종료' : row.stop_reason ? '기간 종료' : row.status ? stateLabel[row.status] : '';
+                const label = row.forced_at ? '강제 완료' : row.stop_reason === 'inactivity' ? '자동 완료' : row.stop_reason ? '기간 종료' : row.status ? stateLabel[row.status] : '';
                 return (
                   <tr key={row.participant_id}>
                     <th scope="row" className="tabular">{row.code}{row.test ? <span className="chip chip--warning chip--small" style={{ marginLeft: 6 }}>테스트</span> : null}</th>
@@ -153,13 +152,10 @@ function SoloDashboard({ data, query, onQuery, onForceComplete }: { data: Dashbo
                     <td className="num">{row.speed ? `${row.speed}×` : '—'}</td>
                     <td className="num">{row.orders}건 <small>{won(row.spent)}</small></td>
                     <td className="num">{row.waste}개</td>
-                    <td>{row.stop_reason === 'inactivity' && !row.forced_at && !row.test
-                      ? <button type="button" className="btn btn-outline btn-small" aria-label={`${row.code} 강제 완료`} onClick={() => onForceComplete(row.participant_id, row.code)}>강제 완료</button>
-                      : '—'}</td>
                   </tr>
                 );
               })}
-              {rows.length === 0 && <tr><td colSpan={8} className="muted">{(data.progress ?? []).length ? '조건에 맞는 참가자가 없어요.' : '아직 참가자가 없어요. 위 공유 링크를 올려 참여를 받으세요.'}</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={7} className="muted">{(data.progress ?? []).length ? '조건에 맞는 참가자가 없어요.' : '아직 참가자가 없어요. 위 공유 링크를 올려 참여를 받으세요.'}</td></tr>}
             </tbody>
           </table>
         </div>
