@@ -90,10 +90,17 @@ export default {
       // 지금 Worker 버전을 Durable Object에 알려 줍니다(참가자가 보낸 같은 이름 헤더는 덮어씀).
       const forwarded = new Request(request);
       forwarded.headers.set('x-worker-version', env.CF_VERSION_METADATA?.id ?? '');
-      const response = await env.EXPERIMENT.get(env.EXPERIMENT.idFromName('main')).fetch(forwarded);
-      const tagged = new Response(response.body, response);
-      tagged.headers.set('x-worker-build', BUILD);
-      return tagged;
+      try {
+        const response = await env.EXPERIMENT.get(env.EXPERIMENT.idFromName('main')).fetch(forwarded);
+        const tagged = new Response(response.body, response);
+        tagged.headers.set('x-worker-build', BUILD);
+        return tagged;
+      } catch (error) {
+        // Durable Object에 닿지 못함(사용량 한도 초과·재시작 중 등). 1101 대신 이유를 알려 줍니다.
+        console.error('Durable Object 호출 실패', error);
+        return Response.json({ error: '실험 서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.', detail: error instanceof Error ? `${error.name}: ${error.message}` : String(error) },
+          { status: 503, headers: { 'x-worker-build': BUILD } });
+      }
     }
     const response = await env.ASSETS.fetch(request);
     // 링크 미리보기(카카오톡·인스타·페이스북)는 절대 주소를 요구해서, 참가자 첫 화면의 og:image·og:url을 지금 도메인으로 채웁니다.
