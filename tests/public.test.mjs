@@ -68,7 +68,7 @@ test('participants join by link without logging in; only operators can log in', 
     assert.equal((await call('a', 'POST', '/api/survey', { stage: 'post', answers: post })).data.code, done.data.code, 'the code is stable');
 
     const detail = (await call('op', 'GET', `/api/operator/experiments/${id}`)).data;
-    assert.deepEqual({ ...detail.funnel }, { visited: 1, joined: 2, started: 1, finished: 1, post: 1 });
+    assert.deepEqual({ ...detail.funnel }, { visited: 1, joined: 2, started: 1, finished: 1, stopped: 0, post: 1 });
     const csv = await fetch(`http://127.0.0.1:${app.server.address().port}/api/operator/experiments/${id}/export/survey`, { headers: { cookie: jars.get('op') } });
     const text = await csv.text();
     assert.equal(csv.status, 200);

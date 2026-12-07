@@ -3,10 +3,9 @@
 // - 참가자는 그 기간 안에서 자기 속도로 1기간 7일, 2기간 7일을 진행합니다. 시간은 기본 속도로 흐르고, 배속하거나 바로 넘길 수 있습니다.
 // - 같은 마트의 다른 손님은 가상 구매자(기준 인원 - 1명)가 대신합니다. 매일 마감 때 미션 평균 수요만큼, 혜택에 반응해 삽니다.
 // 장보기·결제·폐기·포인트 계산은 공유 모드와 같은 함수를 씁니다.
-import { randomInt } from 'node:crypto';
 import { discountFactor, pointFactor } from '../shared/pointsModel.ts';
 import { appendEvent } from './events.ts';
-import { averageMissionUnits, closeMartDay, openMartDay, personalOf, stockMart } from './experiment.ts';
+import { averageMissionUnits, closeMartDay, openMartDay, personalOf, priorMissionDemand, stockMart } from './experiment.ts';
 import {
   HttpError, configOf, isSolo, loadExperiment, martById, martsOf, periodsOf, productsOf, responseOf,
   type ExperimentRow, type LotRow, type MartRow, type ParticipantRow,
@@ -21,6 +20,8 @@ export type ClockRow = {
 export const SPEEDS = [1, 2, 4, 8];
 /** 브라우저가 닫혀 있던 시간은 세지 않습니다. 요청 사이 간격이 이보다 길면 이만큼만 흐른 것으로 봅니다. */
 const MAX_GAP_MS = 30_000;
+export const INACTIVITY_MS = 30 * 60_000;
+type StopReason = 'inactivity' | 'experiment_ended';
 
 export const clockOf = (store: Store, participantId: number) =>
   store.get<ClockRow>('SELECT * FROM participant_clocks WHERE participant_id = ?', participantId);
@@ -37,7 +38,7 @@ export function overlayClock(store: Store, experiment: ExperimentRow, participan
   return { ...experiment, status: clock.status, period: clock.period, day: clock.day, day_open: clock.status === 'running' ? clock.day_open : 0 };
 }
 
-/** 개인 진행 시작: 그룹을 정하고(인원이 적은 쪽, 같으면 무작위), 개인 마트에 1기간 재고를 넣고 1일차를 엽니다. */
+/** 개인 진행 시작: 그룹을 정하고(인원이 적은 쪽, 같으면 그룹 코드 순서), 개인 마트에 1기간 재고를 넣고 1일차를 엽니다. */
 export function joinSolo(store: Store, participantId: number) {
   return store.transaction(() => {
     const participant = store.get<ParticipantRow>('SELECT * FROM participants WHERE id = ?', participantId)!;
@@ -52,8 +53,7 @@ export function joinSolo(store: Store, participantId: number) {
       mart, members: store.get<{ n: number }>('SELECT COUNT(*) AS n FROM personal_marts WHERE group_mart_id = ? AND participant_id NOT IN (SELECT participant_id FROM test_participants)', mart.id)!.n,
     }));
     const fewest = Math.min(...groups.map(group => group.members));
-    const candidates = groups.filter(group => group.members === fewest);
-    const { mart: group, members } = candidates[candidates.length > 1 ? randomInt(0, candidates.length) : 0];
+    const { mart: group, members } = groups.find(group => group.members === fewest)!;
     const template = config.templates[members % config.templates.length].id;
     const martId = store.run('INSERT INTO marts (experiment_id, code, name, group_code, sequence) VALUES (?, ?, ?, ?, ?)',
       experiment.id, `${group.code}-${participant.code}`, group.name, group.group_code, group.base_sequence ?? group.sequence).id;
@@ -64,7 +64,7 @@ export function joinSolo(store: Store, participantId: number) {
     const mart = martById(store, martId)!;
     appendEvent(store, {
       experimentId: experiment.id, martId, period: 1, day: 1, actor: `participant:${participant.code}`, type: 'solo_joined',
-      payload: { group: group.code, sequence: group.sequence, template, method: single ? '한 방식 실험: 그룹 하나' : '인원이 적은 그룹, 같으면 무작위', virtualShoppers: personalOf(store, config, martId)!.bots },
+      payload: { group: group.code, sequence: group.sequence, template, method: single ? '한 방식 실험: 그룹 하나' : '인원이 적은 그룹, 같으면 그룹 코드 순서', virtualShoppers: personalOf(store, config, martId)!.bots },
     });
     stockMart(store, experiment, mart, 1, 1);
     openMartDay(store, experiment, mart, 1, 1, 'system');
@@ -77,8 +77,8 @@ function runVirtualShoppers(store: Store, experiment: ExperimentRow, mart: MartR
   const personal = personalOf(store, config, mart.id);
   if (!personal || personal.bots <= 0) return;
   const { params } = responseOf(store, config);
-  const perDay = averageMissionUnits(store, experiment.id, config);
   const products = productsOf(store, experiment.id);
+  const perDay = priorMissionDemand(products, averageMissionUnits(store, experiment.id, config), config.daysPerPeriod, params.extraDemand, config.spreadExtraDemand === true);
   let seed = (mart.id * 7919 + period * 104729 + day * 1299709) >>> 0;
   const random = () => {
     seed = (seed + 0x6d2b79f5) >>> 0;
@@ -88,7 +88,7 @@ function runVirtualShoppers(store: Store, experiment: ExperimentRow, mart: MartR
   };
   const sold: { sku: string; lotId: number; quantity: number }[] = [];
   for (const product of products) {
-    const demand = ((perDay.get(product.id) ?? 0) / config.daysPerPeriod) * (1 + params.extraDemand) * personal.bots;
+    const demand = (perDay.get(product.id) ?? 0) * personal.bots;
     if (demand <= 0) continue;
     const lots = store.all<LotRow>("SELECT * FROM lots WHERE mart_id = ? AND period = ? AND product_id = ? AND status = 'active' AND on_hand > 0 ORDER BY expiry_day, id", mart.id, period, product.id);
     if (!lots.length) continue;
@@ -139,8 +139,13 @@ function advance(store: Store, participantId: number, actor: string) {
 export function tickClock(store: Store, participantId: number, now = Date.now()) {
   const clock = clockOf(store, participantId);
   if (!clock) return;
-  const participant = store.get<ParticipantRow>('SELECT experiment_id FROM participants WHERE id = ?', participantId)!;
+  if (clock.status === 'completed') return;
+  const participant = store.get<ParticipantRow>('SELECT * FROM participants WHERE id = ?', participantId)!;
   const experiment = loadExperiment(store, participant.experiment_id);
+  if (experiment.status === 'running' && now - clock.last_tick_at >= INACTIVITY_MS) {
+    stopPersonalShop(store, experiment, { ...clock, mart_id: participant.mart_id! }, 'inactivity', now);
+    return;
+  }
   if (clock.status !== 'running' || experiment.status !== 'running') {
     store.run('UPDATE participant_clocks SET last_tick_at = ? WHERE participant_id = ?', now, participantId);
     return;
@@ -160,10 +165,11 @@ export function clockAction(store: Store, participantId: number, action: string,
     const participant = store.get<ParticipantRow>('SELECT experiment_id FROM participants WHERE id = ?', participantId)!;
     const experiment = loadExperiment(store, participant.experiment_id);
     if (action === 'start') return joinSolo(store, participantId);
+    tickClock(store, participantId);
     const clock = clockOf(store, participantId);
     if (!clock) throw new HttpError(409, '먼저 시작해 주세요.');
+    if (clock.status === 'completed') return;
     if (experiment.status !== 'running') throw new HttpError(409, '실험 기간이 끝났어요.');
-    tickClock(store, participantId);
     if (action === 'speed') {
       if (!SPEEDS.includes(Number(speed))) throw new HttpError(400, '속도가 올바르지 않아요.');
       store.run('UPDATE participant_clocks SET speed = ? WHERE participant_id = ?', Number(speed), participantId);
@@ -184,19 +190,46 @@ export function clockAction(store: Store, participantId: number, action: string,
   });
 }
 
-/** 실험 기간이 끝나면 진행 중인 개인 하루를 마감(장바구니 비우기·폐기)하고 남은 재고를 닫습니다. */
+function stopPersonalShop(store: Store, experiment: ExperimentRow, clock: ClockRow & { mart_id: number }, reason: StopReason, now: number) {
+  if (clock.status === 'running') {
+    store.run('DELETE FROM cart_items WHERE participant_id = ?', clock.participant_id);
+    closeMartDay(store, experiment, clock.mart_id, clock.period, clock.day);
+  }
+  store.run("UPDATE lots SET status = 'closed' WHERE mart_id = ? AND status IN ('active', 'scheduled')", clock.mart_id);
+  store.run("UPDATE participant_clocks SET status = 'completed', day_open = 0, finished_at = ? WHERE participant_id = ?", new Date(now).toISOString(), clock.participant_id);
+  store.run('INSERT INTO participant_stops (participant_id, reason) VALUES (?, ?)', clock.participant_id, reason);
+  appendEvent(store, {
+    experimentId: experiment.id, martId: clock.mart_id, period: clock.period, day: clock.day, actor: 'system', type: 'solo_stopped',
+    payload: { reason, stoppedAt: { period: clock.period, day: clock.day } },
+  });
+}
+
+/** 실험 기간이 끝나면 진행 중인 개인 하루를 마감하고 남은 재고를 닫습니다. */
 export function finalizeSolo(store: Store, experiment: ExperimentRow) {
   for (const clock of store.all<ClockRow & { mart_id: number }>(
     `SELECT c.*, p.mart_id FROM participant_clocks c JOIN participants p ON p.id = c.participant_id WHERE p.experiment_id = ? AND c.status != 'completed'`, experiment.id,
-  )) {
-    if (clock.status === 'running') {
-      store.run('DELETE FROM cart_items WHERE participant_id = ?', clock.participant_id);
-      closeMartDay(store, experiment, clock.mart_id, clock.period, clock.day);
-    }
-    store.run("UPDATE lots SET status = 'closed' WHERE mart_id = ? AND status IN ('active', 'scheduled')", clock.mart_id);
-    store.run("UPDATE participant_clocks SET status = 'completed', day_open = 0, finished_at = ? WHERE participant_id = ?", new Date().toISOString(), clock.participant_id);
-    appendEvent(store, { experimentId: experiment.id, martId: clock.mart_id, period: clock.period, day: clock.day, actor: 'system', type: 'solo_stopped', payload: { reason: '실험 기간 종료', stoppedAt: { period: clock.period, day: clock.day } } });
-  }
+  )) stopPersonalShop(store, experiment, clock, 'experiment_ended', Date.now());
+}
+
+/** 참가자가 연결을 끊어도 서버 타이머와 Durable Object 알람이 개인 마트를 닫습니다. */
+export function expireInactiveShops(store: Store, now = Date.now()) {
+  return store.transaction(() => {
+    const expired = store.all<ClockRow & { experiment_id: number; mart_id: number }>(
+      `SELECT c.*, p.experiment_id, p.mart_id FROM participant_clocks c JOIN participants p ON p.id = c.participant_id
+       JOIN experiments e ON e.id = p.experiment_id
+       WHERE c.status IN ('running', 'intermission') AND e.status = 'running' AND c.last_tick_at <= ?`, now - INACTIVITY_MS,
+    );
+    for (const clock of expired) stopPersonalShop(store, loadExperiment(store, clock.experiment_id), clock, 'inactivity', now);
+    return [...new Set(expired.map(clock => clock.experiment_id))];
+  });
+}
+
+export function nextInactivityAt(store: Store) {
+  const last = store.get<{ oldest: number | null }>(
+    `SELECT MIN(c.last_tick_at) AS oldest FROM participant_clocks c JOIN participants p ON p.id = c.participant_id
+     JOIN experiments e ON e.id = p.experiment_id WHERE c.status IN ('running', 'intermission') AND e.status = 'running'`,
+  )?.oldest;
+  return last == null ? undefined : last + INACTIVITY_MS;
 }
 
 /** 참가자 화면에 보낼 시계 정보 */
@@ -208,6 +241,7 @@ export function clockView(store: Store, participantId: number) {
   const length = dayMs(experiment);
   return {
     started: !!clock,
+    stopReason: clock?.status === 'completed' ? store.get<{ reason: StopReason }>('SELECT reason FROM participant_stops WHERE participant_id = ?', participantId)?.reason : undefined,
     canStart: !clock && experiment.status === 'running',
     speed: clock?.speed ?? 1,
     speeds: SPEEDS,
@@ -220,12 +254,12 @@ export function clockView(store: Store, participantId: number) {
 
 /** 운영자 화면: 참가자별 진행 상황 */
 export function soloProgress(store: Store, experimentId: number) {
-  return store.all<{ participant_id: number; code: string; email: string | null; test: number; group_code: string | null; sequence: string | null; status: string | null; period: number | null; day: number | null; speed: number | null; started_at: string | null; finished_at: string | null; orders: number; spent: number; waste: number }>(
-    `SELECT p.id AS participant_id, p.code, g.email, EXISTS (SELECT 1 FROM test_participants t WHERE t.participant_id = p.id) AS test, m.group_code, m.sequence, c.status, c.period, c.day, c.speed, c.started_at, c.finished_at,
+  return store.all<{ participant_id: number; code: string; email: string | null; test: number; group_code: string | null; sequence: string | null; status: string | null; stop_reason: StopReason | null; period: number | null; day: number | null; speed: number | null; started_at: string | null; finished_at: string | null; orders: number; spent: number; waste: number }>(
+    `SELECT p.id AS participant_id, p.code, g.email, EXISTS (SELECT 1 FROM test_participants t WHERE t.participant_id = p.id) AS test, m.group_code, m.sequence, c.status, s.reason AS stop_reason, c.period, c.day, c.speed, c.started_at, c.finished_at,
             (SELECT COUNT(*) FROM orders o WHERE o.participant_id = p.id) AS orders,
             (SELECT COALESCE(SUM(cash_paid), 0) FROM orders o WHERE o.participant_id = p.id) AS spent,
             (SELECT COALESCE(SUM(quantity), 0) FROM waste w WHERE w.mart_id = p.mart_id) AS waste
      FROM participants p LEFT JOIN participant_clocks c ON c.participant_id = p.id LEFT JOIN marts m ON m.id = p.mart_id
-     LEFT JOIN google_accounts g ON g.participant_id = p.id WHERE p.experiment_id = ? ORDER BY p.code`, experimentId,
+     LEFT JOIN google_accounts g ON g.participant_id = p.id LEFT JOIN participant_stops s ON s.participant_id = p.id WHERE p.experiment_id = ? ORDER BY p.code`, experimentId,
   );
 }

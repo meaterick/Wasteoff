@@ -127,6 +127,14 @@ CREATE TABLE IF NOT EXISTS participant_clocks (
   finished_at TEXT
 );
 
+-- 중도 종료는 정상 완료와 구분합니다(기존 SQLite와 Durable Object에 추가되는 테이블).
+CREATE TABLE IF NOT EXISTS participant_stops (
+  participant_id INTEGER PRIMARY KEY REFERENCES participants(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL CHECK (reason IN ('inactivity', 'experiment_ended'))
+);
+
+CREATE INDEX IF NOT EXISTS participant_clocks_deadline ON participant_clocks (status, last_tick_at);
+
 -- 가상 구매자(같은 마트의 다른 손님) 판매. 참가자 주문과 따로 기록합니다.
 CREATE TABLE IF NOT EXISTS bot_sales (
   id INTEGER PRIMARY KEY,

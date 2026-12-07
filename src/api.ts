@@ -36,7 +36,7 @@ export type ParticipantState = {
   /** 운영자 테스트 참가자(결과에서 제외) */
   preview?: boolean;
   /** 개인 진행 실험일 때만: 개인 가상 시계 */
-  solo?: { started: boolean; canStart: boolean; speed: number; speeds: number[]; dayMs: number; elapsedMs: number; remainingMs: number | null; endsAt: string | null };
+  solo?: { started: boolean; stopReason?: 'inactivity' | 'experiment_ended'; canStart: boolean; speed: number; speeds: number[]; dayMs: number; elapsedMs: number; remainingMs: number | null; endsAt: string | null };
 };
 
 export type Lot = {

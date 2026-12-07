@@ -182,11 +182,18 @@ export default function App() {
   }, [dayKey]);
   useEffect(() => {
     if (!soloRunning) return;
-    const beat = () => void api<ParticipantState>('POST', '/api/clock', { action: 'tick' }).then(setState).catch(() => undefined);
+    const beat = () => {
+      if (!document.hidden) void api<ParticipantState>('POST', '/api/clock', { action: 'tick' }).then(setState).catch(() => undefined);
+    };
     const timer = window.setInterval(beat, 10_000);
     const due = state?.solo?.remainingMs;
     const soon = due !== null && due !== undefined ? window.setTimeout(beat, due + 300) : undefined;
-    return () => { window.clearInterval(timer); window.clearTimeout(soon); };
+    document.addEventListener('visibilitychange', beat);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(soon);
+      document.removeEventListener('visibilitychange', beat);
+    };
   }, [soloRunning, state?.solo?.remainingMs, state?.experiment.day]);
 
   if (choosing) return <ExperimentChooser experiments={choosing}

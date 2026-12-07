@@ -16,7 +16,7 @@ function iconFor(type: string): LucideIcon {
 
 const typeLabel: Record<string, string> = {
   experiment_created: '실험 생성', settings_changed: '설정 변경', participants_added: '참가자 추가', participant_removed: '참가자 삭제',
-  participants_assigned: '무작위 배정', experiment_started: '실험 시작(설정 고정)', period_started: '기간 시작(초기화)', day_opened: '가상일 시작',
+  participants_assigned: '그룹 배정', experiment_started: '실험 시작(설정 고정)', period_started: '기간 시작(초기화)', day_opened: '가상일 시작',
   lot_received: '입고', point_plan: '포인트 적립률 계산', visit: '방문', cart_add: '장바구니 담기', cart_remove: '장바구니 빼기',
   purchase: '구매', points_earned: '포인트 적립', points_used: '포인트 사용', points_budget_exhausted: '지급 예산 소진', waste: '폐기',
   carts_cleared: '장바구니 비움', cart_hold_expired: '장바구니 확보 만료', day_closed: '영업 마감', period_ended: '기간 종료',

@@ -9,7 +9,7 @@ import {
   addParticipants, advanceDay, assignParticipants, createExampleExperiment, endExperiment, experimentDetail, removeParticipant, replaceDiscountRules,
   replaceLotPlans, replaceMissions, scaleStock, startExperiment, startNextPeriod, updateConfig, updateProduct, updateSurveyInfo,
 } from './experiment.ts';
-import { clockAction, soloProgress, tickClock } from './solo.ts';
+import { expireInactiveShops, nextInactivityAt, clockAction, soloProgress, tickClock } from './solo.ts';
 import { funnel, saveSurvey, surveyInfo } from './survey.ts';
 import { cleanAnswers } from '../shared/survey.ts';
 import { clearSchedule, nextScheduleAt, setSchedule, syncSchedules } from './schedule.ts';
@@ -113,7 +113,7 @@ export function createCore(options: CoreOptions) {
   function tick() {
     tickedAt = Date.now();
     try {
-      for (const id of syncSchedules(store)) broadcastAll(id);
+      for (const id of new Set([...syncSchedules(store), ...expireInactiveShops(store)])) broadcastAll(id);
     } catch (error) {
       log('일정 진행 실패: ' + String(error));
     }
@@ -710,7 +710,10 @@ export function createCore(options: CoreOptions) {
     store,
     tick,
     /** 다음 일정 시각(ms). Cloudflare Durable Object 알람에 씁니다. */
-    nextWakeup: () => nextScheduleAt(store),
+    nextWakeup: () => {
+      const next = Math.min(nextScheduleAt(store) ?? Infinity, nextInactivityAt(store) ?? Infinity);
+      return Number.isFinite(next) ? next : undefined;
+    },
     close() {
       for (const timer of timers) clearInterval(timer);
       for (const pending of pendingStock.values()) clearTimeout(pending);

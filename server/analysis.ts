@@ -473,11 +473,12 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
     }
     case 'survey': {
       // 참가자 한 명당 한 줄: 그룹·혜택, 진행, 사전·사후 설문, 조작 확인·주의 문항 통과 여부, 완료 코드(테스트 참가자 제외)
-      const people = store.all<{ id: number; experiment_id: number; code: string; created_at: string; group_code: string | null; sequence: string | null; status: string | null; period: number | null; day: number | null; started_at: string | null; finished_at: string | null; orders: number; spent: number }>(
-        `SELECT p.id, p.experiment_id, p.code, p.created_at, m.group_code, m.sequence, c.status, c.period, c.day, c.started_at, c.finished_at,
+      const people = store.all<{ id: number; experiment_id: number; code: string; created_at: string; group_code: string | null; sequence: string | null; status: string | null; stop_reason: string | null; period: number | null; day: number | null; started_at: string | null; finished_at: string | null; orders: number; spent: number }>(
+        `SELECT p.id, p.experiment_id, p.code, p.created_at, m.group_code, m.sequence, c.status, s.reason AS stop_reason, c.period, c.day, c.started_at, c.finished_at,
                 (SELECT COUNT(*) FROM orders o WHERE o.participant_id = p.id) AS orders,
                 (SELECT COALESCE(SUM(cash_paid), 0) FROM orders o WHERE o.participant_id = p.id) AS spent
          FROM participants p LEFT JOIN marts m ON m.id = p.mart_id LEFT JOIN participant_clocks c ON c.participant_id = p.id
+         LEFT JOIN participant_stops s ON s.participant_id = p.id
          WHERE p.experiment_id = ? AND p.id NOT IN (SELECT participant_id FROM test_participants) ORDER BY p.code`, experimentId,
       );
       const responses = new Map<string, Record<string, string | number>>();
@@ -495,7 +496,7 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
         const row: Record<string, unknown> = {
           participant: person.code, group: person.group_code, sequence, first_policy: policy, joined_at: person.created_at,
           started_at: person.started_at, finished_at: person.finished_at, progress: person.status ? `${person.status} ${person.period}-${person.day}` : 'not_started',
-          orders: person.orders, spent: person.spent,
+          stop_reason: person.stop_reason, orders: person.orders, spent: person.spent,
           manipulation_ok: post.manipulation === undefined ? '' : post.manipulation === expected ? 1 : 0,
           attention_ok: post.attention === undefined ? '' : post.attention === 3 ? 1 : 0,
           completion_code: post.at ? completionCode(person) : '',
