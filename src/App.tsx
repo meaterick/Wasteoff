@@ -3,7 +3,7 @@ import {
   ArrowRight, BottleWine, CalendarDays, Coins, DoorOpen, Flame, History, Home, KeyRound, Leaf, ListChecks, LogOut, Minus, Package, Plus, ShoppingBasket,
   MapPin, Snowflake, Store as StoreIcon, Wallet, WifiOff, X,
 } from 'lucide-react';
-import { policyName, pointsText, rateText, won } from '../shared/pricing.ts';
+import { policyName, pointsText, won } from '../shared/pricing.ts';
 import { api, ApiError, dateLabel, openStream, shortDate, type Catalog, type Lot, type OpenExperiment, type ParticipantState, type Product, type Receipt } from './api';
 import { ExperimentChooser } from './ExperimentChooser';
 import { Timeline } from './Timeline';
@@ -15,7 +15,7 @@ import type { ShelfTag } from './market/textures';
 import type { OtherShopper, Target } from './market/world';
 import { CheckoutCounter } from './Checkout';
 import { Done } from './Done';
-import { HistoryDialog, Packaging, expiryText } from './ShopDialogs';
+import { HistoryDialog, Packaging, expiryText, incentiveText } from './ShopDialogs';
 import { ThemeToggle } from './ThemeToggle';
 import { MarketBrand, ParticipantFrame } from './ParticipantFrame';
 import { Minimap } from './Minimap';
@@ -251,7 +251,7 @@ export default function App() {
     return {
       price: won(lot.unitPrice),
       expiry: product.perishable ? `${shortDate(lot.expiryDate)}까지` : undefined,
-      benefit: lot.discountRate > 0 ? `할인 ${rateText(lot.discountRate)}` : lot.pointRate > 0 ? `적립 ${rateText(lot.pointRate)}` : undefined,
+      benefit: incentiveText(lot) || undefined,
     };
   }
   function describe(sku: string) {
