@@ -6,8 +6,10 @@ import { plantCampusTrees, type CampusPlant } from './campusTrees';
 import { addCampusTerrain, type Keep } from './campusTerrain';
 import { modelCampusGrounds } from './campusGrounds';
 import { addForestCanopy } from './campusForest';
+import { modelCampusCloseups, plantCampusCloseups } from './campusCloseups';
 import {
   administrationFountain as fountain, bear, campusAreas, campusBounds, campusHeight, campusMarkers, campusOutline, campusRoutes, gate,
+  dellsam, dellsamLength, dellsamRouteId, historyBase, historyForecourt,
   intersectsFootprint, outdoorColliders, park, plaza, pointInPolygon, stadiumArea, tower, waterfallPool, distanceToSegment, extents, type MapPoint,
 } from './campusLayout';
 import { canvasMap } from './textures';
@@ -22,6 +24,13 @@ const facadeMaterials: Record<string, { color: string; roughness?: number; envMa
   hyedang: { color: '#b87c5b' },
   'campus-brick': { color: '#c68965' },
   'warm-brick': { color: '#b99177' },
+  'engineering-brick': { color: '#f1e7d9', roughness: .87 },
+  'dellsam-granite': { color: '#e4e4df', roughness: .83 },
+  'dellsam-coping': { color: '#c5c4bc', roughness: .72 },
+  'channel-stone': { color: '#3a3b38', roughness: .49, envMapIntensity: .31 },
+  'canal-water': { color: '#263834', roughness: .22, envMapIntensity: .61 },
+  'canal-foam': { color: '#9aaea8', roughness: .38, envMapIntensity: .37 },
+  'satin-steel': { color: '#a1a9ab', roughness: .32, envMapIntensity: .50 },
   'library-stone': { color: '#e9ece8' },
   'pale-rooftop': { color: '#d0c7b5', roughness: .93 },
   'standing-seam': { color: '#bbc6c6', roughness: .47, envMapIntensity: .36 },
@@ -91,6 +100,11 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     ['hyedang', 'campus/hyedang-brick', false], ['tower', 'campus/tower-granite', false],
     ['campus-brick', 'campus/hyedang-brick', false],
     ['warm-brick', 'campus/hyedang-brick', false], ['library-stone', 'campus/beomjeong-granite', false],
+    ['engineering-brick', 'campus/engineering-brick', false], ['engineering-brick', 'campus/engineering-brick-normal', true],
+    ['dellsam-granite', 'campus/plaza-granite', false], ['dellsam-granite', 'campus/history-stone-normal', true],
+    ['dellsam-coping', 'campus/history-stone', false], ['dellsam-coping', 'campus/history-stone-normal', true],
+    ['channel-stone', 'campus/history-stone-normal', true], ['canal-water', 'campus/canal-ripple-normal', true],
+    ['canal-foam', 'campus/canal-ripple-normal', true],
     ['pale-rooftop', 'concrete_tiles_nor_gl', true],
     ['beomjeong-granite', 'campus/beomjeong-granite', false], ['plaza-granite', 'campus/plaza-granite', false],
     ['gate-pavers', 'campus/gate-pavers', false], [asphalt, 'campus/gate-asphalt', false],
@@ -102,7 +116,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
       const mat = material(key);
       if (normal) {
         mat.normalMap = texture;
-        mat.normalScale.setScalar(key === 'fountain-water' ? .19 : .49);
+        mat.normalScale.setScalar(key === 'fountain-water' ? .19 : key === 'canal-water' ? .32 : .49);
       } else {
         texture.colorSpace = THREE.SRGBColorSpace;
         mat.map = texture;
@@ -266,7 +280,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     addMesh(vertices, indices, color, uv);
   }
 
-  function cover(outline: MapPoint[], off: number, color: string) {
+  function cover(outline: MapPoint[], off: number, color: string, clearDellsam = false) {
     const vertices: number[] = [];
     const indices: number[] = [];
     const uv: number[] = [];
@@ -277,6 +291,10 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
         tile(a, ab, ca, depth - 1); tile(ab, b, bc, depth - 1); tile(ca, bc, c, depth - 1); tile(ab, bc, ca, depth - 1);
         return;
       }
+      if (clearDellsam && [a, b, c, [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3] as MapPoint].some(([x, z]) => {
+        const [along, across] = dellsam.project(x, z);
+        return along >= 0 && along <= dellsamLength && Math.abs(across) < 1.98;
+      })) return;
       const i = vertices.length / 3;
       for (const [x, z] of [a, c, b]) {
         vertices.push(x, campusHeight(x, z) + off, z);
@@ -289,13 +307,23 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     for (const [a, b, c] of triangulate(outline)) tile(outline[a], outline[b], outline[c], subdivisions);
     addMesh(vertices, indices, color, uv);
   }
+  const dellsamCourts = new Set([851449667, 851449726, 851449728]);
   for (const area of surveyedAreas) {
-    if (area.kind === 'paved') cover(area.outline, -.086, area.id === 837268905 ? 'gate-pavers' : brick);
+    const trailCourt = dellsamCourts.has(area.id);
+    if (area.kind === 'paved') cover(area.outline, -.086, trailCourt ? 'dellsam-granite' : area.id === 837268905 ? 'gate-pavers' : brick, trailCourt);
     if (area.kind === 'water') cover(area.outline, -.12, 'fountain-water');
     if (area.kind === 'pitch' && area.id !== stadiumArea.id && area.use !== 'tennis') cover(area.outline, -.09, '#63836a');
   }
 
-  for (const line of campusRoutes) {
+  const routes = campusRoutes.flatMap(line => {
+    if (line.id !== dellsamRouteId) return [line];
+    const along = ([x, z]: MapPoint) => dellsam.project(x, z)[0];
+    return [
+      { ...line, points: [...line.points.filter(p => along(p) > dellsamLength), dellsam.point(dellsamLength, 0)] },
+      { ...line, points: [dellsam.point(0, 0), ...line.points.filter(p => along(p) < 0)] },
+    ];
+  });
+  for (const line of routes) {
     if (line.points.length < 2) continue;
     const road = streetRoutes.has(line.kind);
     const street = road && line.width > 6;
@@ -381,6 +409,13 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
         district.add(asset);
       });
     },
+  });
+  loadCampusModel('campus/dankook-history', asset => {
+    asset.name = 'DanKook History Museum and Concert Hall';
+    const [x, z] = historyForecourt.point(0, 0);
+    asset.position.set(x, historyBase, z);
+    asset.rotation.y = historyForecourt.yaw;
+    district.add(asset);
   });
 
   // The actual approach has an open intersection and a freestanding split granite tower.
@@ -543,7 +578,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
       district.add(instance);
     }
   });
-  ribbon([[97, -311], [107, -321], [112, -327], [115.7, -332], [121.5, -333], [129, -338], [137, -347]], 2.25, -.007, '#487f83');
+  modelCampusCloseups({ part, sign, cover, ribbon, mesh: addMesh });
 
   cover(circle(plaza.x, plaza.z, 24.9), -.058, '#ccbba7');
   for (const [i, radius] of [5.3, 8.9, 13.1, 17.2, 21.6, 24.7].entries()) {
@@ -648,7 +683,8 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   }
-  const plants: CampusPlant[] = [];
+  const plants: CampusPlant[] = plantCampusCloseups().filter(({ x, z }) =>
+    !outdoorColliders.some(shape => intersectsFootprint(x, z, .75, shape)));
   const frontPines: [number, number, number][] = [
     [36, -65, 1.42], [54, -89, 1.19], [70, -102, 1.12], [74, -117, 1.03], [67, -143, 1.19],
     [32, -26, 1.18], [48, -33, 1.33], [59, -43, 1.01], [34, -42, .97], [50, -19, 1.18], [73, -48, 1.13],
@@ -691,9 +727,12 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     }
   }
   const noTrees = surveyedAreas.filter(area => ['pitch', 'paved', 'water', 'parking'].includes(area.kind));
-  const blocksPlant = (x: number, z: number, clearance: number) =>
-    outdoorColliders.some(shape => intersectsFootprint(x, z, clearance, shape)) ||
-    noTrees.some(area => inBounds(x, z, area) && pointInPolygon(x, z, area.outline));
+  function blocksPlant(x: number, z: number, clearance: number) {
+    const [u, v] = historyForecourt.project(x, z);
+    const onHistorySteps = u > 1.1 && u < 35.6 && v > -14.4 && v < -.05;
+    return onHistorySteps || outdoorColliders.some(shape => intersectsFootprint(x, z, clearance, shape)) ||
+      noTrees.some(area => inBounds(x, z, area) && pointInPolygon(x, z, area.outline));
+  }
   function nearRoute(x: number, z: number, clearance = 0) {
     const bin = sectionBins.get(`${Math.floor(x / grid)},${Math.floor(z / grid)}`);
     return bin?.some(s => distanceToSegment(x, z, s.a, s.b) < s.width + clearance) ?? false;
@@ -714,7 +753,9 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
         const pz = z + (bx - ax) / distance * offset;
         if (previous && Math.hypot(px - previous[0], pz - previous[1]) < 7.5) continue;
         if (Math.hypot(px - tower.x, pz - tower.z) < 15 || nearRoute(px, pz) || blocksPlant(px, pz, 1.8)) continue;
-        const style = flowerAvenues.has(route.id) && (i + side) % 4 !== 0 ? 'cherry' : 'broadleaf';
+        const [u, v] = historyForecourt.project(px, pz);
+        const historyApproach = u > -34 && u < 85 && v > -26 && v < 15;
+        const style = !historyApproach && flowerAvenues.has(route.id) && (i + side) % 4 !== 0 ? 'cherry' : 'broadleaf';
         plants.push({ x: px, z: pz, style, scale: .77 + rand() * .26, variant: i + (side === 1 ? 13 : 1) });
         previous = [px, pz];
       }

@@ -140,7 +140,8 @@ export function mountCampusTour(
   }
 
   function setProjection() {
-    const nominal = stopIndex === campusOverview ? 40 : stopIndex === centralView ? 42 : stopIndex === entranceView ? 39 : 46;
+    const nominal = stopIndex === campusOverview ? 40 : stopIndex === centralView ? 42 :
+      stopIndex === entranceView ? 39 : tourStops[stopIndex]?.aerial?.fov ?? 46;
     if (mode === 'ground') {
       camera.fov = 65;
     } else if (stopIndex === campusOverview) {
@@ -190,8 +191,9 @@ export function mountCampusTour(
     } else {
       const { look: [x, z], aerial } = tourStops[index];
       const y = campusHeight(x, z);
-      orbit.target.set(x, y + 11, -z);
-      const [cx, cy, cz] = aerial ?? [x - 85, y + 94, z + 139];
+      const [fx, fy, fz] = aerial?.focus ?? [x, y + 11, z];
+      orbit.target.set(fx, fy, -fz);
+      const [cx, cy, cz] = aerial?.position ?? [x - 85, y + 94, z + 139];
       camera.position.set(cx, cy, -cz);
     }
     if (orbit.enabled) orbit.update();
@@ -221,14 +223,15 @@ export function mountCampusTour(
     const wide = aerial && stopIndex === campusOverview;
     const entrance = aerial && stopIndex === entranceView;
     const central = aerial && stopIndex === centralView;
-    const sector = wide ? 185 : central ? 110 : entrance ? 54 : aerial ? 115 : 35;
+    const closeup = aerial && tourStops[stopIndex]?.aerial?.fov !== undefined;
+    const sector = wide ? 185 : central ? 110 : entrance ? 54 : closeup ? 36 : aerial ? 115 : 35;
     const x = Math.round(focus.x / sector) * sector;
     const z = Math.round((aerial ? -focus.z : focus.z) / sector) * sector;
     const key = `${mode}/${stopIndex}/${x}/${z}`;
     if (key === shadowKey) return;
     shadowKey = key;
     const base = campusHeight(x, z);
-    const extent = wide ? 689 : central ? 420 : entrance ? 134 : aerial ? 149 : 54;
+    const extent = wide ? 689 : central ? 420 : entrance ? 134 : closeup ? 102 : aerial ? 149 : 54;
     sun.position.set(x + extent * .64, base + extent * 1.34, -z - extent * .79);
     sun.target.position.set(x, base, -z);
     Object.assign(sun.shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent, near: 1, far: extent * 4.2 });

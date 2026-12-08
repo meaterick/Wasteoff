@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { campusBuildings, campusHeight, pointInPolygon, type MapPoint } from './campusLayout';
+import { campusBuildings, campusHeight, concertHallId, historyHallId, pointInPolygon, type MapPoint } from './campusLayout';
 
 type Building = typeof campusBuildings[number];
 export type Vector = [number, number, number];
@@ -29,7 +29,7 @@ const profiles: Record<Building['style'], Profile> = {
   glass: { wall: '#a4b1ae', foundation: '#869391', roof: 'pale-rooftop', trim: '#c2c8bc', glass: 'glazing-blue', bay: 2.60, rows: 'ribbon' },
   apartment: { wall: '#d2cabb', foundation: '#b4ada0', roof: '#676864', trim: '#b5aa99', glass: '#537478', bay: 3.1 },
   retail: { wall: '#aeb2a8', foundation: '#898f84', roof: '#575f5b', trim: '#bbc5be', glass: '#47746c', bay: 3.45, lowerFloors: 1, rows: 'ribbon' },
-  engineering: { wall: 'warm-brick', foundation: '#b6a690', roof: 'pale-rooftop', trim: '#cdbda5', glass: 'glazing-green', bay: 3.12, lowerFloors: 1, rows: 'studios' },
+  engineering: { wall: 'engineering-brick', foundation: '#aaa394', roof: 'pale-rooftop', trim: '#beb3a4', glass: 'glazing-green', bay: 3.26, lowerFloors: 1, rows: 'studios' },
   social: { wall: 'campus-brick', foundation: '#b8aa98', roof: 'pale-rooftop', trim: '#d1c3b2', glass: 'glazing-green', bay: 3.33, rows: 'studios' },
   parking: { wall: '#6c716b', foundation: '#999a90', roof: 'pale-rooftop', trim: '#babbaf', glass: '#46504c', bay: 4.8 },
   dormitory: { wall: 'warm-brick', foundation: '#c1b7a3', roof: 'pale-rooftop', trim: '#ddd4b9', glass: 'glazing-green', bay: 2.75 },
@@ -104,7 +104,7 @@ function roofDeck(scene: CampusScene, building: Building, face: Edge, cap: numbe
 
 export function modelCampusBuildings(scene: CampusScene) {
   for (const building of campusBuildings) {
-    if (building.style === 'grandstand') continue;
+    if (building.style === 'grandstand' || building.id === historyHallId || building.id === concertHallId) continue;
     const ring = orderedRing(building.outline);
     const profile = profiles[building.style];
     const sides = edges(ring);
@@ -156,7 +156,7 @@ export function modelCampusBuildings(scene: CampusScene) {
           }
           continue;
         }
-        if (profile.rows === 'studios' && floor > 0) {
+        if (profile.rows === 'studios' && building.style !== 'engineering' && floor > 0) {
           box(move(face, 0, .24, level - floorH * .39), [face.length + .09, .27, .58], profile.trim, face.yaw);
           box(move(face, 0, .20, level + floorH * .34), [face.length, .12, .35], '#b4a08d', face.yaw);
         }
@@ -164,13 +164,18 @@ export function modelCampusBuildings(scene: CampusScene) {
           const along = (b - (bays - 1) / 2) * spacing;
           if (floor === 0 && Math.abs(along) < portion) continue;
           const tall = profile.rows === 'vertical' || (building.style === 'library' && floor > 1);
-          const width = spacing * (tall ? .47 : profile.rows === 'studios' ? .73 : .58);
+          const width = spacing * (tall ? .47 : building.style === 'engineering' ? .57 : profile.rows === 'studios' ? .73 : .58);
           const height = floorH * (tall ? .65 : .48);
           const pale = (b * 17 + floor * 13 + building.id) % 21 < 3;
           box(move(face, along, .103, level), [width + .20, height + .18, .19], '#4f514a', face.yaw);
           box(move(face, along, .198, level), [width, height, .062], pale ? 'glazing-shaded' : profile.glass, face.yaw);
           box(move(face, along, .239, level - height * .15), [width, .053, .077], '#87938c', face.yaw);
-          if (profile.rows === 'studios') box(move(face, along, .241, level), [.062, height, .078], '#737f77', face.yaw);
+          if (profile.rows === 'studios') {
+            box(move(face, along, .241, level), [.062, height, .078], '#737f77', face.yaw);
+            if (building.style === 'engineering') {
+              box(move(face, along, .28, level + height / 2 + .077), [width + .26, .145, .51], '#9b8879', face.yaw);
+            }
+          }
           box(move(face, along, .25, level - height / 2 - .07), [width + .22, .115, .31], profile.trim, face.yaw);
         }
         if (building.style === 'apartment' || building.style === 'union' && floor < 2) {
