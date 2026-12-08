@@ -1,7 +1,7 @@
 import type { CampusScene, Vector } from './campusArchitecture';
 import {
   campusHeight, dellsam, dellsamChannel, dellsamDeck, dellsamHalfWidth, dellsamSections,
-  historyBase, historyForecourt, libraryBase, libraryForecourt, librarySteps, type MapPoint,
+  historyBase, historyForecourt, libraryBase, libraryForecourt, libraryPlanter, librarySteps, type MapPoint,
 } from './campusLayout';
 import type { CampusPlant } from './campusTrees';
 
@@ -154,11 +154,18 @@ function libraryCourtyard(scene: Scene) {
     box((left + right) / 2, center, top - .11, [right - left, .22, tread + .027], granite);
     box((left + right) / 2, center - tread / 2 + .067, top + .003, [right - left - .09, .012, .026], 'stone-kerb');
   }
-  for (const u of [-11.96, -2.1]) box(u, -6.9, ground + .62, [.24, 1.32, 5.93], stone);
-  for (const v of [-9.85, -3.96]) box(-7.03, v, ground + .62, [10.1, 1.32, .24], stone);
-  box(-7.03, -6.95, ground + 1.10, [9.63, .26, 5.58], '#6a754e');
-  for (const u of [-11.96, -2.1]) box(u, -6.9, ground + 1.31, [.34, .10, 5.99], granite);
-  for (const v of [-9.85, -3.96]) box(-7.03, v, ground + 1.31, [10.2, .10, .34], granite);
+  const planter = libraryPlanter;
+  const centerX = (planter.left + planter.right) / 2, centerZ = (planter.front + planter.back) / 2;
+  const planterWidth = planter.right - planter.left, planterDepth = planter.back - planter.front;
+  for (const u of [planter.left, planter.right]) {
+    box(u, centerZ, ground + .62, [.24, 1.32, planterDepth + .20], stone);
+    box(u, centerZ, ground + 1.31, [.34, .10, planterDepth + .24], granite);
+  }
+  for (const v of [planter.front, planter.back]) {
+    box(centerX, v, ground + .62, [planterWidth + .23, 1.32, .24], stone);
+    box(centerX, v, ground + 1.31, [planterWidth + .31, .10, .34], granite);
+  }
+  box(centerX, centerZ, ground + 1.10, [planterWidth - .16, .26, planterDepth - .17], '#6a754e');
   box(11.58, -7.95, ground + .64, [.26, 1.34, 4.83], stone);
   box(11.58, -7.95, ground + 1.34, [.35, .10, 4.87], granite);
 }
@@ -176,6 +183,6 @@ export function plantCampusCloseups(): CampusPlant[] {
     [36.5, -8.75, .91], [38.2, 9.4, .83], [47.2, 8.55, .92], [50.2, -8.65, 1.08], [58.1, 8.05, .78],
     [69.4, 7.95, 1.06], [75.1, -8.2, 1.12], [84.4, -8.1, .79], [95.2, 9.1, .99],
   ].map(([u, v, scale], i) => plant(...dellsam.point(u, v), scale, i % 4 === 2 ? 'pine' : 'broadleaf', i + 87));
-  const garden = [-10.2, -7.0, -3.8].map((u, i) => ({ ...plant(...libraryForecourt.point(u, -7.55), .87 + i * .12, 'pine', i + 203), base: libraryBase - .065 }));
+  const garden = [-10.6, -8.0, -5.15].map((u, i) => ({ ...plant(...libraryForecourt.point(u, -7.55), .87 + i * .12, 'pine', i + 203), base: libraryBase - .065 }));
   return [...history, ...canal, ...garden];
 }

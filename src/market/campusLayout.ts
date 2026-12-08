@@ -214,8 +214,12 @@ const dellsamGrade = surveyElevation(...dellsam.point(0, 0));
 export const historyBase = historyGrade - survey.elevation.originAltitude;
 const libraryGrade = surveyElevation(...libraryForecourt.point(0, -13)) + 1.28;
 export const libraryBase = libraryGrade - survey.elevation.originAltitude;
-export const librarySteps = { outer: -10.2, inner: -5.88, rise: 1.28, count: 9, left: -2.0, right: 11.5 };
-const libraryBed: MapPoint[] = [[-11.95, -9.8], [-2.13, -9.8], [-2.13, -3.98], [-11.95, -3.98]].map(([u, v]) => libraryForecourt.point(u, v));
+export const librarySteps = { outer: -10.2, inner: -5.88, rise: 1.28, count: 9, left: -3.86, right: 11.5 };
+export const libraryPlanter = { left: -11.96, right: -4.0, front: -9.85, back: -3.96 };
+const libraryBed: MapPoint[] = [
+  [libraryPlanter.left - .12, libraryPlanter.front - .12], [libraryPlanter.right + .12, libraryPlanter.front - .12],
+  [libraryPlanter.right + .12, libraryPlanter.back + .12], [libraryPlanter.left - .12, libraryPlanter.back + .12],
+].map(([u, v]) => libraryForecourt.point(u, v));
 
 export function dellsamDeck(t: number) {
   const climb = dellsamSections.reduce((rise, section) =>
