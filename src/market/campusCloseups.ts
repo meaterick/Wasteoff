@@ -1,8 +1,8 @@
 import type { CampusScene, Vector } from './campusArchitecture';
 import {
-  campusHeight, dellsam, dellsamChannel, dellsamDeck, dellsamHalfWidth, dellsamSections,
+  campusHeight, dellsam, dellsamDeck, dellsamSections,
   historyBase, historyForecourt, hyedangBase, hyedangCourt, hyedangForecourt, hyedangPodium, hyedangStairs,
-  libraryBase, libraryForecourt, libraryPlanter, librarySteps, type MapPoint,
+  libraryBase, libraryCourt, libraryForecourt, libraryPlanter, libraryPorch, librarySteps, type MapPoint,
 } from './campusLayout';
 import type { CampusPlant } from './campusTrees';
 
@@ -30,72 +30,72 @@ function modelDellsam(scene: Scene) {
     scene.mesh(verts.flat(), flip ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3], finish,
       [0, a[1] / 2.5, 0, base / 2.5, length, base / 2.5, length, b[1] / 2.5]);
   }
-  const shoulder = (t: number) => dellsamHalfWidth + .48 * Math.max(0, 1 - Math.abs(t - 9.4) / 9.4);
-  const edge = (t: number, side: number) => {
-    const { center, width } = dellsamChannel(t);
-    return center + side * width;
-  };
   for (const section of dellsamSections) {
-    const sections = section.steps || Math.ceil((section.end - section.start) / .48);
-    for (let i = 0; i < sections; i++) {
-      const a = section.start + (section.end - section.start) * i / sections;
-      const b = section.start + (section.end - section.start) * (i + 1) / sections;
+    const treads = section.steps || Math.ceil((section.end - section.start) / 1.0);
+    for (let i = 0; i < treads; i++) {
+      const a = section.start + (section.end - section.start) * i / treads;
+      const b = section.start + (section.end - section.start) * (i + 1) / treads;
+      const mid = (a + b) / 2;
       const ha = dellsamDeck(section.steps ? b : a);
       const hb = dellsamDeck(b);
-      const widthA = shoulder(a), widthB = shoulder(b);
-      const edgeA = [edge(a, -1), edge(a, 1)], edgeB = [edge(b, -1), edge(b, 1)];
-      for (const side of [-1, 1]) {
-        const j = side === -1 ? 0 : 1;
-        const lipA = edgeA[j], lipB = edgeB[j];
-        const left = side === -1 ? [-widthA, -widthB] : [lipA + .23, lipB + .23];
-        const right = side === -1 ? [lipA - .23, lipB - .23] : [widthA, widthB];
-        top(granite, [point(a, left[0], ha), point(b, left[1], hb), point(b, right[1], hb), point(a, right[0], ha)]);
+      const from = dellsam.crossSection(a), to = dellsam.crossSection(b);
+      const cross = dellsam.crossSection(mid);
+      const cut = cross.water && !cross.bridge;
+      const ranges = cut ? [
+        [from.left, from.center - from.width - .26, to.left, to.center - to.width - .26],
+        [from.center + from.width + .26, from.right, to.center + to.width + .26, to.right],
+      ] : [[from.left, from.right, to.left, to.right]];
+      for (const [leftA, rightA, leftB, rightB] of ranges) {
+        top(granite, [point(a, leftA, ha), point(b, leftB, hb), point(b, rightB, hb), point(a, rightA, ha)]);
         if (section.steps) {
-          wall(stone, point(a, right[0], ha), point(a, left[0], ha), dellsamDeck(a) - .05, true);
-          top(stone, [point(a, left[0] + .03, ha + .008), point(a + .057, left[0] + .03, ha + .008),
-            point(a + .057, right[0] - .03, ha + .008), point(a, right[0] - .03, ha + .008)]);
+          wall(stone, point(a, rightA, ha), point(a, leftA, ha), dellsamDeck(a) - .036, true);
+          const head = a + Math.min(.061, (b - a) / 3);
+          top(stone, [point(a, leftA + .028, ha + .006), point(head, leftA + .028, ha + .006),
+            point(head, rightA - .028, ha + .006), point(a, rightA - .028, ha + .006)]);
         }
-        const outer = [point(a, side * widthA, ha + .015), point(b, side * widthB, hb + .015)] as const;
-        wall(stone, outer[0], outer[1], Math.min(ha, hb) - .40, side < 0);
-        const low = [lipA + side * .26, lipB + side * .26];
-        const lowA = Math.min(lipA, low[0]), lowB = Math.min(lipB, low[1]);
-        const highA = Math.max(lipA, low[0]), highB = Math.max(lipB, low[1]);
-        top(coping, [point(a, lowA, ha + .033), point(b, lowB, hb + .033),
-          point(b, highB, hb + .033), point(a, highA, ha + .033)]);
-        wall(coping, point(a, lipA, ha + .033), point(b, lipB, hb + .033), Math.min(ha, hb) - .37, side > 0);
+      }
+      for (const side of [-1, 1]) {
+        const sideA = side < 0 ? from.left : from.right, sideB = side < 0 ? to.left : to.right;
+        const rim = section.steps ? .31 : .13;
+        const capA = point(a, sideA, ha + rim), capB = point(b, sideB, hb + rim);
+        wall(stone, capA, capB, Math.min(ha, hb) - .52, side < 0);
+        wall(stone, point(a, sideA - side * .24, ha + rim), point(b, sideB - side * .24, hb + rim),
+          Math.min(ha, hb) - .025, side > 0);
+        top(stone, side < 0 ? [capA, capB, point(b, sideB + .24, hb + rim), point(a, sideA + .24, ha + rim)] :
+          [point(a, sideA - .24, ha + rim), point(b, sideB - .24, hb + rim), capB, capA]);
+      }
+      if (!cut) continue;
+      const leftA = from.center - from.width, rightA = from.center + from.width;
+      const leftB = to.center - to.width, rightB = to.center + to.width;
+      top('canal-water', [point(a, leftA, ha - .18), point(b, leftB, hb - .18), point(b, rightB, hb - .18), point(a, rightA, ha - .18)]);
+      for (const [edgeA, edgeB, side] of [[leftA, leftB, -1], [rightA, rightB, 1]]) {
+        const outerA = edgeA + side * .26, outerB = edgeB + side * .26;
+        top(coping, [point(a, Math.min(edgeA, outerA), ha + .025), point(b, Math.min(edgeB, outerB), hb + .025),
+          point(b, Math.max(edgeB, outerB), hb + .025), point(a, Math.max(edgeA, outerA), ha + .025)]);
+        wall(coping, point(a, edgeA, ha + .025), point(b, edgeB, hb + .025), Math.min(ha, hb) - .36, side > 0);
       }
       if (section.steps) {
-        const prev = dellsamDeck(a) - .21;
-        const foam = section.steps > 0 && i % 3 === 1;
-        top('canal-water', [point(a, edgeA[0], ha - .22), point(b, edgeB[0], hb - .22),
-          point(b, edgeB[1], hb - .22), point(a, edgeA[1], ha - .22)]);
-        wall(foam ? 'canal-foam' : coping, point(a, edgeA[1], ha - .19), point(a, edgeA[0], ha - .19), prev, true);
-      } else {
-        top('canal-water', [point(a, edgeA[0], ha - .202), point(b, edgeB[0], hb - .202), point(b, edgeB[1], hb - .202), point(a, edgeA[1], ha - .202)]);
+        wall(i % 3 === 1 ? 'canal-foam' : coping, point(a, rightA, ha - .16), point(a, leftA, ha - .16), dellsamDeck(a) - .21, true);
+        for (const offset of [-.64, -.32, 0, .32, .64]) {
+          scene.part('box', point(mid, cross.center + offset * cross.width, ha - .137),
+            [.125, .115, .136], i % 3 === 1 ? '#7f8882' : coping, dellsam.yaw);
+        }
       }
     }
   }
 
-  // Low stone aprons and thin railings leave two continuous walking shoulders.
-  for (const section of dellsamSections.filter(item => item.steps)) {
-    const length = section.end - section.start;
-    const y0 = dellsamDeck(section.start), y1 = dellsamDeck(section.end);
-    for (const side of [-1, 1]) {
-      const across = side * (dellsamHalfWidth - .20);
-      for (let i = 0; i <= 3; i++) {
-        const s = section.start + i * length / 3;
-        scene.part('column', point(s, across, dellsamDeck(s) + .49), [.034, 1.01, .034], '#7b8989');
-      }
-      const a = point(section.start, across, y0 + .93), b = point(section.end, across, y1 + .93);
-      const aw = point(section.start, across - .024, y0 + .96), bw = point(section.end, across - .024, y1 + .96);
-      top('satin-steel', [aw, bw, b, a]);
-      const lowA = point(section.start, across, y0 + .904), lowB = point(section.end, across, y1 + .904);
-      scene.mesh([a, lowA, lowB, b].flat(), side < 0 ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3], 'satin-steel',
-        [0, 1, 0, 0, 1, 0, 1, 1]);
-    }
+  for (const distance of [dellsam.junction + 15, dellsam.junction + 34, dellsam.junction + 72, dellsam.junction + 104,
+    dellsam.junction + 125, dellsam.junction + 171, dellsam.junction + 221, dellsam.top - 9]) {
+    const border = dellsam.crossSection(distance).right - .44;
+    const floor = dellsamDeck(distance);
+    scene.part('column', point(distance, border, floor + 2.05), [.052, 4.1, .052], 'satin-steel');
+    scene.part('column', point(distance, border, floor + .18), [.104, .36, .104], '#a19986');
+    scene.part('cone', point(distance, border, floor + 4.1), [.25, .29, .25], '#bdbcb1');
   }
-  const [x, z] = dellsam.point(5.5, 7.0);
-  scene.sign('들샘길', [x, campusHeight(x, z) + 1.24, z], 2.65, .47, dellsam.yaw);
+  const marker = dellsam.junction + 2.1, edge = dellsam.crossSection(marker).left + .28;
+  const base = dellsamDeck(marker);
+  for (const s of [marker - .81, marker + .81]) scene.part('column', point(s, edge, base + .6), [.045, 1.2, .045], '#687679');
+  scene.sign('들샘길', point(marker, edge + .044, base + 1.22), 2.13, .42, dellsam.yaw);
 }
 
 function historyCourtyard(scene: Scene) {
@@ -160,23 +160,25 @@ function hyedangCourtyard(scene: Scene) {
 
 function libraryCourtyard(scene: Scene) {
   const { point, yaw } = libraryForecourt;
-  const { left, right, outer, inner, rise, count } = librarySteps;
-  const ground = libraryBase - rise;
+  const { left, right, outer, landing, rise, count } = librarySteps;
+  const ground = libraryBase - rise - libraryPorch.rise;
   const rectangle = (a: number, b: number, c: number, d: number): MapPoint[] =>
     [point(a, c), point(b, c), point(b, d), point(a, d)];
   const box = (u: number, v: number, y: number, size: Vector, finish: string) => {
     const [x, z] = point(u, v);
     scene.part('box', [x, y, z], size, finish, yaw);
   };
-  scene.cover(rectangle(-12.1, 12.1, -25.9, outer + .1), .011, 'library-pavers');
+  scene.cover(rectangle(libraryCourt.left, libraryCourt.right, libraryCourt.front, outer + .02), .011, 'library-pavers');
   for (let u = -11.6; u < 12; u += 4.65) {
-    scene.ribbon([point(u, -25.9), point(u, outer)], .24, .027, 'stone-kerb');
+    scene.ribbon([point(u, libraryCourt.front), point(u, outer)], .24, .027, 'stone-kerb');
   }
-  for (let v = -12.5; v > -25.9; v -= 4.36) {
+  for (let v = outer - 1.4; v > libraryCourt.front; v -= 4.36) {
     scene.ribbon([point(-12.1, v), point(12.1, v)], .27, .033, 'stone-kerb');
   }
-  scene.cover(rectangle(-12.1, 11.5, inner + .01, -.03), .013, granite);
-  const tread = (inner - outer) / count, riser = rise / count;
+  scene.cover(rectangle(-12.1, right, landing - .011, libraryPorch.outer), .013, granite);
+  scene.cover(rectangle(-12.1, libraryPorch.left, libraryPorch.outer, -.03), .013, granite);
+  scene.cover(rectangle(libraryPorch.right, right, libraryPorch.outer, -.03), .013, granite);
+  const tread = (landing - outer) / count, riser = rise / count;
   for (let i = 0; i < count; i++) {
     const top = ground + riser * (i + 1);
     const center = outer + tread * (i + .5);
@@ -197,6 +199,10 @@ function libraryCourtyard(scene: Scene) {
   box(centerX, centerZ, ground + 1.10, [planterWidth - .16, .26, planterDepth - .17], '#6a754e');
   box(11.58, -7.95, ground + .64, [.26, 1.34, 4.83], stone);
   box(11.58, -7.95, ground + 1.34, [.35, .10, 4.87], granite);
+  const [sx, sz] = point(0, -6.12);
+  scene.sign('퇴계기념중앙도서관', [sx, libraryBase + 2.91, sz], 3.85, .31, yaw + Math.PI, '#56676c');
+  const [fx, fz] = point(2.43, -6.12);
+  scene.sign('3F', [fx, libraryBase + 2.91, fz], .43, .31, yaw + Math.PI, '#2d526c');
 }
 
 export function plantCampusCloseups(): CampusPlant[] {
@@ -211,8 +217,9 @@ export function plantCampusCloseups(): CampusPlant[] {
     [3, -8.2, .85], [8.8, 8.8, 1.14], [13.4, -8.3, .92], [19.2, 8.65, .76], [26.5, 9.3, 1.02],
     [36.5, -8.75, .91], [38.2, 9.4, .83], [47.2, 8.55, .92], [50.2, -8.65, 1.08], [58.1, 8.05, .78],
     [69.4, 7.95, 1.06], [75.1, -8.2, 1.12], [84.4, -8.1, .79], [95.2, 9.1, .99],
-  ].map(([u, v, scale], i) => plant(...dellsam.point(u, v), scale, i % 4 === 2 ? 'pine' : 'broadleaf', i + 87));
-  const garden = [-10.6, -8.0, -5.15].map((u, i) => ({ ...plant(...libraryForecourt.point(u, -7.55), .87 + i * .12, 'pine', i + 203), base: libraryBase - .065 }));
+  ].map(([u, v, scale], i) => plant(...dellsam.point(dellsam.junction + u * 2.74, v), scale, i % 4 === 2 ? 'pine' : 'broadleaf', i + 87));
+  const garden = [-10.6, -8.0, -5.15].map((u, i) => ({ ...plant(...libraryForecourt.point(u, -7.55), .87 + i * .12, 'pine', i + 203),
+    base: libraryBase - libraryPorch.rise - .065 }));
   const hyedang = [[3.7, 4.8, .54], [6.8, 4.5, .33], [82.3, 5.85, .62], [85.5, 8.25, .43], [6.0, 36.7, .88], [82.8, 36.2, .84]]
     .map(([u, v, scale], i) => plant(...hyedangForecourt.point(u, v), scale, i < 4 ? 'shrub' : 'broadleaf', i + 251));
   return [...history, ...canal, ...garden, ...hyedang];

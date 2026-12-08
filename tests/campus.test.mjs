@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  campusBounds, campusBuildings, campusHeight, campusRoutes, canWalkCampus, dellsam, dellsamDeck, dorm, gate,
+  campusBounds, campusBuildings, campusHeight, campusRoutes, canWalkCampus, dellsam, dellsamDeck, dellsamLength, dellsamSections, dorm, gate,
   historyBase, historyForecourt, horizonBounds, pointInPolygon,
   hyedangBase, hyedangForecourt, hyedangPodium, hyedangStairs,
+  libraryBase, libraryForecourt, libraryPorch, librarySteps,
   surveyElevation, tower, waterfallPool,
 } from '../src/market/campusLayout.ts';
 import { canStand, homePose, room, walk } from '../src/market/layout.ts';
@@ -61,19 +62,43 @@ test('the tour links the entrance and campus landmark courtyards', () => {
   assert.deepEqual([...targets], []);
 });
 
-test('walking follows the new landmark stairs and preserves both banks of the Dellsam canal', () => {
-  for (const distance of [14, 23, 40, 67, 88, 102]) {
-    assert.equal(canWalkCampus(...dellsam.point(distance, 0)), false);
-    for (const side of [-3.8, 3.8]) {
-      const bank = dellsam.point(distance, side);
-      assert.equal(canWalkCampus(...bank), true);
-      assert.ok(Math.abs(campusHeight(...bank) - dellsamDeck(distance)) < .001);
+test('Dellsam follows both surveyed ways, with passable banks and dry crossings between them', () => {
+  assert.deepEqual(dellsam.point(0, 0), [-25.7, -193.3]);
+  const top = dellsam.point(dellsamLength, 0);
+  assert.ok(Math.hypot(top[0] - 226, top[1] + 441.5) < .01);
+  assert.ok(Math.abs(dellsamLength - 353.516) < .01);
+  assert.ok(dellsam.junction > 65 && dellsam.junction < 67);
+  assert.equal(dellsamSections.reduce((count, segment) => count + segment.steps, 0), 219);
+  assert.ok(dellsamDeck(dellsamLength) - dellsamDeck(0) > 40);
+  const foot = dellsam.junction;
+  for (let station = foot + 1; station < dellsam.top - 1; station += .5) {
+    const { left, right, center, water, bridge } = dellsam.crossSection(station);
+    for (const offset of [left + 1.2, right - 1.2]) {
+      const at = dellsam.point(station, offset);
+      assert.equal(canWalkCampus(...at), true, `bank at ${station.toFixed(1)}m`);
+      assert.ok(Math.abs(campusHeight(...at) - dellsamDeck(station)) < .13);
     }
+    if (water) assert.equal(canWalkCampus(...dellsam.point(station, center)), bridge, `water at ${station.toFixed(1)}m`);
   }
+});
+
+test('walking follows the History Hall stairs', () => {
   const approach = historyForecourt.point(19, -5);
   assert.equal(canWalkCampus(...approach), true);
   assert.ok(campusHeight(...approach) > historyBase + 1.3);
   assert.equal(canWalkCampus(...historyForecourt.point(19, 5)), false);
+});
+
+test('both library entry flights meet the modeled third-floor threshold', () => {
+  const at = v => libraryForecourt.point(1.0, v);
+  const lower = campusHeight(...at(librarySteps.outer));
+  const landing = campusHeight(...at((librarySteps.landing + libraryPorch.outer) / 2));
+  const entrance = campusHeight(...at(libraryPorch.inner + .4));
+  assert.ok(Math.abs(landing - lower - librarySteps.rise) < .002);
+  assert.ok(Math.abs(entrance - landing - libraryPorch.rise) < .002);
+  assert.ok(Math.abs(entrance - libraryBase) < .002);
+  assert.equal(canWalkCampus(...at(libraryPorch.inner + .4)), true);
+  assert.equal(canWalkCampus(...at(.3)), false);
 });
 
 test('Hyedang forecourt connects to both modeled flights and keeps the railings solid', () => {

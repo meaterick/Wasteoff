@@ -9,7 +9,8 @@ import { addForestCanopy } from './campusForest';
 import { modelCampusCloseups, plantCampusCloseups } from './campusCloseups';
 import {
   administrationFountain as fountain, bear, campusAreas, campusBenches, campusBounds, campusHeight, campusMarkers, campusOutline, campusRoutes, gate,
-  dellsam, dellsamChannel, dellsamDeck, dellsamLength, dellsamRouteId, historyBase, historyForecourt, hyedangBase, hyedangCourt, hyedangForecourt,
+  dellsam, dellsamDeck, dellsamRouteId, onDellsamDeck, historyBase, historyForecourt, hyedangBase, hyedangCourt, hyedangForecourt,
+  libraryBase, libraryForecourt,
   intersectsFootprint, outdoorColliders, park, plaza, pointInPolygon, stadiumArea, tower, waterfallPool, distanceToSegment, extents, type MapPoint,
 } from './campusLayout';
 import { canvasMap } from './textures';
@@ -30,7 +31,6 @@ const facadeMaterials: Record<string, { color: string; roughness?: number; envMa
   'canal-water': { color: '#263834', roughness: .22, envMapIntensity: .61 },
   'canal-foam': { color: '#9aaea8', roughness: .38, envMapIntensity: .37 },
   'satin-steel': { color: '#a1a9ab', roughness: .32, envMapIntensity: .50 },
-  'library-stone': { color: '#e9ece8' },
   'pale-rooftop': { color: '#d0c7b5', roughness: .93 },
   'standing-seam': { color: '#bbc6c6', roughness: .47, envMapIntensity: .36 },
   'glazing-blue': { color: '#344f57', roughness: .27, envMapIntensity: .67 },
@@ -38,7 +38,6 @@ const facadeMaterials: Record<string, { color: string; roughness?: number; envMa
   'glazing-dark': { color: '#263535', roughness: .28, envMapIntensity: .50 },
   'glazing-shaded': { color: '#6f8278', roughness: .52, envMapIntensity: .30 },
   'glazing-clear': { color: '#42605e', roughness: .20, envMapIntensity: .95 },
-  'canopy-glass': { color: '#7c9d9c', roughness: .22, envMapIntensity: .78, opacity: .71 },
   'window-aluminum': { color: '#667472', roughness: .34, envMapIntensity: .51, metalness: .48 },
   tower: { color: '#c6bdad' },
   'beomjeong-granite': { color: '#ffffff' },
@@ -112,7 +111,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
   for (const [key, file, normal] of [
     ['tower', 'campus/tower-granite', false],
     ['campus-brick', 'campus/hyedang-brick', false],
-    ['warm-brick', 'campus/hyedang-brick', false], ['library-stone', 'campus/beomjeong-granite', false],
+    ['warm-brick', 'campus/hyedang-brick', false],
     ['engineering-brick', 'campus/engineering-brick', false], ['engineering-brick', 'campus/engineering-brick-normal', true],
     ['dellsam-granite', 'campus/plaza-granite', false], ['dellsam-granite', 'campus/history-stone-normal', true],
     ['dellsam-coping', 'campus/history-stone', false], ['dellsam-coping', 'campus/history-stone-normal', true],
@@ -355,10 +354,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
         tile(a, ab, ca, depth - 1); tile(ab, b, bc, depth - 1); tile(ca, bc, c, depth - 1); tile(ab, bc, ca, depth - 1);
         return;
       }
-      if (clearDellsam && [a, b, c, [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3] as MapPoint].some(([x, z]) => {
-        const [along, across] = dellsam.project(x, z);
-        return along >= 0 && along <= dellsamLength && Math.abs(across) < 1.98;
-      })) return;
+      if (clearDellsam && onDellsamDeck((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, .42)) return;
       const i = vertices.length / 3;
       for (const [x, z] of [a, c, b]) {
         vertices.push(x, campusHeight(x, z) + off, z);
@@ -368,7 +364,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
       indices.push(i, i + 1, i + 2);
     }
     const bounds = extents(outline);
-    const subdivisions = Math.max(0, Math.min(4, Math.ceil(Math.log2(Math.max(bounds.width, bounds.depth) / 5))));
+    const subdivisions = Math.max(0, Math.min(clearDellsam ? 6 : 4, Math.ceil(Math.log2(Math.max(bounds.width, bounds.depth) / (clearDellsam ? 1.65 : 5)))));
     for (const [a, b, c] of triangulate(outline)) tile(outline[a], outline[b], outline[c], subdivisions);
     addMesh(vertices, indices, color, uv);
   }
@@ -380,14 +376,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     if (area.kind === 'pitch' && area.id !== stadiumArea.id && area.use !== 'tennis') cover(area.outline, -.09, '#63836a');
   }
 
-  const routes = campusRoutes.flatMap(line => {
-    if (line.id !== dellsamRouteId) return [line];
-    const along = ([x, z]: MapPoint) => dellsam.project(x, z)[0];
-    return [
-      { ...line, points: [...line.points.filter(p => along(p) > dellsamLength), dellsam.point(dellsamLength, 0)] },
-      { ...line, points: [dellsam.point(0, 0), ...line.points.filter(p => along(p) < 0)] },
-    ];
-  });
+  const routes = campusRoutes.filter(line => line.id !== dellsamRouteId);
   for (const line of routes) {
     if (line.points.length < 2) continue;
     const road = streetRoutes.has(line.kind);
@@ -494,6 +483,13 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     const [x, z] = hyedangForecourt.point(0, 0);
     asset.position.set(x, hyedangBase, z);
     asset.rotation.y = hyedangForecourt.yaw;
+    district.add(asset);
+  });
+  loadCampusModel('campus/library', asset => {
+    asset.name = 'Toegye Memorial Central Library';
+    const [x, z] = libraryForecourt.point(0, 0);
+    asset.position.set(x, libraryBase, z);
+    asset.rotation.y = libraryForecourt.yaw;
     district.add(asset);
   });
 
@@ -614,8 +610,9 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     }
   }
   const canalSpray: number[] = [];
-  for (const [index, along] of [6.5, 9.2, 12.05].entries()) {
-    const { center } = dellsamChannel(along);
+  for (const [index, station] of [106.9, 110.6, 114.6].entries()) {
+    const along = dellsam.junction + station;
+    const { center } = dellsam.crossSection(along);
     const [x, z] = dellsam.point(along, center);
     for (let i = 0; i < 99; i++) {
       const t = (i % 37) / 36;
@@ -857,7 +854,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     const onHistorySteps = u > 1.1 && u < 35.6 && v > -14.4 && v < -.05;
     const [along, across] = hyedangForecourt.project(x, z);
     const onHyedangCourt = along > hyedangCourt.left - 2 && along < hyedangCourt.right + 2 && across > -.2 && across < hyedangCourt.front;
-    return onHistorySteps || onHyedangCourt || outdoorColliders.some(shape => intersectsFootprint(x, z, clearance, shape)) ||
+    return onHistorySteps || onHyedangCourt || onDellsamDeck(x, z, -.7) || outdoorColliders.some(shape => intersectsFootprint(x, z, clearance, shape)) ||
       noTrees.some(area => inBounds(x, z, area) && pointInPolygon(x, z, area.outline));
   }
   function nearRoute(x: number, z: number, clearance = 0) {

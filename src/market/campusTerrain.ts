@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { campusBounds, campusBuildings, campusHeight, horizonBounds, hyedangCourt, hyedangForecourt, hyedangPodium, hyedangStairs } from './campusLayout';
+import {
+  campusBounds, campusBuildings, campusHeight, dellsam, extents, horizonBounds, hyedangCourt, hyedangForecourt,
+  hyedangPodium, hyedangStairs, libraryCourt, libraryForecourt, librarySteps, type MapPoint,
+} from './campusLayout';
 
 export type Keep = <T extends { dispose(): void }>(resource: T) => T;
 
@@ -36,6 +39,47 @@ function shadeAtBuildingBases() {
   return new THREE.CanvasTexture(canvas);
 }
 
+function coveredTerrain() {
+  const point = libraryForecourt.point;
+  function rectangle(left: number, right: number, start: number, end: number) {
+    return [point(left + .07, start + .07), point(right - .07, start + .07),
+      point(right - .07, end - .07), point(left + .07, end - .07)];
+  }
+  const edges: [MapPoint[], MapPoint[]] = [[], []];
+  const intervals = Math.ceil(dellsam.top - dellsam.junction);
+  for (let i = 0; i <= intervals; i++) {
+    const along = dellsam.junction + .08 + (dellsam.top - dellsam.junction - .16) * i / intervals;
+    const { left, right } = dellsam.crossSection(along);
+    edges[0].push(dellsam.point(along, left + .17));
+    edges[1].push(dellsam.point(along, right - .17));
+  }
+  const areas = [
+    [...edges[0], ...edges[1].reverse()],
+    rectangle(libraryCourt.left, libraryCourt.right, libraryCourt.front, librarySteps.outer + .16),
+    rectangle(librarySteps.left, librarySteps.right, librarySteps.outer - .11, librarySteps.landing + .13),
+    rectangle(libraryCourt.left, librarySteps.right, librarySteps.landing - .07, libraryCourt.back),
+  ];
+  const bounds = extents(areas.flat());
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 2048;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#fff';
+  for (const outline of areas) {
+    ctx.beginPath();
+    outline.forEach(([x, z], i) => {
+      const u = (x - bounds.left) * canvas.width / bounds.width;
+      const v = (bounds.front - z) * canvas.height / bounds.depth;
+      if (i === 0) ctx.moveTo(u, v);
+      else ctx.lineTo(u, v);
+    });
+    ctx.fill();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.generateMipmaps = false;
+  texture.minFilter = THREE.LinearFilter;
+  return { texture, region: new THREE.Vector4(bounds.left, bounds.back, bounds.width, bounds.depth) };
+}
+
 export function addCampusTerrain(
   district: THREE.Group,
   loader: THREE.TextureLoader,
@@ -59,6 +103,8 @@ export function addCampusTerrain(
   const forest = load('forest-cover', false, false, texture => onForestMask(texture.image as HTMLImageElement, canopy));
   const grass = load('lawn-grass', true);
   const contact = keep(shadeAtBuildingBases());
+  const covered = coveredTerrain();
+  keep(covered.texture);
   const geographicValues = new THREE.Vector4(horizonBounds.left, horizonBounds.back, ...horizonSize);
   const campusValues = new THREE.Vector4(campusBounds.left, campusBounds.back, ...groundSize);
   const [hx, hz] = hyedangForecourt.point(0, 0);
@@ -77,6 +123,8 @@ export function addCampusTerrain(
       campusContact: { value: contact },
       campusGeography: { value: geographicValues },
       campusRegion: { value: campusValues },
+      coveredSurface: { value: covered.texture },
+      coveredRegion: { value: covered.region },
       hyedangAxes: { value: hyedangAxes },
       hyedangPaving: { value: hyedangPaving },
       hyedangDeck: { value: hyedangDeck },
@@ -90,6 +138,8 @@ export function addCampusTerrain(
       uniform sampler2D campusContact;
       uniform vec4 campusGeography;
       uniform vec4 campusRegion;
+      uniform sampler2D coveredSurface;
+      uniform vec4 coveredRegion;
       uniform vec4 hyedangAxes;
       uniform vec4 hyedangPaving;
       uniform vec4 hyedangDeck;
@@ -97,6 +147,8 @@ export function addCampusTerrain(
       varying vec3 worldTerrainPosition;
     ` + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       vec2 q = districtPosition.xz;
+      vec2 pavedUV = (q - coveredRegion.xy) / coveredRegion.zw;
+      if (all(greaterThan(pavedUV, vec2(0.0))) && all(lessThan(pavedUV, vec2(1.0))) && texture2D(coveredSurface, pavedUV).a > .50) discard;
       // The coarse terrain is underlaid by the modeled slab and its stairs here.
       vec2 offset = q - hyedangAxes.xy;
       vec2 local = vec2(dot(offset, hyedangAxes.zw), dot(offset, vec2(-hyedangAxes.w, hyedangAxes.z)));
