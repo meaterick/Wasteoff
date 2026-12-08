@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  campusBounds, campusBuildings, campusHeight, campusRoutes, canWalkCampus, dorm, gate, horizonBounds, pointInPolygon,
+  campusBounds, campusBuildings, campusHeight, campusRoutes, canWalkCampus, dellsam, dellsamDeck, dorm, gate,
+  historyBase, historyForecourt, horizonBounds, pointInPolygon,
   surveyElevation, tower, waterfallPool,
 } from '../src/market/campusLayout.ts';
 import { canStand, homePose, room, walk } from '../src/market/layout.ts';
@@ -57,4 +58,19 @@ test('the tour links the entrance and campus landmark courtyards', () => {
     }
   }
   assert.deepEqual([...targets], []);
+});
+
+test('walking follows the new landmark stairs and preserves both banks of the Dellsam canal', () => {
+  for (const distance of [14, 23, 40, 67, 88, 102]) {
+    assert.equal(canWalkCampus(...dellsam.point(distance, 0)), false);
+    for (const side of [-3.8, 3.8]) {
+      const bank = dellsam.point(distance, side);
+      assert.equal(canWalkCampus(...bank), true);
+      assert.ok(Math.abs(campusHeight(...bank) - dellsamDeck(distance)) < .001);
+    }
+  }
+  const approach = historyForecourt.point(19, -5);
+  assert.equal(canWalkCampus(...approach), true);
+  assert.ok(campusHeight(...approach) > historyBase + 1.3);
+  assert.equal(canWalkCampus(...historyForecourt.point(19, 5)), false);
 });

@@ -1,13 +1,17 @@
-import { campusBuildings, campusHeight, campusRoutes, canWalkCampus, facility, type MapPoint } from './campusLayout';
+import {
+  campusBuildings, campusHeight, campusRoutes, canWalkCampus, dellsam, dellsamDeck, facility,
+  historyBase, historyForecourt, historyHallId, type MapPoint,
+} from './campusLayout';
 
 type SurveyPosition = [x: number, y: number, z: number];
+type Aerial = { position: SurveyPosition; focus?: SurveyPosition; fov?: number };
 type Place = {
   name: string;
   label: string;
   view: MapPoint;
   look: MapPoint;
   marker: SurveyPosition;
-  aerial?: SurveyPosition;
+  aerial?: Aerial;
 };
 
 function closestWalkway([x, z]: MapPoint): MapPoint {
@@ -32,7 +36,7 @@ function closestWalkway([x, z]: MapPoint): MapPoint {
   return [-19, -25];
 }
 
-function place(name: string, label: string, id: number, buildingId?: number, view?: MapPoint, aerial?: SurveyPosition): Place {
+function place(name: string, label: string, id: number, buildingId?: number, view?: MapPoint, aerial?: Aerial): Place {
   const position = facility(id);
   const building = buildingId ? campusBuildings.find(item => item.id === buildingId) : undefined;
   const look: MapPoint = [position.x, position.z];
@@ -41,15 +45,27 @@ function place(name: string, label: string, id: number, buildingId?: number, vie
   return { name, label, view: view ?? closestWalkway(look), look, marker: [x, height, z], aerial };
 }
 
+const surveyView = ([x, z]: MapPoint, y: number): SurveyPosition => [x, y, z];
+const historyAerial: Aerial = {
+  position: surveyView(historyForecourt.point(-28.5, -53.8), historyBase + 41.8),
+  focus: surveyView(historyForecourt.point(27, 9), historyBase + 10.6),
+  fov: 41,
+};
+const canalAerial: Aerial = {
+  position: surveyView(dellsam.point(-25, 12.8), dellsamDeck(0) + 24.8),
+  focus: surveyView(dellsam.point(34.5, -.8), dellsamDeck(34.5) + 6.5),
+  fov: 44,
+};
+
 // Earlier entries get priority when aerial labels overlap.
 export const campusPlaces = [
   place('정문 · 상징탑', '정문', 1023, undefined, [-19, -25]),
-  place('범정관', '범정관', 1007, 455430338, [36.2, -175.3], [6, 60, -133]),
+  place('범정관', '범정관', 1007, 455430338, [36.2, -175.3], { position: [6, 60, -133] }),
   place('퇴계기념중앙도서관', '중앙도서관', 1016, 455430339, [168, -299]),
   place('혜당관', '혜당관', 1019, 455428875, [250, -420]),
   place('평화의광장 · 곰상', '평화의광장', 961, undefined, [257, -437]),
   place('폭포공원', '폭포공원', 904, undefined, [456, -312]),
-  place('대운동장', '대운동장', 921, undefined, [653, -284], [447, 151, -237]),
+  place('대운동장', '대운동장', 921, undefined, [653, -284], { position: [447, 151, -237] }),
   place('행복기숙사', '행복기숙사', 1642, 757042592, [111, -949]),
   place('체육관 · 공연예술센터', '체육관', 1017, 280575856),
   place('인문관', '인문관', 1014, 825154288),
@@ -70,11 +86,11 @@ export const campusPlaces = [
   place('글로컬산학협력관', '글로컬산학협력관', 1481, 280575863),
   place('국제관', '국제관', 1621, 824829171),
   place('종합실험동', '종합실험동', 1001, 825154291),
-  place('단국역사관', '단국역사관', 1869, 824829165),
+  place('단국역사관', '단국역사관', 1869, historyHallId, historyForecourt.point(19.0, -13.15), historyAerial),
   place('학군단', '학군단', 1018, 280575906),
   place('연민기념관', '연민기념관', 1012, 757042596),
   place('웅비홀', '웅비홀', 1281, 1182250400),
   place('집현재', '집현재', 1020, 757042593),
   place('테니스장', '테니스장', 1261),
-  place('들샘길', '들샘길', 1342),
+  place('들샘길', '들샘길', 1342, undefined, dellsam.point(6.2, 4.0), canalAerial),
 ];

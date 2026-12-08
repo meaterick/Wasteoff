@@ -11,7 +11,8 @@ const movement = [
   { direction: 'right', label: '오른쪽', Icon: ArrowRight },
 ] as const;
 
-const quickStops = [0, 1, 2, 4, 6, 7];
+const quickStops = ['정문', '범정관', '단국역사관', '들샘길', '중앙도서관', '평화의광장', '대운동장', '행복기숙사']
+  .map(label => tourStops.findIndex(stop => stop.label === label));
 
 export default function CampusTourPanel() {
   const canvas = useRef<HTMLCanvasElement>(null);

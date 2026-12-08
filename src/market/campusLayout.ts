@@ -38,6 +38,46 @@ export const stadiumArea = campusAreas.find(area => area.id === 280575855)!;
 export const waterfallPool = campusAreas.find(area => area.id === 1300392936)!;
 // The basin rim follows the arc in the mapped Beomjeong plaza outline.
 export const administrationFountain = { x: 26, z: -157.6, radius: 14 };
+export const dellsamRouteId = 280575876;
+export const historyHallId = 824829165;
+export const concertHallId = 757042594;
+
+function surveyBasis(x: number, z: number, dx: number, dz: number) {
+  const length = Math.hypot(dx, dz);
+  const ux = dx / length, uz = dz / length;
+  return {
+    point: (u: number, v: number): MapPoint => [x + ux * u - uz * v, z + uz * u + ux * v],
+    project: (px: number, pz: number): MapPoint => [(px - x) * ux + (pz - z) * uz, -(px - x) * uz + (pz - z) * ux],
+    yaw: Math.atan2(-uz, ux),
+  };
+}
+
+export const historyForecourt = surveyBasis(385.4, -440.6, -26.5, -26.0);
+export const dellsam = surveyBasis(91, -308.5, 1, -.981);
+export const dellsamLength = 106;
+export const dellsamHalfWidth = 6.15;
+export const dellsamSections = [
+  { start: 0, end: 18.4, rise: .12, steps: 0 },
+  { start: 18.4, end: 24.42, rise: 1.32, steps: 12 },
+  { start: 24.42, end: 28.4, rise: .02, steps: 0 },
+  { start: 28.4, end: 34.43, rise: 1.44, steps: 12 },
+  { start: 34.43, end: 55.2, rise: .31, steps: 0 },
+  { start: 55.2, end: 62.1, rise: 1.76, steps: 12 },
+  { start: 62.1, end: 66.5, rise: .13, steps: 0 },
+  { start: 66.5, end: 73.8, rise: 1.86, steps: 12 },
+  { start: 73.8, end: 84.0, rise: .68, steps: 0 },
+  { start: 84.0, end: 92.0, rise: 2.12, steps: 14 },
+  { start: 92.0, end: 96.0, rise: .11, steps: 0 },
+  { start: 96.0, end: 103.0, rise: 2.46, steps: 17 },
+  { start: 103.0, end: 106, rise: .60, steps: 0 },
+] as const;
+
+export function dellsamChannel(t: number) {
+  const lower = Math.max(0, Math.sin(Math.PI * (t - .5) / 17.7));
+  const upper = t > 34.43 && t < 55.2 ? Math.sin(Math.PI * (t - 34.43) / 20.77) : 0;
+  const width = t < 18.4 ? .24 + 1.45 * lower ** 1.65 : .70 + .29 * upper;
+  return { center: .97 * upper * Math.sin((t - 34.43) * .36) + .18 * (t < 18.4 ? lower : 0), width };
+}
 
 export const campusLandmarks = [
   { label: '정문', ...gate }, { label: '상징탑', ...tower },
@@ -147,6 +187,15 @@ const waterTerraces = campusAreas.filter(area => area.kind === 'water').map(area
 const fountainGrade = surveyElevation(administrationFountain.x, administrationFountain.z);
 const stadium = extents(stadiumArea.outline);
 const trackGrade = surveyElevation(stadium.x, stadium.z);
+const historyGrade = surveyElevation(...historyForecourt.point(18, -13.0));
+const dellsamGrade = surveyElevation(...dellsam.point(0, 0));
+export const historyBase = historyGrade - survey.elevation.originAltitude;
+
+export function dellsamDeck(t: number) {
+  const climb = dellsamSections.reduce((rise, section) =>
+    rise + section.rise * Math.max(0, Math.min(1, (t - section.start) / (section.end - section.start))), 0);
+  return dellsamGrade - survey.elevation.originAltitude + climb;
+}
 
 export function campusHeight(x: number, z: number) {
   let altitude = surveyElevation(x, z);
@@ -178,6 +227,23 @@ export function campusHeight(x: number, z: number) {
       altitude = pond.level + (altitude - pond.level) * bank * bank * (3 - 2 * bank);
     }
   }
+  if (x > 81 && x < 180 && z > -393 && z < -298) {
+    const [along, across] = dellsam.project(x, z);
+    const edge = Math.max(-along, along - dellsamLength, Math.abs(across) - dellsamHalfWidth);
+    if (edge < 4.1) {
+      const blend = Math.max(0, edge / 4.1);
+      const deck = dellsamDeck(along) + survey.elevation.originAltitude;
+      altitude = deck + (altitude - deck) * blend * blend * (3 - 2 * blend);
+    }
+  }
+  if (x > 343 && x < 402 && z > -474 && z < -421) {
+    const [u, v] = historyForecourt.project(x, z);
+    if (u > 3.2 && u < 34.05 && v > -13.2 && v < .57) {
+      const height = .205 + Math.max(0, Math.min(1, (v + 12.40) / 8.58)) * 1.43;
+      const blend = Math.min(1, (u - 3.2) / .94, (34.05 - u) / .91, (v + 13.2) / .76);
+      altitude += (historyGrade + height - altitude) * blend;
+    }
+  }
   return altitude - survey.elevation.originAltitude;
 }
 
@@ -191,6 +257,11 @@ export const outdoorColliders: CampusShape[] = [
 ];
 
 export function canWalkCampus(x: number, z: number) {
+  if (x > 89 && x < 170 && z > -385 && z < -307) {
+    const [along, across] = dellsam.project(x, z);
+    const channel = dellsamChannel(along);
+    if (along >= .5 && along <= dellsamLength && Math.abs(across - channel.center) < channel.width + .18) return false;
+  }
   return x > campusBounds.left + .5 && x < campusBounds.right - .5
     && z > campusBounds.back + .5 && z < campusBounds.front - .5
     && !outdoorColliders.some(shape => intersectsFootprint(x, z, .33, shape));
