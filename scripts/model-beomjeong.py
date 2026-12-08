@@ -246,8 +246,10 @@ for name, faces in surfaces.items():
     mesh.from_pydata(vertices, [], polygons)
     mesh.materials.append(materials[name])
     mesh.update()
-    uv = mesh.uv_layers.new(name='Meters')
-    color = mesh.color_attributes.new(name='Contact shadow', type='FLOAT_COLOR', domain='CORNER')
+    mesh.uv_layers.new(name='Meters')
+    mesh.color_attributes.new(name='Contact shadow', type='FLOAT_COLOR', domain='CORNER')
+    coordinates = [0.0] * (len(mesh.loops) * 2)
+    shading = [0.0] * (len(mesh.loops) * 4)
     for polygon in mesh.polygons:
         center = polygon.center
         normal = polygon.normal
@@ -255,9 +257,11 @@ for name, faces in surfaces.items():
             pt = mesh.vertices[mesh.loops[loop].vertex_index].co
             u = pt.x if abs(normal.x) < .76 else pt.y
             v = pt.z if abs(normal.z) < .76 else pt.y
-            uv.data[loop].uv = (u / 2.1, v / 2.0)
+            coordinates[2 * loop:2 * loop + 2] = (u / 2.1, v / 2.0)
             ao = occlusion(pt, normal, center)
-            color.data[loop].color = (ao, ao, ao, 1)
+            shading[4 * loop:4 * loop + 4] = (ao, ao, ao, 1)
+    mesh.uv_layers['Meters'].uv.foreach_set('vector', coordinates)
+    mesh.color_attributes['Contact shadow'].data.foreach_set('color', shading)
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.collection.objects.link(obj)
 

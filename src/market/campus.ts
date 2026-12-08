@@ -539,7 +539,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     box(x + dx * 1.32, y + 6.14, z + dz * 1.32, .50, .11, .27, '#626968', -angle);
     box(x + dx * 1.33, y + 6.08, z + dz * 1.33, .34, .025, .19, '#d7d7c6', -angle);
   }
-  const seats: [number, number, number][] = [[7.2, -155.4, -.8], [43.2, -148.9, -.7], [39.5, -179.8, -.82], [56.2, -165, -.85]];
+  const seats: [number, number, number][] = [[7.2, -155.4, -.8], [43.2, -148.9, -.7], [26.6, -179.8, -.82], [56.2, -165, -.85]];
   for (const [x, z, angle] of seats) {
     const y = campusHeight(x, z);
     for (const end of [-1, 1]) {
