@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { campusBuildings, campusHeight, concertHallId, historyHallId, libraryBase, pointInPolygon, type MapPoint } from './campusLayout';
+import { campusBuildings, campusHeight, concertHallId, historyHallId, hyedangHallId, libraryBase, pointInPolygon, type MapPoint } from './campusLayout';
 
 type Building = typeof campusBuildings[number];
 export type Vector = [number, number, number];
@@ -21,7 +21,6 @@ type Profile = {
 const profiles: Record<Building['style'], Profile> = {
   administration: { wall: '#d7d0bf', foundation: '#c6c0ae', roof: '#7d786a', trim: '#f2ecdc', glass: '#456b68', bay: 2.36 },
   library: { wall: 'library-stone', foundation: '#aeb6b4', roof: 'pale-rooftop', trim: '#c7ceca', glass: 'glazing-green', bay: 2.85, lowerFloors: 2 },
-  union: { wall: 'hyedang', foundation: '#ccc4b0', roof: 'pale-rooftop', trim: '#d9d1bf', glass: 'glazing-green', bay: 3.05, lowerFloors: 2, rows: 'vertical' },
   humanities: { wall: '#b49373', foundation: '#c9bfad', roof: '#72736c', trim: '#d0c1aa', glass: '#52736c', bay: 3.15 },
   arts: { wall: '#ba9678', foundation: '#b9ac9a', roof: 'pale-rooftop', trim: '#d4c9b6', glass: 'glazing-green', bay: 3.8, rows: 'vertical' },
   sports: { wall: '#acb3b4', foundation: '#929b9d', roof: '#555f61', trim: '#c0cbcc', glass: 'glazing-blue', bay: 4.7, rows: 'ribbon' },
@@ -40,7 +39,7 @@ const profiles: Record<Building['style'], Profile> = {
 type Edge = { a: MapPoint; b: MapPoint; length: number; x: number; z: number; nx: number; nz: number; yaw: number; tx: number; tz: number };
 // Identifiable frontage on the surveyed outline, matched against the public campus photographs.
 const facadeAnchors: Record<number, MapPoint> = {
-  455430338: [72, -203], 455430339: [161, -303], 455428875: [243, -404], 825154288: [284, -213],
+  455430338: [72, -203], 455430339: [161, -303], 825154288: [284, -213],
   455430335: [32, -298], 455430336: [69, -339], 455430337: [111, -378], 455430334: [7, -262],
   825154286: [285, -115], 825154287: [279, -157], 824829170: [285, -306],
   757042592: [126, -971], 1182250400: [112, -880],
@@ -72,7 +71,7 @@ function edges(ring: MapPoint[]): Edge[] {
 const move = (face: Edge, along: number, outward: number, y: number): Vector =>
   [face.x + face.tx * along + face.nx * outward, y, face.z + face.tz * along + face.nz * outward];
 
-const deeplyRecessed = new Set<Building['style']>(['library', 'union', 'humanities', 'engineering', 'social', 'arts']);
+const deeplyRecessed = new Set<Building['style']>(['library', 'humanities', 'engineering', 'social', 'arts']);
 const libraryEntrance: [MapPoint, MapPoint] = [[155.8, -294.8], [166.5, -283.9]];
 
 function recessedRow(scene: CampusScene, face: Edge, profile: Profile, building: Building, floor: number,
@@ -176,7 +175,7 @@ function roofDeck(scene: CampusScene, building: Building, face: Edge, cap: numbe
   const width = Math.min(30, length * .52);
   const depth = Math.min(10.3, width * .63);
   if (width < 5.4) return;
-  const wings = building.style === 'library' || building.style === 'dormitory' || building.style === 'union';
+  const wings = building.style === 'library' || building.style === 'dormitory';
   const inset = [depth * .67, depth + 1, depth + 5, depth + 12].find(candidate =>
     [-1, 1].every(a => [-1, 1].every(b => {
       const [x, , z] = move(face, a * width / 2, -candidate + b * depth / 2, cap);
@@ -204,7 +203,7 @@ function roofDeck(scene: CampusScene, building: Building, face: Edge, cap: numbe
 
 export function modelCampusBuildings(scene: CampusScene) {
   for (const building of campusBuildings) {
-    if (building.style === 'grandstand' || building.id === historyHallId || building.id === concertHallId) continue;
+    if (building.style === 'grandstand' || building.id === historyHallId || building.id === concertHallId || building.id === hyedangHallId) continue;
     const ring = orderedRing(building.outline);
     const profile = profiles[building.style];
     const sides = edges(ring);
@@ -283,7 +282,7 @@ export function modelCampusBuildings(scene: CampusScene) {
           }
           box(move(face, along, .25, level - height / 2 - .07), [width + .22, .115, .31], profile.trim, face.yaw);
         }
-        if (building.style === 'apartment' || building.style === 'union' && floor < 2) {
+        if (building.style === 'apartment') {
           box(move(face, 0, .055, level - floorH * .43), [face.length, .14, .18], profile.trim, face.yaw);
         }
       }
@@ -324,10 +323,6 @@ export function modelCampusBuildings(scene: CampusScene) {
         box(move(long, 0, -maxDepth / 2 + edge * maxDepth / 2, cap + .09), [long.length + .8, .24, .46],
           '#96a29e', long.yaw);
       }
-    } else if (building.style === 'union') {
-      box(move(main, 0, .27, y + 2.28), [8.9, 4.20, .39], '#425958');
-      for (const along of [-4.9, -2.45, 2.45, 4.9]) box(move(main, along, .56, y + 2.52), [.42, 5.08, .50], '#d8cdb9');
-      box(move(main, 0, 1.12, y + 4.8), [12.5, .48, 2.2], '#c6b8a0');
     } else if (storefronts[building.id]) {
       box(move(main, 0, .31, y + 1.64), [main.length * .88, 2.97, .32], '#364f52');
       for (let i = -3; i <= 3; i++) box(move(main, i * main.length * .12, .5, y + 1.65), [.14, 2.98, .11], '#a1b3ba');

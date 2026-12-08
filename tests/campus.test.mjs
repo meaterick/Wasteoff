@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   campusBounds, campusBuildings, campusHeight, campusRoutes, canWalkCampus, dellsam, dellsamDeck, dorm, gate,
   historyBase, historyForecourt, horizonBounds, pointInPolygon,
+  hyedangBase, hyedangForecourt, hyedangPodium, hyedangStairs,
   surveyElevation, tower, waterfallPool,
 } from '../src/market/campusLayout.ts';
 import { canStand, homePose, room, walk } from '../src/market/layout.ts';
@@ -73,4 +74,21 @@ test('walking follows the new landmark stairs and preserves both banks of the De
   assert.equal(canWalkCampus(...approach), true);
   assert.ok(campusHeight(...approach) > historyBase + 1.3);
   assert.equal(canWalkCampus(...historyForecourt.point(19, 5)), false);
+});
+
+test('Hyedang forecourt connects to both modeled flights and keeps the railings solid', () => {
+  const { point } = hyedangForecourt;
+  const { bands, toe, landing, rise } = hyedangStairs;
+  for (const [left, right] of bands) {
+    const lane = left + (right - left) / 4;
+    assert.equal(canWalkCampus(...point(lane, toe + 1)), true);
+    for (let v = toe; v > landing - .5; v -= .25) {
+      assert.equal(canWalkCampus(...point(lane, v)), true);
+    }
+    assert.ok(Math.abs(campusHeight(...point(lane, landing - .1)) - hyedangBase - rise) < .001);
+    assert.equal(canWalkCampus(...point((left + right) / 2, (toe + landing) / 2)), false);
+  }
+  const entrance = (hyedangPodium.left + hyedangPodium.right) / 2;
+  assert.equal(canWalkCampus(...point(entrance, hyedangPodium.front + 1)), true);
+  assert.equal(canWalkCampus(...point(entrance, hyedangPodium.front)), false);
 });

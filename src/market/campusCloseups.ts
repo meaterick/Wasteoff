@@ -1,7 +1,8 @@
 import type { CampusScene, Vector } from './campusArchitecture';
 import {
   campusHeight, dellsam, dellsamChannel, dellsamDeck, dellsamHalfWidth, dellsamSections,
-  historyBase, historyForecourt, libraryBase, libraryForecourt, libraryPlanter, librarySteps, type MapPoint,
+  historyBase, historyForecourt, hyedangBase, hyedangCourt, hyedangForecourt, hyedangPodium, hyedangStairs,
+  libraryBase, libraryForecourt, libraryPlanter, librarySteps, type MapPoint,
 } from './campusLayout';
 import type { CampusPlant } from './campusTrees';
 
@@ -127,6 +128,34 @@ export function modelCampusCloseups(scene: Scene) {
   modelDellsam(scene);
   historyCourtyard(scene);
   libraryCourtyard(scene);
+  hyedangCourtyard(scene);
+}
+
+function hyedangCourtyard(scene: Scene) {
+  const { point, yaw } = hyedangForecourt;
+  const { left, right, front, sideBack } = hyedangCourt;
+  const { toe, bands: [[west], [, east]] } = hyedangStairs;
+  const paving = 'hyedang-pavers', band = 'hyedang-band';
+  const rectangle = (a: number, b: number, near: number, far: number) =>
+    [point(a, near), point(b, near), point(b, far), point(a, far)];
+  scene.cover(rectangle(left, right, toe, front), .013, paving);
+  scene.cover(rectangle(left, west, sideBack, toe), .013, paving);
+  scene.cover(rectangle(east, right, sideBack, toe), .013, paving);
+  scene.cover(rectangle(hyedangPodium.left, hyedangPodium.right, hyedangPodium.front, toe), .013, paving);
+
+  for (const v of [18.14, 23.2, 30.6, 35.85]) {
+    scene.ribbon([point(left + .25, v), point(right - .25, v)], .27, .027, band);
+  }
+  for (let u = left + 1.45; u < right - .55; u += 5.68) {
+    scene.ribbon([point(u, toe), point(u, front)], .24, .025, band);
+  }
+  for (const u of [15.0, 43.55, 72.0]) {
+    const diamond = [point(u, 21.2), point(u + 5.25, 26.85), point(u, 32.5), point(u - 5.25, 26.85)];
+    scene.ribbon([...diamond, diamond[0]], .34, .042, band);
+    scene.ribbon([point(u - 2.6, 26.85), point(u + 2.6, 26.85)], .22, .045, band);
+  }
+  const [x, z] = point((hyedangPodium.left + hyedangPodium.right) / 2, hyedangPodium.front + .025);
+  scene.sign('혜당관', [x, hyedangBase + 3.47, z], 3.85, .57, yaw, '#594537');
 }
 
 function libraryCourtyard(scene: Scene) {
@@ -184,5 +213,7 @@ export function plantCampusCloseups(): CampusPlant[] {
     [69.4, 7.95, 1.06], [75.1, -8.2, 1.12], [84.4, -8.1, .79], [95.2, 9.1, .99],
   ].map(([u, v, scale], i) => plant(...dellsam.point(u, v), scale, i % 4 === 2 ? 'pine' : 'broadleaf', i + 87));
   const garden = [-10.6, -8.0, -5.15].map((u, i) => ({ ...plant(...libraryForecourt.point(u, -7.55), .87 + i * .12, 'pine', i + 203), base: libraryBase - .065 }));
-  return [...history, ...canal, ...garden];
+  const hyedang = [[3.7, 4.8, .54], [6.8, 4.5, .33], [82.3, 5.85, .62], [85.5, 8.25, .43], [6.0, 36.7, .88], [82.8, 36.2, .84]]
+    .map(([u, v, scale], i) => plant(...hyedangForecourt.point(u, v), scale, i < 4 ? 'shrub' : 'broadleaf', i + 251));
+  return [...history, ...canal, ...garden, ...hyedang];
 }

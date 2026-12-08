@@ -1,0 +1,8 @@
+{
+  "origin": [180.5, -375.6],
+  "axis": [62.3, 63.9],
+  "datum": [42, 17.5],
+  "court": { "left": -5.0, "right": 89.25, "front": 36.5, "back": 10.8, "sideBack": 1.0 },
+  "podium": { "left": 26.0, "right": 63.0, "front": 11.65, "back": -1.1 },
+  "stairs": { "toe": 18.0, "landing": 7.8, "rise": 3.84, "count": 24, "bands": [[14.5, 26.0], [63.0, 74.5]] }
+}

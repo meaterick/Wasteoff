@@ -32,3 +32,13 @@
 - 퇴계기념중앙도서관은 녹색 유리 연결부, 곡면 캐노피, 화단과 계단, 전면 광장의 격자 포장을 사진에서 확인해 만들었습니다. 혜당관, 인문관, 중앙도서관과 공학관 등은 창틀·창턱·입면 깊이를 메시로 구성했습니다. [도서관 입구](https://commons.wikimedia.org/wiki/File:0_DankookU_4a.jpg) · [도서관과 들샘길](https://commons.wikimedia.org/wiki/File:2_dankook_r.jpg) · [혜당관](https://commons.wikimedia.org/wiki/File:2_dankook_9.jpg)
 - 보도와 연석은 Poly Haven의 [Concrete Pavers 03](https://polyhaven.com/a/concrete_pavers_03), [Concrete Pavement 03](https://polyhaven.com/a/concrete_pavement_03) CC0 표면 스캔의 1k 색상과 OpenGL 노멀 맵을 768px WebP로 변환해 사용합니다. 연석 단면과 이음매, 점형 유도 블록, 배수 그릴은 별도 메시입니다.
 - 석재 벤치와 목재 벤치는 [Blender 스크립트](../scripts/build-campus-benches.py)로 생성합니다. [Wood Floor Deck](https://polyhaven.com/a/wood_floor_deck) CC0 1k 색상과 노멀 JPEG를 각각 `wood_floor_deck-Diffuse.jpg`, `wood_floor_deck-nor_gl.jpg`로 저장한 폴더를 전달합니다. `blender --background --factory-startup --python-exit-code 1 --python scripts/build-campus-benches.py -- /path/to/materials`로 GLB 두 개를 재생성할 수 있습니다.
+
+## 혜당관 학생회관
+
+- OSM 윤곽선 위에 높이가 다른 양쪽 날개와 중앙동을 배치했습니다. 사진을 대조해 상층 벽돌, 하층 석재, 깊게 들어간 녹색 창과 격자 창틀, 유리 출입구와 양옆 계단을 만들었습니다. Esri 항공사진은 옥상과 테라스의 배치를 확인하는 데 사용했습니다. 창과 계단의 세부 치수, 가려진 입면은 사진에 맞춰 추정했습니다. [혜당관 전경](https://commons.wikimedia.org/wiki/File:2_dankook_9.jpg) · [들샘길에서 본 혜당관](https://blog.naver.com/kmu2333/222996791982) · [출입구와 계단](https://blog.naver.com/yuine15/223282943515) · [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9)
+- Blender 모델의 계단 치수는 [혜당관 배치 데이터](../src/market/hyedangSite.json)에 있습니다. 지상 탐방은 같은 치수로 보행 높이와 난간 충돌을 계산합니다. 벽돌과 석재는 위에 기록한 Poly Haven CC0 재질을 사용합니다.
+
+```sh
+blender --background --factory-startup --python-exit-code 1 --python scripts/model-hyedang.py -- /tmp/hyedang-raw.glb
+npx --yes --package=gltfpack@0.18.0 gltfpack -i /tmp/hyedang-raw.glb -o public/models/campus/hyedang.glb -cc -vp 16 -vt 15
+```
