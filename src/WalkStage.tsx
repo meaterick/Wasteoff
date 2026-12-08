@@ -3,8 +3,7 @@ import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Box, Camera, Menu, Play, Coins, Crosshair, Hand, Keyboard, Maximize, Minimize, Mouse, Plus, Settings2, ShoppingBasket, Store as StoreIcon, UserRound, Wallet,
 } from 'lucide-react';
 import type { Destination, Item } from './catalog';
-import { CampusMap } from './CampusMap';
-import { isInsideMart, type Pose } from './market/layout';
+import type { Pose } from './market/layout';
 import type { ShelfTag } from './market/textures';
 import { aimLabel, defaultQuality, mountWorld, type CameraMode, type Movement, type Quality } from './market/view';
 import type { OtherShopper, Target } from './market/world';
@@ -68,8 +67,6 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
   const [aim, setAim] = useState<Target | null>(null);
   const [failed, setFailed] = useState(false);
   const [help, setHelp] = useState(false);
-  const [onCampus, setOnCampus] = useState(outside);
-  const [campusOverview, setCampusOverview] = useState(false);
   const [locked, setLocked] = useState(false);
   // 마우스(PC)에서는 게임처럼: 플레이 중에는 마우스를 잠가 포인터를 숨기고, Esc로 풀리면 일시정지 메뉴를 띄웁니다.
   const [canLock] = useState(() => typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches
@@ -160,9 +157,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
     }
     try {
       world.current = mountWorld({
-        canvas: canvas.current!, viewport: viewport.current!, items,
-        onPose: next => { setOnCampus(!isInsideMart(next)); pose.current(next); },
-        onAim: setAim,
+        canvas: canvas.current!, viewport: viewport.current!, items, onPose: next => pose.current(next), onAim: setAim,
         onInspect: target => inspect.current(target), onMode: () => toggle.current(), onLost: lost, quality,
         onEnterStore: () => { if (away.current) arrive.current?.(); },
         onPick: (sku, where) => picker.current?.(sku, where),
@@ -193,23 +188,17 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
   const overlay = paused || overlayOpen || menu || help;
   useEffect(() => { world.current?.setPaused(overlay); }, [overlay]);
   useEffect(() => {
-    if (overlay) return;
+    if (outside || overlay) return;
     function handleShortcut(event: KeyboardEvent) {
       if (document.pointerLockElement !== canvas.current) return;
       if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       if (event.code !== 'KeyB' && event.code !== 'KeyM') return;
-      if (immersive && onCampus && event.code === 'KeyM') {
-        event.preventDefault();
-        setCampusOverview(value => !value);
-        return;
-      }
-      if (outside) return;
       event.preventDefault();
       onShopShortcut(event.code === 'KeyB' ? 'cart' : 'go');
     }
     addEventListener('keydown', handleShortcut);
     return () => removeEventListener('keydown', handleShortcut);
-  }, [outside, overlay, onShopShortcut, immersive, onCampus]);
+  }, [outside, overlay, onShopShortcut]);
   useEffect(() => {
     if (overlayOpen) { setMenu(false); setHelp(false); }
   }, [overlayOpen]);
@@ -227,9 +216,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
   return (
     <div className={'walk-stage' + (fullscreen ? ' walk-stage--game' : '') + (immersive ? ' walk-stage--immersive' : '') + (touch.padSide === 'right' ? ' pad-right' : '') + (touchDevice ? ' touch-play' : '')} ref={viewport} data-camera={mode}>
       <canvas className="walk-canvas" tabIndex={failed ? -1 : 0} ref={canvas} hidden={failed}
-        aria-label={onCampus
-          ? (touchDevice ? '3D 죽전캠퍼스. 조이스틱으로 이동하고 화면을 밀어 둘러보세요.' : '3D 죽전캠퍼스. WASD로 이동하고 M으로 캠퍼스 지도를 보세요.')
-          : (touchDevice ? '3D 매장. 조이스틱으로 이동하고 화면을 밀어 둘러보세요.' : '3D 매장. WASD로 이동하고 E로 상호작용하세요.')} />
+        aria-label={touchDevice ? "3D 매장. 조이스틱으로 이동하고 화면을 밀어 둘러보세요." : "3D 매장. WASD로 이동하고 E로 상호작용하세요."} />
       {immersive && !failed && (!gameMenu || paused) && <div className="imm-menu-wrap">
         <button type="button" className="imm-icon" aria-label="메뉴" aria-expanded={menu} onClick={() => setMenu(!menu)}><Menu /></button>
         {menu && <div className="imm-menu-pop" role="group" aria-label="매장 설정" onClick={() => setMenu(false)}>
@@ -278,9 +265,6 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
         <>
           <span className={'reticle' + (aim ? ' reticle--active' : '')} aria-hidden="true" hidden={overlay || (gameMenu && !locked)} />
           {!immersive && <div className="hud-map"><Minimap pose={readPose} size={fullscreen ? 184 : 132} /></div>}
-          {immersive && onCampus && !overlay && (!gameMenu || locked) && (
-            <CampusMap pose={readPose} overview={campusOverview} onToggle={() => setCampusOverview(value => !value)} />
-          )}
           {fullscreen && !immersive && <>
             {!immersive && <div className="hud-top"><strong>{storeName}</strong><span>{clock}</span>{hud.countdown && <span className="hud-countdown">{hud.countdown}</span>}</div>}
             <div className="hud-left">
@@ -355,7 +339,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
             <div className="imm-pause-card" role="region" aria-labelledby="pause-title">
               <h2 id="pause-title">{started ? '장보기 일시정지' : outside ? '오늘의 장보기' : storeName}</h2>
               <p className="imm-pause-sub">{started ? '계속하면 다시 마우스로 둘러볼 수 있어요.'
-                : outside ? '집에서 마트나 죽전캠퍼스로 걸어갈 수 있어요. WASD 이동 · Shift 달리기 · M 지도' : 'WASD 이동 · 마우스 시선 · E/Q 담기 · B 장바구니 · M 이동 · Esc 메뉴'}</p>
+                : outside ? '집에서 출발해 길 건너 마트로 걸어가요. WASD 이동 · 마우스 시선 · Esc 메뉴' : 'WASD 이동 · 마우스 시선 · E/Q 담기 · B 장바구니 · M 이동 · Esc 메뉴'}</p>
               <button type="button" className="imm-pause-primary" onClick={resume}><Play size={18} /> {started ? '계속하기' : outside ? '집에서 출발하기' : '매장 둘러보기 시작'}</button>
               {outside && <button type="button" className="imm-pause-quick" disabled={busy} onClick={onQuickEnter}>마트로 바로 가기 <ArrowRight size={16} aria-hidden="true" /></button>}
               {lockError && <p className="imm-pause-note" role="status">브라우저가 잠시 막았어요. 1초 뒤 다시 눌러 주세요.</p>}

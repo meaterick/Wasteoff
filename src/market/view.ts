@@ -7,10 +7,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { Destination, Item } from '../catalog';
-import { cameraClear, colliders, destinations, fixtures, homePose, isInsideMart, room, walk, type Pose } from './layout';
-import { campusHeight } from './campusLayout';
+import { cameraClear, colliders, destinations, fixtures, homePose, room, walk, type Pose } from './layout';
 import { createFirstPersonBasket } from './firstPerson';
-import { canvasMap, type ShelfTag } from './textures';
+import type { ShelfTag } from './textures';
 import { buildWorld, type OtherShopper, type Target } from './world';
 
 export type CameraMode = 'first' | 'third';
@@ -71,19 +70,8 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   renderer.toneMappingExposure = 0.86;
 
   const scene = new THREE.Scene();
-  const indoorBackground = new THREE.Color('#0f1a24');
-  const outdoorBackground = canvasMap(4, 256, ctx => {
-    const sky = ctx.createLinearGradient(0, 0, 0, 256);
-    sky.addColorStop(0, '#87abc5');
-    sky.addColorStop(.62, '#bdd1dc');
-    sky.addColorStop(1, '#d6dedb');
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, 4, 256);
-  });
-  const indoorFog = new THREE.Fog('#16222d', 34, 70);
-  const outdoorFog = new THREE.Fog('#aec7d5', 75, 255);
-  scene.background = indoorBackground;
-  scene.fog = indoorFog;
+  scene.background = new THREE.Color('#0f1a24');
+  scene.fog = new THREE.Fog('#16222d', 34, 70);
   const pmrem = new THREE.PMREMGenerator(renderer);
   let environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = environment;
@@ -100,8 +88,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     renderer.shadowMap.needsUpdate = true;
     dirty = true;
   });
-  const ambient = new THREE.HemisphereLight('#fff6e8', '#8d978c', 0.95);
-  scene.add(ambient);
+  scene.add(new THREE.HemisphereLight('#fff6e8', '#8d978c', 0.95));
   const overhead = new THREE.DirectionalLight('#fff4e0', 1.9);
   overhead.position.set(-3, 11, 5);
   overhead.castShadow = true;
@@ -195,7 +182,6 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   let animation = 0;
   let aimed: Target | null = null;
   let disposed = false;
-  let outdoors = false;
   let drag: { id: number; x: number; y: number; distance: number } | undefined;
 
   let sensitivity = .0022;
@@ -211,8 +197,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     const pitchCos = Math.cos(pitch);
     const speed = Math.hypot(velocity.x, velocity.z);
     const bob = height > 0 ? 0 : Math.sin(phase) * .028 * Math.min(1, speed / 2.6);
-    const terrain = campusHeight(position.x, position.z);
-    const view = terrain + eye + height + bob;
+    const view = eye + height + bob;
     if (mode === 'first') {
       camera.position.set(position.x, view, position.z);
       camera.lookAt(position.x + fx * pitchCos, view + Math.sin(pitch), position.z + fz * pitchCos);
@@ -222,18 +207,18 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       basket.position.set(side + Math.cos(phase * .5) * .012 * sway, -.39 + Math.abs(Math.sin(phase)) * .017 * sway - (eye < EYE - .1 ? .035 : 0), -.73);
       basket.rotation.set(.15, -.24 + Math.cos(phase * .5) * .025 * sway, -.04);
     } else {
-      const camY = terrain + 2.40;
+      const camY = 2.40;
       const shoulderX = -fz * .34;
       const shoulderZ = fx * .34;
       let distance = .53;
       for (let candidate = .64; candidate <= 2.64; candidate += .14) {
         const x = position.x - fx * candidate + shoulderX;
         const z = position.z - fz * candidate + shoulderZ;
-        if (!cameraClear(x, z, camY) || (isInsideMart(position) && z > room.front - .15)) break;
+        if (!cameraClear(x, z, camY) || (position.z < room.front - .3 && z > room.front - .15)) break;
         distance = candidate;
       }
       camera.position.set(position.x - fx * distance + shoulderX, camY, position.z - fz * distance + shoulderZ);
-      camera.lookAt(position.x + fx * 1.4, terrain + EYE + Math.sin(pitch) * 3.8 - .16, position.z + fz * 1.4);
+      camera.lookAt(position.x + fx * 1.4, EYE + Math.sin(pitch) * 3.8 - .16, position.z + fz * 1.4);
     }
     camera.updateMatrixWorld();
   }
@@ -331,7 +316,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     if (disposed) return;
     animation = requestAnimationFrame(frame);
     const gap = (time - (last || time)) / 1000;
-    const dt = Math.min(gap, .14);
+    const dt = Math.min(gap, .04);
     last = time;
     if (!viewport.clientWidth || document.hidden) { renderedLast = false; return; }
     adapt(time, gap);
@@ -406,18 +391,6 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     }
     // 사람 모델이 보이면(3인칭·다른 참가자·직원) 동작을 위해 매 프레임 그립니다.
     // 사람 보이기 판정은 이번 프레임 시점으로 합니다(지난 프레임 시점이면 화면 끝에서 깜빡임).
-    const outside = !isInsideMart(position);
-    if (outside !== outdoors) {
-      outdoors = outside;
-      scene.background = outside ? outdoorBackground : indoorBackground;
-      scene.fog = outside ? outdoorFog : indoorFog;
-      ambient.intensity = outside ? 1.14 : .95;
-      ambient.color.set(outside ? '#edf7ff' : '#fff6e8');
-      ambient.groundColor.set(outside ? '#9da48a' : '#8d978c');
-      camera.far = outside ? 270 : 75;
-      camera.updateProjectionMatrix();
-      dirty = true;
-    }
     projectCamera();
     if (world.animate(dt, camera)) dirty = true;
     if (!dirty && !walking && !movingLast && !doorMoving && !othersMoving) { renderedLast = false; return; }
@@ -429,12 +402,12 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     projectCamera();
     world.player.object.visible = mode === 'third';
     basket.visible = mode === 'first' && !paused;
-    const ground = campusHeight(position.x, position.z);
-    world.player.object.position.set(position.x, ground + height, position.z);
+    world.player.object.position.set(position.x, 0, position.z);
     world.player.object.rotation.y = -position.yaw;
+    world.player.object.position.y = height;
     world.player.pose(phase, walking, carrying);
     world.playerShadow.visible = mode === 'third';
-    world.playerShadow.position.set(position.x, ground + .008, position.z);
+    world.playerShadow.position.set(position.x, .008, position.z);
     // 조준 대상 찾기(광선 검사)는 시점이 바뀌었을 때만, 많아도 초당 약 12번만 합니다.
     const viewKey = `${position.x.toFixed(2)},${position.z.toFixed(2)},${position.yaw.toFixed(3)},${pitch.toFixed(3)},${mode},${paused}`;
     if (viewKey !== aimPose && time - aimAt > 80) {
@@ -637,7 +610,6 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       firstPerson.dispose();
       target.dispose();
       environment.dispose();
-      outdoorBackground.dispose();
       pmrem.dispose();
       renderer.dispose();
     },

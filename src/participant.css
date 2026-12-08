@@ -311,39 +311,6 @@
 .imm-home h2 { font-size: 1rem; }
 .imm-home p { color: var(--hud-muted); font-size: .8125rem; }
 .imm-home .btn { margin-left: auto; flex-shrink: 0; }
-.campus-map {
-  position: absolute;
-  z-index: 3;
-  top: calc(var(--hud-top) + 57px);
-  right: var(--hud-right);
-  width: clamp(124px, 17vw, 176px);
-  overflow: hidden;
-  border: 1px solid var(--hud-line);
-  border-radius: 12px;
-  color: var(--hud-text);
-  background: var(--hud-surface);
-  box-shadow: var(--hud-shadow);
-}
-.campus-map--overview { top: calc(var(--hud-top) + 107px); width: min(315px, calc(100% - var(--hud-left) - var(--hud-right))); }
-.campus-map-toggle {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  width: 100%;
-  min-height: 37px;
-  padding: 0 9px;
-  align-items: center;
-  gap: 6px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  font: inherit;
-  font-size: .75rem;
-  font-weight: 700;
-}
-.campus-map-toggle:hover, .campus-map-toggle:focus-visible { background: #ffffff18; }
-.campus-map canvas { display: block; width: 100%; height: clamp(92px, 13vw, 124px); }
-.campus-map--overview canvas { height: min(45vh, 333px); }
 .imm-status { z-index: 3; top: calc(var(--hud-top) + 54px); left: var(--hud-left); display: flex; flex-wrap: wrap; gap: 4px; pointer-events: none; }
 .imm-status span { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 7px; background: #ffdf94; color: #352607; font-size: .6875rem; font-weight: 750; }
 .immersive .snackbar {
@@ -414,7 +381,6 @@
   .imm-brand .market-brand { width: 48px; padding: 0; font-size: 0; justify-content: center; }
   .timeline { width: min(720px, calc(100% - 148px)); }
   .imm-status { top: calc(var(--hud-top) + 104px); }
-  .campus-map, .campus-map--overview { top: calc(var(--hud-top) + 107px); }
 }
 @media (max-width: 680px) {
   .immersive { --hud-inset: 10px; --stick-size: 100px; }
@@ -434,12 +400,10 @@
   .imm-status { top: calc(var(--hud-top) + 116px); }
   .imm-home { bottom: var(--hud-bottom); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 9px; }
   .imm-home .btn { grid-column: 1 / -1; margin-left: 0; }
-  .campus-map, .campus-map--overview { top: calc(var(--hud-top) + 111px); }
   .immersive--outside .joystick, .immersive--outside .movement-pad { bottom: calc(var(--hud-bottom) + 116px); }
 }
 @media (max-height: 540px) and (orientation: landscape) {
   .imm-pause { padding-block: 78px 79px; }
-  .campus-map, .campus-map--overview { top: calc(var(--hud-top) + 102px); }
   .imm-home { width: min(485px, calc(100% - 225px)); }
   .immersive { --stick-size: 88px; }
   .immersive:has(.touch-play) .snackbar { top: calc(var(--hud-top) + 104px); }

@@ -6,7 +6,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import atlasUrl from '../assets/package-labels.webp';
 import { departments, type Destination, type Item } from '../catalog';
 import { makeAvatar } from './avatar';
-import { buildCampus } from './campus';
 import { loadHumans, type Human, type HumanKit } from './human';
 import { counter, fixtures, house, houseFurniture, props, room, S } from './layout';
 import { canvasMap, labelMap, priceMap, signMap, type ShelfTag } from './textures';
@@ -135,7 +134,7 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
   const top = room.ceiling;
   horizontal(floorWidth, floorDepth, surface('porcelain', floorWidth / 1.1, floorDepth / 1.1), [0, 0, zc]);
   horizontal(floorWidth + 4.5, 3.75, surface('pavement', 16 * S, 2.9), [0, -0.041, room.front + 1.8]);
-  horizontal(54 * S, 4.3, surface('asphalt', 27 * S, 2.2), [0, -0.148, room.front + 6]);
+  horizontal(54 * S, 28, surface('asphalt', 27 * S, 14), [0, -0.15, room.front + 15.25]);
   box(floorWidth + 10, 0.12, 0.32, trim, [0, -0.092, room.front + 3.75], scene, 0.02);
   const plasterBack = pbr('white_plaster_02', (floorWidth + .26) / 2.4, top / 2.4, { tint: '#f2f0e8', normal: .6, boost: 1.75 });
   const plasterSide = pbr('white_plaster_02', (floorDepth + .08) / 2.4, top / 2.4, { tint: '#f2f0e8', normal: .6, boost: 1.75 });
@@ -199,6 +198,20 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
   });
   const mat = flat({ map: keep(signMap('WELCOME', 'WASTEOFF CAMPUS', '#2a3b33', '#c7d2b7', 2.9)) });
   horizontal(2.5, .86, mat, [0, .006, room.front - .73]);
+
+  const night = ['#1b2632', '#232b37', '#2d3342'].map(color => coat(color, { roughness: .91 }));
+  const windowLight = coat('#d3b17a', { emissive: '#d99864', emissiveIntensity: .42 });
+  const street = room.front + 11.15;
+  for (let i = 0; i < 16; i++) {
+    const x = i * 3.53 - 28;
+    if (Math.abs(x) < house.right + 1.9) continue; // 가운데는 참가자의 집
+    const h = 3.4 + (i * 17 % 7) * .69;
+    box(3.04, h, 2.3, night[i % 3], [x, h / 2 - .10, street], scene, 0, false);
+    for (let oy = 1.1; oy < h - .15; oy += .81) for (let ox = -1.05; ox <= 1.1; ox += .66) {
+      if (Math.floor((ox + 3) * 10 + oy * 17 + i * 5) % 3) box(.32, .35, .02, windowLight, [x + ox, oy, street - 1.16], scene, .01, false);
+    }
+  }
+  for (let i = -7; i <= 7; i++) box(1.0, .006, .08, coat('#c9ab70'), [i * 2.66, -.136, room.front + 6], scene, 0, false);
 
   // 길 건너편 인도와 횡단보도(집 ↔ 마트)
   horizontal(floorWidth + 4.5, house.front - (room.front + 8.0), surface('pavement', 16 * S, 1.6), [0, -0.041, (room.front + 8.0 + house.front) / 2]);
@@ -576,7 +589,6 @@ export function buildWorld(scene: THREE.Scene, items: Item[], onTexturesReady: (
 
   // 움직이지 않는 벽·진열대·조명 등은 재질과 구역(8m 칸)별로 한 덩어리로 합쳐 그리기 호출을 크게 줄입니다.
   mergeStatic(scene, [door, ...sliding, player.object, clerk.object, playerShadow, ...others.flatMap(slot => [slot.avatar.object, slot.mark])], keep);
-  buildCampus(scene, keep, onTexturesReady);
 
   // 실사 소품 모델(Poly Haven CC0): 모델마다 한 번 받아 위치마다 복제합니다. 실패해도 매장은 그대로 씁니다.
   const gltf = new GLTFLoader();
