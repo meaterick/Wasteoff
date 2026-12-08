@@ -8,8 +8,8 @@ import { modelCampusGrounds } from './campusGrounds';
 import { addForestCanopy } from './campusForest';
 import { modelCampusCloseups, plantCampusCloseups } from './campusCloseups';
 import {
-  administrationFountain as fountain, bear, campusAreas, campusBounds, campusHeight, campusMarkers, campusOutline, campusRoutes, gate,
-  dellsam, dellsamLength, dellsamRouteId, historyBase, historyForecourt,
+  administrationFountain as fountain, bear, campusAreas, campusBenches, campusBounds, campusHeight, campusMarkers, campusOutline, campusRoutes, gate,
+  dellsam, dellsamChannel, dellsamDeck, dellsamLength, dellsamRouteId, historyBase, historyForecourt,
   intersectsFootprint, outdoorColliders, park, plaza, pointInPolygon, stadiumArea, tower, waterfallPool, distanceToSegment, extents, type MapPoint,
 } from './campusLayout';
 import { canvasMap } from './textures';
@@ -20,7 +20,7 @@ const pavement = '#b2afa3';
 const brick = '#a87864';
 const paint = '#ede7d8';
 const gateBlue = '#29537a';
-const facadeMaterials: Record<string, { color: string; roughness?: number; envMapIntensity?: number }> = {
+const facadeMaterials: Record<string, { color: string; roughness?: number; envMapIntensity?: number; metalness?: number; opacity?: number }> = {
   hyedang: { color: '#b87c5b' },
   'campus-brick': { color: '#c68965' },
   'warm-brick': { color: '#b99177' },
@@ -38,10 +38,19 @@ const facadeMaterials: Record<string, { color: string; roughness?: number; envMa
   'glazing-green': { color: '#384b43', roughness: .32, envMapIntensity: .55 },
   'glazing-dark': { color: '#263535', roughness: .28, envMapIntensity: .50 },
   'glazing-shaded': { color: '#6f8278', roughness: .52, envMapIntensity: .30 },
+  'glazing-clear': { color: '#42605e', roughness: .20, envMapIntensity: .95 },
+  'canopy-glass': { color: '#7c9d9c', roughness: .22, envMapIntensity: .78, opacity: .71 },
+  'window-aluminum': { color: '#667472', roughness: .34, envMapIntensity: .51, metalness: .48 },
   tower: { color: '#c6bdad' },
   'beomjeong-granite': { color: '#ffffff' },
   'plaza-granite': { color: '#ffffff' },
   'gate-pavers': { color: '#ffffff' },
+  'sidewalk-pavers': { color: '#dfd9cd', roughness: .91 },
+  'library-pavers': { color: '#f6d1bc', roughness: .92 },
+  'plaza-sand': { color: '#e4d4c5', roughness: .94 },
+  'plaza-rose': { color: '#c49887', roughness: .92 },
+  'stone-kerb': { color: '#c9c9c2', roughness: .87 },
+  'road-iron': { color: '#54544b', roughness: .70, envMapIntensity: .30, metalness: .59 },
   'fountain-water': { color: '#304e4b', roughness: .19, envMapIntensity: .55 },
 };
 const campusAvenues = new Set([829478720, 1158568774, 280575868, 280575866, 280575867, 280575870, 280575872, 280575873, 280575874, 782814513]);
@@ -88,7 +97,10 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
       const finish = facadeMaterials[color];
       mat = keep(new THREE.MeshStandardMaterial({
         color: finish?.color ?? color, roughness: finish?.roughness ?? .86,
-        envMapIntensity: finish?.envMapIntensity ?? .10,
+        envMapIntensity: finish?.envMapIntensity ?? .10, metalness: finish?.metalness ?? 0,
+        transparent: finish?.opacity !== undefined, opacity: finish?.opacity ?? 1,
+        side: finish?.opacity !== undefined ? THREE.DoubleSide : THREE.FrontSide,
+        depthWrite: finish?.opacity === undefined,
       }));
       materials.set(color, mat);
     }
@@ -108,6 +120,11 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     ['pale-rooftop', 'concrete_tiles_nor_gl', true],
     ['beomjeong-granite', 'campus/beomjeong-granite', false], ['plaza-granite', 'campus/plaza-granite', false],
     ['gate-pavers', 'campus/gate-pavers', false], [asphalt, 'campus/gate-asphalt', false],
+    ['sidewalk-pavers', 'campus/sidewalk', false], ['sidewalk-pavers', 'campus/sidewalk-normal', true],
+    ['stone-kerb', 'campus/curb', false], ['stone-kerb', 'campus/curb-normal', true],
+    ['library-pavers', 'campus/gate-pavers', false], ['library-pavers', 'campus/sidewalk-normal', true],
+    ['plaza-sand', 'campus/plaza-granite', false], ['plaza-sand', 'campus/sidewalk-normal', true],
+    ['plaza-rose', 'campus/plaza-granite', false], ['plaza-rose', 'campus/sidewalk-normal', true],
     ['fountain-water', 'asphalt_02_nor_gl', true],
     [asphalt, 'asphalt_02_nor_gl', true], [pavement, 'concrete_tiles_nor_gl', true],
   ] as const) {
@@ -261,16 +278,19 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     const vertices: number[] = [];
     const indices: number[] = [];
     const uv: number[] = [];
+    const angledPavers = color === 'gate-pavers' || color === 'sidewalk-pavers';
+    let travelled = 0;
     path.forEach(([x, z], i) => {
       const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)];
       const dx = b[0] - a[0], dz = b[1] - a[1];
       const length = Math.hypot(dx, dz) || 1;
+      if (i) travelled += Math.hypot(x - path[i - 1][0], z - path[i - 1][1]);
       for (let strip = 0; strip <= strips; strip++) {
         const across = (strip / strips - .5) * width + offset;
         const xx = x - dz / length * across;
         const zz = z + dx / length * across;
         vertices.push(xx, campusHeight(xx, zz) + height, zz);
-        uv.push(xx / 2.4, zz / 2.4);
+        uv.push(angledPavers ? travelled / 2.4 : xx / 2.4, angledPavers ? across / 2.4 : zz / 2.4);
         if (i && strip < strips) {
           const a = (i - 1) * stride + strip, b = i * stride + strip;
           indices.push(a, a + 1, b, b, a + 1, b + 1);
@@ -278,6 +298,47 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
       }
     });
     addMesh(vertices, indices, color, uv);
+  }
+
+  const crossingPoints = campusMarkers.filter(marker => marker.kind === 'crossing').map(marker => marker.at);
+  function streetKerb(points: MapPoint[], roadEdge: number, side: number) {
+    const course = sampled(points, .86);
+    const vertices: number[] = [], indices: number[] = [], uv: number[] = [];
+    for (let i = 1; i < course.length; i++) {
+      const [ax, az] = course[i - 1], [bx, bz] = course[i];
+      const dx = bx - ax, dz = bz - az, length = Math.hypot(dx, dz);
+      if (length < .05) continue;
+      const nx = -dz / length * side, nz = dx / length * side;
+      const ramp = crossingPoints.some(([x, z]) => Math.hypot(x - (ax + bx) / 2, z - (az + bz) / 2) < 2.15);
+      const top = ramp ? -.081 : .021;
+      const profile = [[-.025, -.146], [-.025, top - .029], [.019, top], [.257, top], [.265, -.054]];
+      const index = vertices.length / 3;
+      for (const [end, seam] of [[course[i - 1], .007], [course[i], -.007]] as const) {
+        for (const [inset, y] of profile) {
+          const x = end[0] + nx * (roadEdge + inset) + dx / length * seam;
+          const z = end[1] + nz * (roadEdge + inset) + dz / length * seam;
+          vertices.push(x, campusHeight(x, z) + y, z);
+          uv.push(x / 1.3, (z + y) / 1.3);
+        }
+      }
+      for (let j = 0; j < profile.length - 1; j++) {
+        const a = index + j, b = a + profile.length;
+        if (side > 0) indices.push(a, a + 1, b, a + 1, b + 1, b);
+        else indices.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    }
+    addMesh(vertices, indices, 'stone-kerb', uv, true);
+  }
+
+  function catchBasin(x: number, z: number, angle: number) {
+    const y = campusHeight(x, z);
+    const dx = Math.cos(angle), dz = Math.sin(angle);
+    box(x, y - .123, z, .60, .064, .368, 'road-iron', -angle);
+    box(x, y - .085, z, .52, .017, .293, '#323530', -angle);
+    for (let slot = -5; slot <= 5; slot++) {
+      box(x + dx * slot * .043, y - .074, z + dz * slot * .043, .021, .026, .28, 'road-iron', -angle);
+    }
+    box(x, y - .062, z, .51, .017, .026, 'road-iron', -angle);
   }
 
   function cover(outline: MapPoint[], off: number, color: string, clearDellsam = false) {
@@ -331,12 +392,19 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     const displayWidth = roadWidth(line);
     if (street) ribbon(line.points, line.width + 2.45, -.215, '#9e9c91');
     ribbon(line.points, displayWidth, road ? -.13 : -.046,
-      road ? asphalt : line.kind === 'path' ? '#a5a292' : pavement);
+      road ? asphalt : line.kind === 'path' ? '#a5a292' : line.kind === 'steps' ? pavement : 'sidewalk-pavers');
     if (entry) {
-      // Red paver sidewalks and raised stone kerbs frame the arrival roads.
       for (const side of [-1, 1]) {
-        ribbon(line.points, 2.38, -.125, 'gate-pavers', side * (displayWidth / 2 + 1.49));
-        ribbon(line.points, .31, -.07, 'plaza-granite', side * (displayWidth / 2 + .13));
+        ribbon(line.points, 2.38, -.011, 'gate-pavers', side * (displayWidth / 2 + 1.43));
+        streetKerb(line.points, displayWidth / 2, side);
+        const drains = sampled(line.points, 19);
+        for (let i = 1; i < drains.length - 1; i += 2) {
+          const [x, z] = drains[i], [endX, endZ] = drains[i + 1];
+          const angle = Math.atan2(endZ - z, endX - x);
+          const across = side * (displayWidth / 2 - .24);
+          if (crossingPoints.some(([cx, cz]) => Math.hypot(cx - x, cz - z) < 4)) continue;
+          catchBasin(x - Math.sin(angle) * across, z + Math.cos(angle) * across, angle);
+        }
       }
       if (displayWidth >= 8 && line.id !== 1158568774) {
         for (const side of [-1, 1]) ribbon(line.points, .106, -.1, '#d6b261', side * .19);
@@ -400,7 +468,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
   }
 
   modelCampusBuildings({
-    part, shell, sign,
+    part, shell, sign, mesh: addMesh,
     beomjeong(at, yaw) {
       loadCampusModel('campus/beomjeong', asset => {
         asset.name = 'Beomjeong Hall facade';
@@ -451,12 +519,24 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
       const a: MapPoint = [x + dx * along - dz * side * .24, z + dz * along + dx * side * .24];
       const b: MapPoint = [x + dx * along - dz * side * width * .47, z + dz * along + dx * side * width * .47];
       ribbon([a, b], .24, -.074, paint);
+      const strip: MapPoint[] = [-1, 1].map(end => [x - dz * side * (width / 2 + .56) + dx * end * 1.66,
+        z + dx * side * (width / 2 + .56) + dz * end * 1.66]);
+      ribbon(strip, .59, .010, '#d2aa50');
+      for (let u = -21; u <= 21; u++) {
+        for (let v = -3; v <= 3; v++) {
+          const across = side * (width / 2 + .56) + v * .074;
+          const tx = x + dx * u * .074 - dz * across, tz = z + dz * u * .074 + dx * across;
+          part('column', [tx, campusHeight(tx, tz) + .014, tz], [.0195, .016, .0195], '#e4b954');
+        }
+      }
     }
   }
   arrivalCrosswalk(-8.6, -36.3, -.75, 16.4);
   arrivalCrosswalk(40.8, -89.1, -.81, 12.3);
   arrivalCrosswalk(19.7, -125.9, -.97, 8.65);
   arrivalCrosswalk(61.3, -109.8, -.79, 5.1);
+  arrivalCrosswalk(232.9, -434.3, -.8, roadWidth(campusRoutes.find(route => route.id === 280575868)!));
+  arrivalCrosswalk(230.2, -446, -.817, 5.4);
 
   const islandEdge = circle(tower.x, tower.z, 6.37);
   ribbon([...islandEdge, islandEdge[0]], .19, -.047, '#e8d5a3');
@@ -476,6 +556,8 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
   roadArrow(-23.2, -30.6, 2.40);
   roadArrow(34.7, -80.1, 2.32);
   roadArrow(16.3, -133.8, -2.18);
+  roadArrow(240.4, -425.2, 2.38);
+  roadArrow(242.7, -429.0, -.76);
 
   // The pool and its curving terraces sit below the paved esplanade.
   const fountainY = campusHeight(fountain.x, fountain.z) + .63;
@@ -520,6 +602,17 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
         fountain.z + Math.sin(angle) * r);
     }
   }
+  const canalSpray: number[] = [];
+  for (const [index, along] of [6.5, 9.2, 12.05].entries()) {
+    const { center } = dellsamChannel(along);
+    const [x, z] = dellsam.point(along, center);
+    for (let i = 0; i < 99; i++) {
+      const t = (i % 37) / 36;
+      const spread = .04 + .27 * t ** 2;
+      canalSpray.push(x + Math.cos(i * 2.39) * spread, dellsamDeck(along) - .18 + Math.sin(Math.PI * t) * (.64 + index * .12),
+        z + Math.sin(i * 2.39) * spread);
+    }
+  }
   const sprayGeometry = keep(new THREE.BufferGeometry());
   sprayGeometry.setAttribute('position', new THREE.Float32BufferAttribute(spray, 3));
   const droplet = keep(canvasMap(32, 32, ctx => {
@@ -532,6 +625,11 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
   }));
   district.add(new THREE.Points(sprayGeometry, keep(new THREE.PointsMaterial({
     color: '#dbe5e5', map: droplet, size: .41, transparent: true, opacity: .72, depthWrite: false,
+  }))));
+  const canalSprayGeometry = keep(new THREE.BufferGeometry());
+  canalSprayGeometry.setAttribute('position', new THREE.Float32BufferAttribute(canalSpray, 3));
+  district.add(new THREE.Points(canalSprayGeometry, keep(new THREE.PointsMaterial({
+    color: '#dae9e9', map: droplet, size: .065, transparent: true, opacity: .66, depthWrite: false,
   }))));
   const tileArc = (radius: number) => Array.from({ length: 42 }, (_, i): MapPoint => {
     const angle = -.23 + 3.65 * i / 41;
@@ -559,15 +657,23 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     box(x + dx * 1.32, y + 6.14, z + dz * 1.32, .50, .11, .27, '#626968', -angle);
     box(x + dx * 1.33, y + 6.08, z + dz * 1.33, .34, .025, .19, '#d7d7c6', -angle);
   }
-  const seats: [number, number, number][] = [[7.2, -155.4, -.8], [43.2, -148.9, -.7], [26.6, -179.8, -.82], [56.2, -165, -.85]];
-  for (const [x, z, angle] of seats) {
-    const y = campusHeight(x, z);
-    for (const end of [-1, 1]) {
-      box(x + end * .76 * Math.cos(angle), y + .16, z - end * .76 * Math.sin(angle), .14, .48, .50, '#8d8c7f', angle);
-    }
-    for (const offset of [-.20, -.07, .067, .20]) {
-      box(x + offset * Math.sin(angle), y + .43, z + offset * Math.cos(angle), 1.88, .074, .11, '#7d563c', angle);
-    }
+  for (const bench of campusBenches) {
+    const { x, z, yaw } = bench;
+    const grade = Math.max(...bench.outline.map(pos => campusHeight(...pos)));
+    const trim = bench.type === 'plaza-bench' ? .055 : .13;
+    const depth = Math.max(.14, grade - Math.min(...bench.outline.map(pos => campusHeight(...pos))) + .16);
+    box(x, grade - depth / 2 - .06, z, bench.type === 'plaza-bench' ? 1.76 + trim : 1.86 + trim,
+      depth, (bench.type === 'plaza-bench' ? .545 : .59) + trim, 'dellsam-coping', yaw);
+  }
+  for (const type of ['plaza-bench', 'timber-bench']) {
+    loadCampusModel(`campus/${type}`, model => {
+      for (const bench of campusBenches.filter(item => item.type === type)) {
+        const instance = model.clone();
+        instance.position.set(bench.x, Math.max(...bench.outline.map(pos => campusHeight(...pos))) - .061, bench.z);
+        instance.rotation.y = bench.yaw;
+        district.add(instance);
+      }
+    });
   }
   const promenadeLamps: MapPoint[] = [[8, -152.4], [15.8, -135.7], [33.8, -127.3], [50.4, -145.6], [58.4, -160.1], [25.0, -180.9]];
   loadCampusModel('street_lamp_01', lamp => {
@@ -580,10 +686,18 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
   });
   modelCampusCloseups({ part, sign, cover, ribbon, mesh: addMesh });
 
-  cover(circle(plaza.x, plaza.z, 24.9), -.058, '#ccbba7');
-  for (const [i, radius] of [5.3, 8.9, 13.1, 17.2, 21.6, 24.7].entries()) {
-    const ring = circle(plaza.x, plaza.z, radius);
-    ribbon([...ring, ring[0]], i % 2 ? 1.22 : .39, -.043, i % 2 ? '#af8575' : '#e3d7c2');
+  cover(circle(plaza.x, plaza.z, 24.9, 96), -.058, 'plaza-sand');
+  for (const [radius, width] of [[2.1, .18], [5.3, .68], [8.9, 1.37], [13.1, .88], [17.2, 1.5], [21.6, .58], [24.55, .69]]) {
+    const ring = circle(plaza.x, plaza.z, radius, 96);
+    ribbon([...ring, ring[0]], width, -.037, 'plaza-rose');
+  }
+  for (let i = 0; i < 36; i++) {
+    const angle = Math.PI * i / 18;
+    function mosaicPoint(radius: number, spread = 0): MapPoint {
+      return [plaza.x + Math.cos(angle + spread) * radius, plaza.z + Math.sin(angle + spread) * radius];
+    }
+    cover([mosaicPoint(3.2), mosaicPoint(4.87, -.062), mosaicPoint(4.87, .062)], -.035, 'plaza-rose');
+    cover([mosaicPoint(19.3), mosaicPoint(21.31, -.043), mosaicPoint(21.31, .043)], -.035, 'plaza-rose');
   }
   const bearY = campusHeight(bear.x, bear.z);
   for (const [i, width] of [4.65, 3.6, 3.33, 2.98].entries()) {
@@ -683,8 +797,8 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   }
-  const plants: CampusPlant[] = plantCampusCloseups().filter(({ x, z }) =>
-    !outdoorColliders.some(shape => intersectsFootprint(x, z, .75, shape)));
+  const plants: CampusPlant[] = plantCampusCloseups().filter(({ x, z, base }) =>
+    base !== undefined || !outdoorColliders.some(shape => intersectsFootprint(x, z, .75, shape)));
   const frontPines: [number, number, number][] = [
     [36, -65, 1.42], [54, -89, 1.19], [70, -102, 1.12], [74, -117, 1.03], [67, -143, 1.19],
     [32, -26, 1.18], [48, -33, 1.33], [59, -43, 1.01], [34, -42, .97], [50, -19, 1.18], [73, -48, 1.13],

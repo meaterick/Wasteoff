@@ -1,7 +1,7 @@
 import type { CampusScene, Vector } from './campusArchitecture';
 import {
   campusHeight, dellsam, dellsamChannel, dellsamDeck, dellsamHalfWidth, dellsamSections,
-  historyBase, historyForecourt, type MapPoint,
+  historyBase, historyForecourt, libraryBase, libraryForecourt, librarySteps, type MapPoint,
 } from './campusLayout';
 import type { CampusPlant } from './campusTrees';
 
@@ -126,6 +126,41 @@ function historyCourtyard(scene: Scene) {
 export function modelCampusCloseups(scene: Scene) {
   modelDellsam(scene);
   historyCourtyard(scene);
+  libraryCourtyard(scene);
+}
+
+function libraryCourtyard(scene: Scene) {
+  const { point, yaw } = libraryForecourt;
+  const { left, right, outer, inner, rise, count } = librarySteps;
+  const ground = libraryBase - rise;
+  const rectangle = (a: number, b: number, c: number, d: number): MapPoint[] =>
+    [point(a, c), point(b, c), point(b, d), point(a, d)];
+  const box = (u: number, v: number, y: number, size: Vector, finish: string) => {
+    const [x, z] = point(u, v);
+    scene.part('box', [x, y, z], size, finish, yaw);
+  };
+  scene.cover(rectangle(-12.1, 12.1, -25.9, outer + .1), .011, 'library-pavers');
+  for (let u = -11.6; u < 12; u += 4.65) {
+    scene.ribbon([point(u, -25.9), point(u, outer)], .24, .027, 'stone-kerb');
+  }
+  for (let v = -12.5; v > -25.9; v -= 4.36) {
+    scene.ribbon([point(-12.1, v), point(12.1, v)], .27, .033, 'stone-kerb');
+  }
+  scene.cover(rectangle(-12.1, 11.5, inner + .01, -.03), .013, granite);
+  const tread = (inner - outer) / count, riser = rise / count;
+  for (let i = 0; i < count; i++) {
+    const top = ground + riser * (i + 1);
+    const center = outer + tread * (i + .5);
+    box((left + right) / 2, center, top - .11, [right - left, .22, tread + .027], granite);
+    box((left + right) / 2, center - tread / 2 + .067, top + .003, [right - left - .09, .012, .026], 'stone-kerb');
+  }
+  for (const u of [-11.96, -2.1]) box(u, -6.9, ground + .62, [.24, 1.32, 5.93], stone);
+  for (const v of [-9.85, -3.96]) box(-7.03, v, ground + .62, [10.1, 1.32, .24], stone);
+  box(-7.03, -6.95, ground + 1.10, [9.63, .26, 5.58], '#6a754e');
+  for (const u of [-11.96, -2.1]) box(u, -6.9, ground + 1.31, [.34, .10, 5.99], granite);
+  for (const v of [-9.85, -3.96]) box(-7.03, v, ground + 1.31, [10.2, .10, .34], granite);
+  box(11.58, -7.95, ground + .64, [.26, 1.34, 4.83], stone);
+  box(11.58, -7.95, ground + 1.34, [.35, .10, 4.87], granite);
 }
 
 export function plantCampusCloseups(): CampusPlant[] {
@@ -141,5 +176,6 @@ export function plantCampusCloseups(): CampusPlant[] {
     [36.5, -8.75, .91], [38.2, 9.4, .83], [47.2, 8.55, .92], [50.2, -8.65, 1.08], [58.1, 8.05, .78],
     [69.4, 7.95, 1.06], [75.1, -8.2, 1.12], [84.4, -8.1, .79], [95.2, 9.1, .99],
   ].map(([u, v, scale], i) => plant(...dellsam.point(u, v), scale, i % 4 === 2 ? 'pine' : 'broadleaf', i + 87));
-  return [...history, ...canal];
+  const garden = [-10.2, -7.0, -3.8].map((u, i) => ({ ...plant(...libraryForecourt.point(u, -7.55), .87 + i * .12, 'pine', i + 203), base: libraryBase - .065 }));
+  return [...history, ...canal, ...garden];
 }

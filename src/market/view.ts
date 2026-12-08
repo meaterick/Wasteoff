@@ -11,6 +11,8 @@ import { cameraClear, colliders, destinations, fixtures, homePose, room, walk, t
 import { createFirstPersonBasket } from './firstPerson';
 import type { ShelfTag } from './textures';
 import { buildWorld, type OtherShopper, type Target } from './world';
+import { clampPitch, createWalkMotion, dragLook, eyeHeight, isPointerSpike, jump, mouseLookRate, stepWalkMotion, walkingKeys, walkFieldOfView, walkView, type Movement } from './walkControls';
+export type { Movement } from './walkControls';
 
 export type CameraMode = 'first' | 'third';
 /** 그래픽 품질. high: GPU 후처리(앰비언트 오클루전·블룸)와 고해상도 그림자, low: 후처리 없음 */
@@ -24,16 +26,8 @@ export function defaultQuality(): Quality {
   if (coarse) return 'low';
   return cores >= 8 ? 'high' : 'medium';
 }
-export type Movement = 'forward' | 'back' | 'left' | 'right';
-type Keys = Record<Movement, string[]>;
-const moveKeys: Keys = {
-  forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'],
-  left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
-};
-const navigationKeys = new Set(Object.values(moveKeys).flat().concat('KeyE', 'KeyQ', 'ShiftLeft', 'ShiftRight', 'KeyV', 'Space', 'KeyC', 'ControlLeft'));
+const navigationKeys = new Set([...walkingKeys, 'KeyE', 'KeyQ', 'KeyV', 'Space']);
 const reach = 2.80;
-const EYE = 1.63;
-const CROUCH_EYE = 1.12;
 const interactables = Object.entries(fixtures).map(([id, fixture]) => ({
   id: id as Destination, x: fixture.x, z: fixture.z, width: fixture.width, depth: fixture.depth,
 }));
@@ -167,44 +161,35 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   const touch = new Set<Movement>();
   let mode: CameraMode = 'first';
   let pitch = -.052;
-  // FPS식 이동: 속도는 가속·감속으로 부드럽게, 점프·앉기·달리기·걸을 때 시야 흔들림
-  const velocity = { x: 0, z: 0 };
-  let height = 0;
-  let vertical = 0;
-  let eye = EYE;
-  let fovKick = 0;
+  const motion = createWalkMotion();
   let paused = false;
   let carrying = false;
   let doorOpen = 1;
   let movingLast = false;
-  let phase = 0;
   let last = 0;
   let animation = 0;
   let aimed: Target | null = null;
   let disposed = false;
   let drag: { id: number; x: number; y: number; distance: number } | undefined;
 
-  let sensitivity = .0022;
+  let sensitivity = mouseLookRate;
   // 터치 조작 설정(메뉴에서 바꿈): 감도 배수, 좌우·상하 반전
   let touchSettings = { sensitivity: 1, invertX: false, invertY: false };
   // 화면 조이스틱 입력(-1~1, 위가 -y)
   const stick = { x: 0, y: 0 };
-  const has = (direction: Movement) => touch.has(direction) || moveKeys[direction].some(key => keys.has(key));
 
   function projectCamera() {
     const fx = Math.sin(position.yaw);
     const fz = -Math.cos(position.yaw);
     const pitchCos = Math.cos(pitch);
-    const speed = Math.hypot(velocity.x, velocity.z);
-    const bob = height > 0 ? 0 : Math.sin(phase) * .028 * Math.min(1, speed / 2.6);
-    const view = eye + height + bob;
+    const { height: view, roll, sway } = walkView(motion);
+    const { phase, eye } = motion;
     if (mode === 'first') {
       camera.position.set(position.x, view, position.z);
       camera.lookAt(position.x + fx * pitchCos, view + Math.sin(pitch), position.z + fz * pitchCos);
-      camera.rotateZ(Math.cos(phase * .5) * .006 * Math.min(1, speed / 2.6));
-      const sway = Math.min(1, speed / 2.6);
+      camera.rotateZ(roll);
       const side = Math.min(.38, camera.aspect * .29);
-      basket.position.set(side + Math.cos(phase * .5) * .012 * sway, -.39 + Math.abs(Math.sin(phase)) * .017 * sway - (eye < EYE - .1 ? .035 : 0), -.73);
+      basket.position.set(side + Math.cos(phase * .5) * .012 * sway, -.39 + Math.abs(Math.sin(phase)) * .017 * sway - (eye < eyeHeight - .1 ? .035 : 0), -.73);
       basket.rotation.set(.15, -.24 + Math.cos(phase * .5) * .025 * sway, -.04);
     } else {
       const camY = 2.40;
@@ -218,7 +203,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
         distance = candidate;
       }
       camera.position.set(position.x - fx * distance + shoulderX, camY, position.z - fz * distance + shoulderZ);
-      camera.lookAt(position.x + fx * 1.4, EYE + Math.sin(pitch) * 3.8 - .16, position.z + fz * 1.4);
+      camera.lookAt(position.x + fx * 1.4, eyeHeight + Math.sin(pitch) * 3.8 - .16, position.z + fz * 1.4);
     }
     camera.updateMatrixWorld();
   }
@@ -273,8 +258,8 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     if (!width || !height) return;
     const aspect = width / height;
     camera.aspect = aspect;
-    baseFov = aspect < .92 ? 76 : 66;
-    camera.fov = baseFov + fovKick;
+    baseFov = walkFieldOfView(aspect);
+    camera.fov = baseFov + motion.fovKick;
     dirty = true;
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
@@ -321,53 +306,18 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     if (!viewport.clientWidth || document.hidden) { renderedLast = false; return; }
     adapt(time, gap);
 
-    // 조이스틱(아날로그)이 움직이면 그 방향·세기를 쓰고, 아니면 키보드·방향 버튼(디지털)을 씁니다.
-    const analog = !paused && Math.hypot(stick.x, stick.y) > .12;
-    const forward = paused ? 0 : analog ? -stick.y : Number(has('forward')) - Number(has('back'));
-    const side = paused ? 0 : analog ? stick.x : Number(has('right')) - Number(has('left'));
-    const magnitude = Math.hypot(forward, side);
-    // 살짝 밀면 천천히, 끝까지 밀면 달리기
-    const tilt = analog ? Math.min(1, (magnitude - .12) / .78) : 1;
-    const crouching = !paused && (keys.has('KeyC') || keys.has('ControlLeft'));
-    const sprint = !crouching && magnitude > 0 && forward > 0 && (keys.has('ShiftLeft') || keys.has('ShiftRight') || (analog && magnitude > .97));
-    const topSpeed = crouching ? 1.35 : sprint ? 4.8 : 2.7;
-    const sin = Math.sin(position.yaw);
-    const cos = Math.cos(position.yaw);
-    const wantX = magnitude ? (sin * forward + cos * side) / magnitude * topSpeed * tilt : 0;
-    const wantZ = magnitude ? (-cos * forward + sin * side) / magnitude * topSpeed * tilt : 0;
-    // 땅에서는 빨리 붙고(가속 12/s, 멈춤 14/s), 공중에서는 조금만 조정합니다.
-    const grip = height > 0 ? 2 : magnitude ? 12 : 14;
-    const blend = 1 - Math.exp(-grip * dt);
-    velocity.x += (wantX - velocity.x) * blend;
-    velocity.z += (wantZ - velocity.z) * blend;
-    if (Math.abs(velocity.x) < .003) velocity.x = 0;
-    if (Math.abs(velocity.z) < .003) velocity.z = 0;
-    let walking = 0;
-    if (velocity.x || velocity.z) {
-      const next = walk(position, velocity.x * dt, velocity.z * dt);
-      if (next.x === position.x) velocity.x = 0;
-      if (next.z === position.z) velocity.z = 0;
-      walking = Number(next.x !== position.x || next.z !== position.z);
-      // 마트 출입문을 지나 안으로 들어오면 알립니다.
+    const previousKick = motion.fovKick;
+    const walking = stepWalkMotion(motion, keys, touch, stick, paused, position.yaw, dt, (dx, dz) => {
+      const next = walk(position, dx, dz);
+      const moved = { x: next.x !== position.x, z: next.z !== position.z };
       if (onEnterStore && position.z >= room.front - .25 && next.z < room.front - .25 && Math.abs(next.x) < 1.3) onEnterStore();
       position.x = next.x;
       position.z = next.z;
-      phase += dt * Math.hypot(velocity.x, velocity.z) * 3.4;
-    }
-    if (height > 0 || vertical > 0) {
-      vertical -= 9.8 * dt;
-      height = Math.max(0, height + vertical * dt);
-      if (height === 0) vertical = 0;
-      walking = 1;
-    }
-    const eyeTarget = crouching ? CROUCH_EYE : EYE;
-    if (Math.abs(eye - eyeTarget) > .002) { eye += (eyeTarget - eye) * (1 - Math.exp(-10 * dt)); walking = 1; }
-    const kickTarget = sprint && walking ? 7 : 0;
-    if (Math.abs(fovKick - kickTarget) > .05) {
-      fovKick += (kickTarget - fovKick) * (1 - Math.exp(-6 * dt));
-      camera.fov = baseFov + fovKick;
+      return moved;
+    });
+    if (motion.fovKick !== previousKick) {
+      camera.fov = baseFov + motion.fovKick;
       camera.updateProjectionMatrix();
-      walking = 1;
     }
     const openTarget = Math.abs(position.x) < 1.85 && Math.abs(position.z - room.front) < 2.05 ? 1 : 0;
     const nextDoor = Math.abs(openTarget - doorOpen) < .012 ? openTarget
@@ -404,8 +354,8 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     basket.visible = mode === 'first' && !paused;
     world.player.object.position.set(position.x, 0, position.z);
     world.player.object.rotation.y = -position.yaw;
-    world.player.object.position.y = height;
-    world.player.pose(phase, walking, carrying);
+    world.player.object.position.y = motion.height;
+    world.player.pose(motion.phase, walking, carrying);
     world.playerShadow.visible = mode === 'third';
     world.playerShadow.position.set(position.x, .008, position.z);
     // 조준 대상 찾기(광선 검사)는 시점이 바뀌었을 때만, 많아도 초당 약 12번만 합니다.
@@ -446,7 +396,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       return;
     }
     if (event.code === 'Space') {
-      if (!event.repeat && height === 0) { vertical = 3.4; height = .0001; dirty = true; }
+      if (!event.repeat && jump(motion)) dirty = true;
       return;
     }
     keys.add(event.code);
@@ -456,7 +406,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   function look(dx: number, dy: number, speed: number) {
     position.yaw += dx * speed;
     dirty = true;
-    pitch = THREE.MathUtils.clamp(pitch - dy * speed, -.89, .67);
+    pitch = clampPitch(pitch - dy * speed);
   }
 
   function pointerDown(event: PointerEvent) {
@@ -476,7 +426,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   function pointerMove(event: PointerEvent) {
     if (!paused && document.pointerLockElement === canvas) {
       // 마우스를 잠그거나 전체 화면으로 바뀌는 순간 브라우저가 보내는 큰 튐은 버립니다.
-      if (Math.abs(event.movementX) > 180 || Math.abs(event.movementY) > 180) return;
+      if (isPointerSpike(event.movementX, event.movementY)) return;
       look(event.movementX, event.movementY, sensitivity);
     } else if (!paused && drag?.id === event.pointerId) {
       const dx = event.clientX - drag.x;
@@ -484,11 +434,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
       drag.x = event.clientX;
       drag.y = event.clientY;
       drag.distance += Math.abs(dx) + Math.abs(dy);
-      // 터치는 설정에 따라 반전(기본: 화면을 끌듯이 반대로)하고 감도를 곱합니다.
-      const touchInput = event.pointerType === 'touch';
-      const sx = touchInput && touchSettings.invertX ? -1 : 1;
-      const sy = touchInput && touchSettings.invertY ? -1 : 1;
-      if (drag.distance > 3) look(dx * sx, dy * sy, touchInput ? .0052 * touchSettings.sensitivity : .0041);
+      if (drag.distance > 3) look(...dragLook(dx, dy, event.pointerType === 'touch', touchSettings), 1);
     }
   }
 
@@ -520,8 +466,8 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
   return {
     go(destination: Destination) {
       Object.assign(position, destinations[destination]);
-      velocity.x = 0;
-      velocity.z = 0;
+      motion.velocity.x = 0;
+      motion.velocity.z = 0;
       dirty = true;
       // 코너로 이동하면 진열된 상품 가운데를 바라보게 합니다(바로 집을 수 있게).
       pitch = destination === 'freezer' ? -.7 : destination === 'register' ? -.15 : destination === 'entrance' ? -.052
@@ -532,8 +478,8 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     /** 집 안(하루를 시작하는 곳)으로 옮깁니다. */
     goHome() {
       Object.assign(position, homePose);
-      velocity.x = 0;
-      velocity.z = 0;
+      motion.velocity.x = 0;
+      motion.velocity.z = 0;
       pitch = -.04;
       dirty = true;
       clearControls();
@@ -582,7 +528,7 @@ export function mountWorld({ canvas, viewport, items, onPose, onAim, onInspect, 
     pose() { return { x: position.x, z: position.z, yaw: position.yaw }; },
     setSensitivity(next: number) { sensitivity = next; },
     setTouch(next: { sensitivity: number; invertX: boolean; invertY: boolean }) { touchSettings = { ...next }; },
-    jump() { if (height === 0) { vertical = 3.4; height = .0001; dirty = true; } },
+    jump() { if (jump(motion)) dirty = true; },
     /** 마우스를 잠급니다. 거절되면(예: Esc 직후 너무 빨리 다시 누름) 문서에 pointerlockerror가 옵니다. */
     async lock() {
       canvas.focus({ preventScroll: true });

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { campusBuildings, campusHeight, concertHallId, historyHallId, pointInPolygon, type MapPoint } from './campusLayout';
+import { campusBuildings, campusHeight, concertHallId, historyHallId, libraryBase, pointInPolygon, type MapPoint } from './campusLayout';
 
 type Building = typeof campusBuildings[number];
 export type Vector = [number, number, number];
@@ -10,6 +10,7 @@ export type CampusScene = {
   shell: (outline: MapPoint[], base: number, roof: number, cladding: string, roofColor: string, modeledFront?: boolean) => void;
   beomjeong: (at: Vector, yaw: number) => void;
   sign: (title: string, at: Vector, width: number, height: number, yaw?: number, color?: string) => void;
+  mesh: (vertices: number[], indices: number[], finish: string, uv: number[], cast?: boolean) => void;
 };
 
 type Profile = {
@@ -71,6 +72,105 @@ function edges(ring: MapPoint[]): Edge[] {
 const move = (face: Edge, along: number, outward: number, y: number): Vector =>
   [face.x + face.tx * along + face.nx * outward, y, face.z + face.tz * along + face.nz * outward];
 
+const deeplyRecessed = new Set<Building['style']>(['library', 'union', 'humanities', 'engineering', 'social', 'arts']);
+const libraryEntrance: [MapPoint, MapPoint] = [[155.8, -294.8], [166.5, -283.9]];
+
+function recessedRow(scene: CampusScene, face: Edge, profile: Profile, building: Building, floor: number,
+  base: number, floorH: number, bays: number, spacing: number, entranceWidth: number) {
+  const library = building.style === 'library';
+  const brick = building.style === 'engineering';
+  const tall = library && floor > 1 || profile.rows === 'vertical';
+  const ribbon = library && floor < 2;
+  const finish = floor < (profile.lowerFloors ?? 0) && !library ? 'dellsam-coping' : profile.wall;
+  const outer = brick ? .36 : library ? .24 : .28;
+  const back = .033;
+  const bottom = base + floorH * (ribbon ? .23 : tall ? .25 : .31);
+  const top = base + floorH * (ribbon ? .81 : tall ? .86 : .78);
+  const edge = face.length / 2 - .055;
+  const stoneJamb = library || floor < (profile.lowerFloors ?? 0);
+  const jamb = stoneJamb ? 'dellsam-coping' : finish;
+  const quad = (corners: Vector[], material: string, uv: number[], cast = false) =>
+    scene.mesh(corners.flat(), [0, 1, 2, 2, 1, 3], material, uv, cast);
+  const facePanel = (left: number, right: number, low: number, high: number, depth: number, material: string, cast = false) => {
+    if (right <= left || high <= low) return;
+    const uv = [left / 2.1, low / 2, left / 2.1, high / 2, right / 2.1, low / 2, right / 2.1, high / 2];
+    quad([move(face, left, depth, low), move(face, left, depth, high),
+      move(face, right, depth, low), move(face, right, depth, high)], material, uv, cast);
+  };
+  const width = spacing * (ribbon ? .92 : tall ? .49 : brick ? .62 : .66);
+  const openings = Array.from({ length: bays }, (_, i) => (i - (bays - 1) / 2) * spacing)
+    .filter(along => floor !== 0 || Math.abs(along) >= entranceWidth)
+    .map(along => [along - width / 2, along + width / 2]);
+  facePanel(-edge, edge, base, bottom, outer, finish, true);
+  facePanel(-edge, edge, top, base + floorH, outer, finish, true);
+  let previous = -edge;
+  for (const [index, [left, right]] of openings.entries()) {
+    facePanel(previous, left, bottom, top, outer, finish, true);
+    previous = right;
+    const jambUV = [0, bottom / 2, 0, top / 2, .18, bottom / 2, .18, top / 2];
+    quad([move(face, left, outer, bottom), move(face, left, outer, top),
+      move(face, left, back, bottom), move(face, left, back, top)], jamb, jambUV);
+    quad([move(face, right, back, bottom), move(face, right, back, top),
+      move(face, right, outer, bottom), move(face, right, outer, top)], jamb, jambUV);
+    const sillUV = [left / 2, 0, left / 2, .22, right / 2, 0, right / 2, .22];
+    quad([move(face, left, outer + .05, bottom - .024), move(face, left, back, bottom),
+      move(face, right, outer + .05, bottom - .024), move(face, right, back, bottom)], jamb, sillUV);
+    quad([move(face, left, back, top), move(face, left, outer, top),
+      move(face, right, back, top), move(face, right, outer, top)], jamb, sillUV);
+    const center = (left + right) / 2, height = top - bottom;
+    const middle = bottom + height * (brick ? .34 : .42);
+    const id = building.id + index * 23 + floor * 17 + Math.round(face.x) * 5;
+    const pane = id % 13 === 0 ? 'glazing-shaded' : id % 5 === 0 ? 'glazing-clear' : profile.glass;
+    facePanel(left, right, bottom, top, back, pane);
+    if (id % 7 === 0) facePanel(left + .058, right - .058, middle + .04, top - .053, back + .006, 'glazing-shaded');
+    const frame = 'window-aluminum';
+    for (const along of [left + .028, right - .028, center]) {
+      if (along === center && !(brick || ribbon || width > 1.45)) continue;
+      scene.part('box', move(face, along, back + .045, (bottom + top) / 2), [.057, height, .072], frame, face.yaw);
+    }
+    for (const y of [bottom + .03, middle, top - .03]) {
+      scene.part('box', move(face, center, back + .043, y), [width, .055, .068], frame, face.yaw);
+    }
+    scene.part('box', move(face, center, outer - .09, bottom - .039), [width + .125, .073, .32], jamb, face.yaw);
+  }
+  facePanel(previous, edge, bottom, top, outer, finish, true);
+}
+
+function modelLibraryEntrance(scene: CampusScene, base: number) {
+  const front = edges(libraryEntrance)[0];
+  const width = front.length;
+  const box = (u: number, depth: number, y: number, size: Vector, finish: string) =>
+    scene.part('box', move(front, u, depth, base + y), size, finish, front.yaw);
+  box(0, .39, 5.73, [width + .1, 4.16, .20], 'glazing-dark');
+  for (let bay = -5; bay <= 5; bay++) {
+    const x = bay * width / 11;
+    box(x, .517, 5.74, [width / 11 - .071, 1.90, .035], bay % 3 ? 'glazing-green' : 'glazing-clear');
+    box(x, .508, 7.18, [width / 11 - .071, .97, .035], 'glazing-blue');
+    box(x - width / 22, .543, 5.76, [.080, 4.13, .079], 'window-aluminum');
+  }
+  for (const y of [3.73, 4.77, 6.73, 7.78]) box(0, .56, y, [width, .095, .086], 'window-aluminum');
+  box(0, .37, 1.73, [8.25, 3.40, .22], 'glazing-dark');
+  for (let door = -3; door <= 3; door++) {
+    box(door * 1.10, .54, 1.44, [1.02, 2.60, .065], 'glazing-blue');
+    box(door * 1.1 + .56, .592, 1.49, [.053, 2.86, .08], 'window-aluminum');
+    box(door * 1.10 + .38, .63, 1.21, [.043, .35, .069], 'satin-steel');
+  }
+  box(0, .54, 2.80, [8.21, .103, .15], 'window-aluminum');
+  for (const u of [-3.8, 3.8]) box(u, 3.67, 1.72, [.22, 3.44, .22], 'satin-steel');
+  const arc = (u: number) => base + 3.41 + 1.19 * Math.sqrt(Math.max(0, 1 - (u / 4.12) ** 2));
+  for (let i = 0; i < 16; i++) {
+    const u = -4.12 + 8.24 * i / 16, v = u + 8.24 / 16;
+    const roof = [move(front, u, .32, arc(u)), move(front, v, .32, arc(v)),
+      move(front, u, 4.02, arc(u)), move(front, v, 4.02, arc(v))];
+    scene.mesh(roof.flat(), [0, 1, 2, 2, 1, 3], 'canopy-glass', [0, 0, 1, 0, 0, 1, 1, 1]);
+    box(u, 2.17, arc(u) - base + .015, [.066, .082, 3.79], 'satin-steel');
+    const nose = [move(front, u, 4.03, arc(u) - .11), move(front, u, 4.03, arc(u) + .045),
+      move(front, v, 4.03, arc(v) - .11), move(front, v, 4.03, arc(v) + .045)];
+    scene.mesh(nose.flat(), [0, 1, 2, 2, 1, 3], 'satin-steel', [0, 0, 0, 1, 1, 0, 1, 1]);
+  }
+  scene.sign('퇴계기념중앙도서관', move(front, 0, .608, base + 3.18), 4.9, .42, front.yaw);
+}
+
 function roofDeck(scene: CampusScene, building: Building, face: Edge, cap: number) {
   const { length, yaw } = face;
   const width = Math.min(30, length * .52);
@@ -112,7 +212,7 @@ export function modelCampusBuildings(scene: CampusScene) {
     const main = anchor ? sides.reduce((best, face) => Math.hypot(face.x - anchor[0], face.z - anchor[1]) <
       Math.hypot(best.x - anchor[0], best.z - anchor[1]) ? face : best) : sides.reduce((best, face) =>
         face.length * (1 + face.nz * .12) > best.length * (1 + best.nz * .12) ? face : best);
-    const y = campusHeight(main.x + main.nx, main.z + main.nz) - .12;
+    const y = building.style === 'library' ? libraryBase : campusHeight(main.x + main.nx, main.z + main.nz) - .12;
     const h = building.height;
     const floors = Math.max(1, Math.round(building.floors));
     const floorH = h / floors;
@@ -142,12 +242,17 @@ export function modelCampusBuildings(scene: CampusScene) {
       }
       const portion = isMain ? 3.8 : 0;
       const plinth = (profile.lowerFloors ?? 0) * floorH;
-      if (plinth) box(move(face, 0, .025, y + plinth / 2), [face.length, plinth, .11], profile.foundation, face.yaw);
+      const recessed = deeplyRecessed.has(building.style) && face.length >= 5;
+      if (plinth && !recessed) box(move(face, 0, .025, y + plinth / 2), [face.length, plinth, .11], profile.foundation, face.yaw);
       box(move(face, 0, .10, y + .14), [face.length + .04, .25, .20], profile.foundation, face.yaw);
       box(move(face, 0, .11, cap + .25), [face.length + .12, .74, .23], profile.trim, face.yaw);
       box(move(face, 0, .13, cap + .67), [face.length + .16, .135, .30], '#ddd9cb', face.yaw);
       for (let floor = 0; floor < floors; floor++) {
         const level = y + floorH * (floor + .56);
+        if (recessed) {
+          recessedRow(scene, face, profile, building, floor, y + floorH * floor, floorH, bays, spacing, portion);
+          continue;
+        }
         if (profile.rows === 'ribbon' || building.style === 'library' && floor === 1) {
           box(move(face, 0, .115, level), [Math.max(.45, face.length - .70), floorH * .49, .14], profile.glass, face.yaw);
           for (let b = 0; b < bays; b++) {
@@ -191,16 +296,7 @@ export function modelCampusBuildings(scene: CampusScene) {
       scene.beomjeong([main.x, y, main.z], main.yaw);
       scene.sign('단국대학교', move(main, 0, -4.30, y + 3.98), 5.8, .43, main.yaw, '#234864');
     } else if (building.style === 'library') {
-      box(move(main, 0, .28, y + 1.65), [6.9, 3.3, .36], '#303f3e');
-      box(move(main, 0, .38, y + 5.65), [13.9, 3.9, .29], 'glazing-blue');
-      for (const along of [-6.3, -4.18, -2.09, 0, 2.09, 4.18, 6.3]) {
-        box(move(main, along, .58, y + 5.62), [.11, 4.02, .17], '#365b5a');
-      }
-      for (let i = -6; i <= 6; i++) {
-        const length = 3.7 - Math.abs(i) * .09;
-        box(move(main, i * .59, 1.65, y + 3.17 + 1.31 * Math.cos(i * .17)), [.62, .13, length], '#8faeaa');
-      }
-      for (const along of [-3.5, 3.5]) box(move(main, along, 3.38, y + 1.52), [.12, 3.16, .12], '#c4cbc2');
+      modelLibraryEntrance(scene, y);
     } else if (building.style === 'humanities') {
       box(move(main, 0, .26, y + h * .46), [main.length * .62, h * .76, .39], '#426c6c');
       for (let level = 1; level < floors; level++) {
@@ -237,10 +333,9 @@ export function modelCampusBuildings(scene: CampusScene) {
       for (let i = -3; i <= 3; i++) box(move(main, i * main.length * .12, .5, y + 1.65), [.14, 2.98, .11], '#a1b3ba');
     }
 
-    if (!administration && (building.landmark || storefronts[building.id]) && building.label) {
+    if (!administration && building.style !== 'library' && (building.landmark || storefronts[building.id]) && building.label) {
       const label = storefronts[building.id] ?? building.label.replace(/\(.*\)/, '');
-      const raised = building.style === 'library' ? 2.57 : 3.10;
-      scene.sign(label, move(main, 0, .70, y + raised), Math.min(main.length * .85, Math.max(3.9, label.length * .58)), .77, main.yaw);
+      scene.sign(label, move(main, 0, .70, y + 3.10), Math.min(main.length * .85, Math.max(3.9, label.length * .58)), .77, main.yaw);
     }
   }
 }

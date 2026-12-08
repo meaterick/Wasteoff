@@ -53,9 +53,31 @@ function surveyBasis(x: number, z: number, dx: number, dz: number) {
 }
 
 export const historyForecourt = surveyBasis(385.4, -440.6, -26.5, -26.0);
+export const libraryForecourt = surveyBasis(161.15, -289.35, 10.7, 10.9);
 export const dellsam = surveyBasis(91, -308.5, 1, -.981);
 export const dellsamLength = 106;
 export const dellsamHalfWidth = 6.15;
+const timberBenches: [MapPoint, number][] = [
+  [[7.2, -155.4], -.8], [[43.2, -148.9], -.7], [[26.6, -179.8], -.82], [[56.2, -165], -.85],
+  [libraryForecourt.point(5.4, -17.4), libraryForecourt.yaw], [dellsam.point(10, 5.24), dellsam.yaw + Math.PI],
+  [dellsam.point(39, -5.35), dellsam.yaw],
+];
+const stoneBenches: [MapPoint, number][] = [
+  [[244.9, -441.9], .68], [[251.1, -449.1], .76], [[259.1, -455.4], .66],
+  [[268.5, -456.4], -.08], [[273.7, -450.5], -.47], [[276.2, -442.0], -1.25],
+  [historyForecourt.point(6.4, -8.4), historyForecourt.yaw], [historyForecourt.point(31.9, -8.4), historyForecourt.yaw],
+];
+
+export const campusBenches = [
+  ...timberBenches.map(([at, yaw]) => ({ at, yaw, type: 'timber-bench', width: 1.86, depth: .59 })),
+  ...stoneBenches.map(([at, yaw]) => ({ at, yaw, type: 'plaza-bench', width: 1.76, depth: .545 })),
+].map(bench => {
+  const { at: [x, z], yaw, width, depth } = bench;
+  const sin = Math.sin(yaw), cos = Math.cos(yaw);
+  const outline: MapPoint[] = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) =>
+    [x + u * cos * width / 2 + v * sin * depth / 2, z - u * sin * width / 2 + v * cos * depth / 2]);
+  return { ...bench, outline, ...extents(outline), height: bench.type === 'timber-bench' ? .86 : .45 };
+});
 export const dellsamSections = [
   { start: 0, end: 18.4, rise: .12, steps: 0 },
   { start: 18.4, end: 24.42, rise: 1.32, steps: 12 },
@@ -190,6 +212,10 @@ const trackGrade = surveyElevation(stadium.x, stadium.z);
 const historyGrade = surveyElevation(...historyForecourt.point(18, -13.0));
 const dellsamGrade = surveyElevation(...dellsam.point(0, 0));
 export const historyBase = historyGrade - survey.elevation.originAltitude;
+const libraryGrade = surveyElevation(...libraryForecourt.point(0, -13)) + 1.28;
+export const libraryBase = libraryGrade - survey.elevation.originAltitude;
+export const librarySteps = { outer: -10.2, inner: -5.88, rise: 1.28, count: 9, left: -2.0, right: 11.5 };
+const libraryBed: MapPoint[] = [[-11.95, -9.8], [-2.13, -9.8], [-2.13, -3.98], [-11.95, -3.98]].map(([u, v]) => libraryForecourt.point(u, v));
 
 export function dellsamDeck(t: number) {
   const climb = dellsamSections.reduce((rise, section) =>
@@ -244,11 +270,23 @@ export function campusHeight(x: number, z: number) {
       altitude += (historyGrade + height - altitude) * blend;
     }
   }
+  if (x > 148 && x < 189 && z > -319 && z < -279) {
+    const [u, v] = libraryForecourt.project(x, z);
+    const edge = Math.max(-v - 26, v - .35, Math.abs(u) - 12.1);
+    if (edge < 2.8) {
+      const step = Math.min(1, Math.max(0, (v - librarySteps.outer) / (librarySteps.inner - librarySteps.outer)));
+      const target = libraryGrade - (1 - step) * librarySteps.rise;
+      const blend = Math.min(1, 1 - edge / 2.8);
+      altitude += (target - altitude) * blend * blend * (3 - 2 * blend);
+    }
+  }
   return altitude - survey.elevation.originAltitude;
 }
 
 export const outdoorColliders: CampusShape[] = [
   ...campusBuildings,
+  ...campusBenches,
+  { ...extents(libraryBed), outline: libraryBed, height: 1.28 },
   ...campusAreas.filter(area => area.kind === 'water').map(area => ({ ...extents(area.outline), outline: area.outline, height: .5 })),
   { ...tower, width: 11.9, depth: 11.9, height: .9, outline: Array.from({ length: 20 }, (_, i) =>
     [tower.x + 5.93 * Math.cos(i * Math.PI / 10), tower.z + 5.93 * Math.sin(i * Math.PI / 10)]) },
