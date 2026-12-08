@@ -111,6 +111,7 @@ export function mountCampusTour(
     dirty = true;
   }));
   sky.anisotropy = 4;
+  sky.wrapS = THREE.RepeatWrapping;
   const skydome = new THREE.Mesh(keep(new THREE.SphereGeometry(6900, 24, 16)), keep(new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -130,7 +131,11 @@ export function mountCampusTour(
         float bearing = atan(ray.z, ray.x) / 6.2831853 + .153;
         float elevation = asin(clamp(ray.y, -.999, .999));
         vec2 skyUV = vec2(fract(bearing), .5 + max(0.0, elevation + .09) / 3.1415926);
-        vec3 clouds = texture2D(skyPhoto, skyUV).rgb * 1.12;
+        // Keep the mip level continuous where the panorama's longitude wraps.
+        vec2 dx = dFdx(skyUV), dy = dFdy(skyUV);
+        dx.x -= floor(dx.x + .5);
+        dy.x -= floor(dy.x + .5);
+        vec3 clouds = textureGrad(skyPhoto, skyUV, dx, dy).rgb * 1.12;
         gl_FragColor = vec4(mix(horizon, clouds, smoothstep(-.05, .21, ray.y)), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
