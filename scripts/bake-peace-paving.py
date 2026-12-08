@@ -80,7 +80,7 @@ def crop_plaque(reference):
             raise ValueError('Use the full 750 by 500 pixel photograph of the bear.')
         plaque = image.convert('RGB').transform((224, 224), Image.Transform.QUAD,
             (598, 330, 610, 394, 666, 390, 655, 329), Image.Resampling.BICUBIC)
-    ImageEnhance.Color(plaque).enhance(.8).save(OUTPUT / 'peace-plaque.webp', quality=91, method=6)
+    ImageEnhance.Color(plaque).enhance(.8).save(OUTPUT / 'peace-plaque.png', optimize=True)
 
 
 if __name__ == '__main__':

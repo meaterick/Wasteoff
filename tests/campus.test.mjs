@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   bear, campusBounds, campusBuildings, campusHeight, campusRoutes, canWalkCampus, dellsam, dellsamDeck, dellsamLength, dellsamSections, dorm, gate,
@@ -130,6 +131,16 @@ test('Peace Plaza connects the road frontage and monument while blocking the sur
     assert.ok(Math.max(...heights) - Math.min(...heights) < .002);
     assert.equal(canWalkCampus(court.x, court.z), true);
   }
+});
+
+test('the packed Peace Plaza monument retains the named parts and a standard plaque texture', () => {
+  const glb = readFileSync(new URL('../public/models/campus/peace-monument.glb', import.meta.url));
+  const model = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12)));
+  for (const name of ['PeaceBear', 'PeaceColumn']) {
+    assert.ok(model.nodes.some(node => node.name === name && node.children.length > 0));
+  }
+  assert.equal(model.textures.length, 1);
+  assert.equal(model.images[model.textures[0].source]?.mimeType, 'image/png');
 });
 
 test('Hyedang forecourt connects to both modeled flights and keeps the railings solid', () => {
