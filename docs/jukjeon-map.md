@@ -18,10 +18,9 @@
 
 범정관의 [Blender 생성 스크립트](../scripts/model-beomjeong.py)는 창 안쪽 깊이, 석재 이음매, 회랑, 팔각 지붕을 모델링합니다. 메시의 접촉 그림자를 정점 색상으로 굽고 재질과 함께 [GLB](../public/models/campus/beomjeong.glb)로 내보냅니다. 저장소 루트에서 `blender --background --factory-startup --python scripts/model-beomjeong.py`를 실행하면 Blender 4.3에서 재생성할 수 있습니다.
 
-## 단국역사관과 들샘길 근접 시점
+## 단국역사관 근접 시점
 
 - 단국역사관과 콘서트홀은 대학 개관 기사에 실린 항공 사진과 출입구 사진, OSM 외곽선을 대조해 모델링했습니다. 사비석 상부, 안쪽으로 들어간 세로창, 산화 스테인리스 하부 기둥, 정면 계단, 옥상 설비와 정원을 포함합니다. 사진에서 확인하기 어려운 후면과 치수는 추정했습니다. [단국대학교 개관 기사](https://dankook.ac.kr/-550?p_p_id=dku_bbs_web_BbsPortlet&_dku_bbs_web_BbsPortlet_action=view_message&_dku_bbs_web_BbsPortlet_bbsMessageId=14555)
-- 들샘길은 지도에 등록된 계단 중심선과 고도 자료를 바탕으로 경사와 단을 구성했습니다. 낮은 타원형 수조, 굽은 수로, 계단의 물턱과 양쪽 보행로를 입체로 만들었습니다. 양쪽 보행로의 높이와 수로의 충돌 범위를 지상 탐방에도 적용합니다. [단국대학교 캠퍼스맵](https://www.dankook.ac.kr/web/kor/campusmap) · [들샘길 사진](https://commons.wikimedia.org/wiki/File:2_dankook_4.JPG)
 - 사비석과 공학관 벽돌은 Poly Haven의 [Concrete Wall 004](https://polyhaven.com/a/concrete_wall_004), [Brick Wall 09](https://polyhaven.com/a/brick_wall_09) CC0 재질을 가공했습니다. glTF의 물리 기반 재질에 색과 노멀 맵을 연결하고, 창틀과 기둥의 접촉 그림자는 Blender에서 굽습니다. [Khronos glTF 재질 가이드](https://github.com/KhronosGroup/glTF-Tutorials/blob/main/gltfTutorial/gltfTutorial_010_Materials.md)
 
 [재질 가공 스크립트](../scripts/prepare-campus-landmark-materials.py)에 위 두 재질의 1k Diffuse와 OpenGL Normal 다운로드 폴더를 전달합니다. `blender --background --factory-startup --python-exit-code 1 --python scripts/model-dankook-history.py`로 [역사관 GLB](../public/models/campus/dankook-history.glb)를 재생성할 수 있습니다.
@@ -41,4 +40,17 @@
 ```sh
 blender --background --factory-startup --python-exit-code 1 --python scripts/model-hyedang.py -- /tmp/hyedang-raw.glb
 npx --yes --package=gltfpack@0.18.0 gltfpack -i /tmp/hyedang-raw.glb -o public/models/campus/hyedang.glb -cc -vp 16 -vt 15
+```
+
+## 퇴계기념중앙도서관과 들샘길
+
+- 도서관의 네 동은 OSM 외곽선과 항공사진의 배치를 따릅니다. 정면 사진에 보이는 석재 줄눈과 오목한 창, 녹색 유리 연결부, 3층 출입구의 곡면 캐노피를 모델링했습니다. 옥상 설비와 열린 테라스의 파고라도 두었습니다. 캐노피·계단의 세부 치수와 사진의 사각지대는 추정했습니다. [도서관 정면](https://commons.wikimedia.org/wiki/File:0_DankookU_4a.jpg) · [들샘길 쪽 외관](https://commons.wikimedia.org/wiki/File:2_dankook_r.jpg) · [3층 출입구 사진](https://blog.naver.com/money1950/223366687885) · [테라스 공사 사진](https://blog.naver.com/designmago/223542371110)
+- 들샘길은 하단 교차로부터 계단이 시작하는 접점까지 약 **65.9m**, 그 접점부터 평화의광장 쪽 도로까지 약 **287.6m**입니다. 맵의 수평 중심선은 약 **353.5m**로, 두 OSM 선형을 합산한 값입니다. 공개 답사 자료의 356m와 219단은 전체 구간의 형태를 검토하는 참고값으로 사용했습니다. [하단 접근로](https://www.openstreetmap.org/way/280575869) · [계단 구간](https://www.openstreetmap.org/way/280575876) · [공개 답사 자료](https://blog.naver.com/kim37479/224380008522)
+- 항공사진과 지상 사진을 대조해 하단 접근로의 보도, 상단까지 이어지는 수로·수조·계단참, 징검 구간을 배치했습니다. 하단 횡단보도는 지도에 표시된 위치를 사용합니다. SRTM으로 구간별 높이를 맞추고, 개별 단수 배분과 디딤판 높이는 추정했습니다. [하단 횡단보도](https://www.openstreetmap.org/node/10981795908) · [단국대 캠퍼스 갤러리](https://www.dankook.ac.kr/web/kor/-565?p_p_id=dku_bbs_web_BbsPortlet&_dku_bbs_web_BbsPortlet_action=view_message&_dku_bbs_web_BbsPortlet_bbsMessageId=20415) · [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) · [들샘길 사진](https://commons.wikimedia.org/wiki/File:2_dankook_4.JPG)
+
+도서관 모델은 [건물 배치와 진입 계단 치수](../src/market/librarySite.json)를 지상 탐방과 공유합니다.
+
+```sh
+blender --background --factory-startup --python-exit-code 1 --python scripts/model-library.py -- /tmp/library-raw.glb
+npx --yes --package=gltfpack@0.18.0 gltfpack -i /tmp/library-raw.glb -o public/models/campus/library.glb -cc -vp 16 -vt 15
 ```

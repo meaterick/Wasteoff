@@ -1,5 +1,8 @@
 import rawSurvey from './campusSurvey.json' with { type: 'json' };
 import hyedangSite from './hyedangSite.json' with { type: 'json' };
+import librarySite from './librarySite.json' with { type: 'json' };
+import { dellsamApproachId, dellsamRouteId, gradeDellsam, surveyDellsam } from './dellsamSurvey.ts';
+export { dellsamApproachId, dellsamRouteId, dellsamMiddle } from './dellsamSurvey.ts';
 
 export type MapPoint = [x: number, z: number];
 export type CampusShape = { x: number; z: number; width: number; depth: number; height: number; outline?: MapPoint[] };
@@ -39,10 +42,10 @@ export const stadiumArea = campusAreas.find(area => area.id === 280575855)!;
 export const waterfallPool = campusAreas.find(area => area.id === 1300392936)!;
 // The basin rim follows the arc in the mapped Beomjeong plaza outline.
 export const administrationFountain = { x: 26, z: -157.6, radius: 14 };
-export const dellsamRouteId = 280575876;
 export const historyHallId = 824829165;
 export const concertHallId = 757042594;
 export const hyedangHallId = 455428875;
+export const libraryId = 455430339;
 
 function surveyBasis(x: number, z: number, dx: number, dz: number) {
   const length = Math.hypot(dx, dz);
@@ -55,16 +58,32 @@ function surveyBasis(x: number, z: number, dx: number, dz: number) {
 }
 
 export const historyForecourt = surveyBasis(385.4, -440.6, -26.5, -26.0);
-export const libraryForecourt = surveyBasis(161.15, -289.35, 10.7, 10.9);
+export const libraryForecourt = surveyBasis(librarySite.origin[0], librarySite.origin[1], librarySite.axis[0], librarySite.axis[1]);
+export const { entry: librarySteps, porch: libraryPorch, court: libraryCourt } = librarySite;
 export const hyedangForecourt = surveyBasis(hyedangSite.origin[0], hyedangSite.origin[1], hyedangSite.axis[0], hyedangSite.axis[1]);
 export const { court: hyedangCourt, podium: hyedangPodium, stairs: hyedangStairs } = hyedangSite;
-export const dellsam = surveyBasis(91, -308.5, 1, -.981);
-export const dellsamLength = 106;
-export const dellsamHalfWidth = 6.15;
+const approachWay = survey.routes.find(route => route.id === dellsamApproachId)!.points;
+const stairWay = survey.routes.find(route => route.id === dellsamRouteId)!.points;
+export const dellsam = surveyDellsam(approachWay, [...stairWay].reverse());
+export const dellsamLength = dellsam.length;
+const dellsamBounds = extents(dellsam.points);
+
+function nearDellsam(x: number, z: number) {
+  return x > dellsamBounds.left - 13 && x < dellsamBounds.right + 13 &&
+    z > dellsamBounds.back - 13 && z < dellsamBounds.front + 13;
+}
+
+export function onDellsamDeck(x: number, z: number, inset = 0) {
+  if (!nearDellsam(x, z)) return false;
+  const [along, across] = dellsam.project(x, z);
+  if (along < dellsam.junction + inset || along > dellsam.top - inset) return false;
+  const { left, right } = dellsam.crossSection(along);
+  return across > left + inset && across < right - inset;
+}
 const timberBenches: [MapPoint, number][] = [
   [[7.2, -155.4], -.8], [[43.2, -148.9], -.7], [[26.6, -179.8], -.82], [[56.2, -165], -.85],
-  [libraryForecourt.point(5.4, -17.4), libraryForecourt.yaw], [dellsam.point(10, 5.24), dellsam.yaw + Math.PI],
-  [dellsam.point(39, -5.35), dellsam.yaw],
+  [libraryForecourt.point(7.8, -17.4), libraryForecourt.yaw], [dellsam.point(dellsam.junction + 21, 9.15), dellsam.yaw + Math.PI],
+  [dellsam.point(dellsam.junction + 115, -4.37), dellsam.yaw],
 ];
 const stoneBenches: [MapPoint, number][] = [
   [[244.9, -441.9], .68], [[251.1, -449.1], .76], [[259.1, -455.4], .66],
@@ -82,29 +101,6 @@ export const campusBenches = [
     [x + u * cos * width / 2 + v * sin * depth / 2, z - u * sin * width / 2 + v * cos * depth / 2]);
   return { ...bench, outline, ...extents(outline), height: bench.type === 'timber-bench' ? .86 : .45 };
 });
-export const dellsamSections = [
-  { start: 0, end: 18.4, rise: .12, steps: 0 },
-  { start: 18.4, end: 24.42, rise: 1.32, steps: 12 },
-  { start: 24.42, end: 28.4, rise: .02, steps: 0 },
-  { start: 28.4, end: 34.43, rise: 1.44, steps: 12 },
-  { start: 34.43, end: 55.2, rise: .31, steps: 0 },
-  { start: 55.2, end: 62.1, rise: 1.76, steps: 12 },
-  { start: 62.1, end: 66.5, rise: .13, steps: 0 },
-  { start: 66.5, end: 73.8, rise: 1.86, steps: 12 },
-  { start: 73.8, end: 84.0, rise: .68, steps: 0 },
-  { start: 84.0, end: 92.0, rise: 2.12, steps: 14 },
-  { start: 92.0, end: 96.0, rise: .11, steps: 0 },
-  { start: 96.0, end: 103.0, rise: 2.46, steps: 17 },
-  { start: 103.0, end: 106, rise: .60, steps: 0 },
-] as const;
-
-export function dellsamChannel(t: number) {
-  const lower = Math.max(0, Math.sin(Math.PI * (t - .5) / 17.7));
-  const upper = t > 34.43 && t < 55.2 ? Math.sin(Math.PI * (t - 34.43) / 20.77) : 0;
-  const width = t < 18.4 ? .24 + 1.45 * lower ** 1.65 : .70 + .29 * upper;
-  return { center: .97 * upper * Math.sin((t - 34.43) * .36) + .18 * (t < 18.4 ? lower : 0), width };
-}
-
 export const campusLandmarks = [
   { label: '정문', ...gate }, { label: '상징탑', ...tower },
   { label: '범정관', ...facility(1007) }, { label: '중앙도서관', ...facility(1016) },
@@ -148,10 +144,10 @@ export function intersectsFootprint(x: number, z: number, radius: number, shape:
   return ring.some((end, i) => distanceToSegment(x, z, ring[(i + ring.length - 1) % ring.length], end) < radius);
 }
 
-type BuildingStyle = 'administration' | 'library' | 'humanities' | 'arts' | 'sports' | 'brick' | 'stone' |
+type BuildingStyle = 'administration' | 'humanities' | 'arts' | 'sports' | 'brick' | 'stone' |
   'glass' | 'apartment' | 'retail' | 'engineering' | 'social' | 'parking' | 'dormitory' | 'grandstand';
 const styles: Record<number, BuildingStyle> = {
-  455430338: 'administration', 455430339: 'library', [hyedangHallId]: 'brick', 825154288: 'humanities',
+  455430338: 'administration', [libraryId]: 'stone', [hyedangHallId]: 'brick', 825154288: 'humanities',
   455428873: 'arts', 757042595: 'arts', 824829166: 'arts', 280575856: 'sports',
   455430340: 'glass', 455430341: 'brick', 825154286: 'brick', 825154287: 'humanities',
   455430335: 'engineering', 455430336: 'engineering', 455430337: 'engineering', 455430334: 'social',
@@ -214,13 +210,15 @@ const fountainGrade = surveyElevation(administrationFountain.x, administrationFo
 const stadium = extents(stadiumArea.outline);
 const trackGrade = surveyElevation(stadium.x, stadium.z);
 const historyGrade = surveyElevation(...historyForecourt.point(18, -13.0));
-const dellsamGrade = surveyElevation(...dellsam.point(0, 0));
+const { sections: measuredStairs, deck: elevationAtDellsam } = gradeDellsam(dellsam, (x, z) =>
+  surveyElevation(x, z) - survey.elevation.originAltitude);
+export const dellsamSections = measuredStairs;
+export const dellsamDeck = elevationAtDellsam;
 export const historyBase = historyGrade - survey.elevation.originAltitude;
 const hyedangGrade = surveyElevation(...hyedangForecourt.point(hyedangSite.datum[0], hyedangSite.datum[1]));
 export const hyedangBase = hyedangGrade - survey.elevation.originAltitude;
-const libraryGrade = surveyElevation(...libraryForecourt.point(0, -13)) + 1.28;
+const libraryGrade = surveyElevation(...libraryForecourt.point(0, -13)) + librarySteps.rise + libraryPorch.rise;
 export const libraryBase = libraryGrade - survey.elevation.originAltitude;
-export const librarySteps = { outer: -10.2, inner: -5.88, rise: 1.28, count: 9, left: -3.86, right: 11.5 };
 export const libraryPlanter = { left: -11.96, right: -4.0, front: -9.85, back: -3.96 };
 const libraryBed: MapPoint[] = [
   [libraryPlanter.left - .12, libraryPlanter.front - .12], [libraryPlanter.right + .12, libraryPlanter.front - .12],
@@ -238,12 +236,6 @@ const hyedangBarriers = [
     hyedangForecourt.point(right, front), hyedangForecourt.point(left, front)];
   return { ...extents(outline), outline, height: hyedangStairs.rise };
 });
-
-export function dellsamDeck(t: number) {
-  const climb = dellsamSections.reduce((rise, section) =>
-    rise + section.rise * Math.max(0, Math.min(1, (t - section.start) / (section.end - section.start))), 0);
-  return dellsamGrade - survey.elevation.originAltitude + climb;
-}
 
 export function campusHeight(x: number, z: number) {
   let altitude = surveyElevation(x, z);
@@ -275,15 +267,6 @@ export function campusHeight(x: number, z: number) {
       altitude = pond.level + (altitude - pond.level) * bank * bank * (3 - 2 * bank);
     }
   }
-  if (x > 81 && x < 180 && z > -393 && z < -298) {
-    const [along, across] = dellsam.project(x, z);
-    const edge = Math.max(-along, along - dellsamLength, Math.abs(across) - dellsamHalfWidth);
-    if (edge < 4.1) {
-      const blend = Math.max(0, edge / 4.1);
-      const deck = dellsamDeck(along) + survey.elevation.originAltitude;
-      altitude = deck + (altitude - deck) * blend * blend * (3 - 2 * blend);
-    }
-  }
   if (x > 343 && x < 402 && z > -474 && z < -421) {
     const [u, v] = historyForecourt.project(x, z);
     if (u > 3.2 && u < 34.05 && v > -13.2 && v < .57) {
@@ -292,12 +275,14 @@ export function campusHeight(x: number, z: number) {
       altitude += (historyGrade + height - altitude) * blend;
     }
   }
-  if (x > 148 && x < 189 && z > -319 && z < -279) {
+  if (x > 141 && x < 202 && z > -335 && z < -278) {
     const [u, v] = libraryForecourt.project(x, z);
-    const edge = Math.max(-v - 26, v - .35, Math.abs(u) - 12.1);
+    const edge = Math.max(libraryCourt.front - v, v - libraryCourt.back, libraryCourt.left - u, u - libraryCourt.right);
     if (edge < 2.8) {
-      const step = Math.min(1, Math.max(0, (v - librarySteps.outer) / (librarySteps.inner - librarySteps.outer)));
-      const target = libraryGrade - (1 - step) * librarySteps.rise;
+      const step = Math.min(1, Math.max(0, (v - librarySteps.outer) / (librarySteps.landing - librarySteps.outer)));
+      const inPorch = u > libraryPorch.left && u < libraryPorch.right;
+      const porchStep = inPorch ? Math.min(1, Math.max(0, (v - libraryPorch.outer) / (libraryPorch.inner - libraryPorch.outer))) : 0;
+      const target = libraryGrade - (1 - step) * librarySteps.rise - (1 - porchStep) * libraryPorch.rise;
       const blend = Math.min(1, 1 - edge / 2.8);
       altitude += (target - altitude) * blend * blend * (3 - 2 * blend);
     }
@@ -316,6 +301,16 @@ export function campusHeight(x: number, z: number) {
       altitude += (hyedangGrade - altitude) * blend * blend * (3 - 2 * blend);
     }
   }
+  if (nearDellsam(x, z)) {
+    const [along, across] = dellsam.project(x, z);
+    const { left, right } = dellsam.crossSection(along);
+    const edge = Math.max(dellsam.junction - along, along - dellsam.top, left - across, across - right);
+    if (edge < 3.6) {
+      const blend = Math.max(0, edge / 3.6);
+      const deck = dellsamDeck(along) + survey.elevation.originAltitude;
+      altitude = deck + (altitude - deck) * blend * blend * (3 - 2 * blend);
+    }
+  }
   return altitude - survey.elevation.originAltitude;
 }
 
@@ -332,10 +327,10 @@ export const outdoorColliders: CampusShape[] = [
 ];
 
 export function canWalkCampus(x: number, z: number) {
-  if (x > 89 && x < 170 && z > -385 && z < -307) {
+  if (nearDellsam(x, z)) {
     const [along, across] = dellsam.project(x, z);
-    const channel = dellsamChannel(along);
-    if (along >= .5 && along <= dellsamLength && Math.abs(across - channel.center) < channel.width + .18) return false;
+    const { center, width, water, bridge } = dellsam.crossSection(along);
+    if (water && !bridge && Math.abs(across - center) < width + .35) return false;
   }
   return x > campusBounds.left + .5 && x < campusBounds.right - .5
     && z > campusBounds.back + .5 && z < campusBounds.front - .5

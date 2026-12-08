@@ -1,10 +1,11 @@
 import {
-  campusBuildings, campusHeight, campusRoutes, canWalkCampus, dellsam, dellsamDeck, facility,
+  campusBuildings, campusHeight, campusRoutes, canWalkCampus, dellsam, dellsamDeck, dellsamMiddle, facility,
   historyBase, historyForecourt, historyHallId, hyedangBase, hyedangForecourt, hyedangHallId, type MapPoint,
+  libraryBase, libraryForecourt, libraryId,
 } from './campusLayout';
 
 type SurveyPosition = [x: number, y: number, z: number];
-type Aerial = { position: SurveyPosition; focus?: SurveyPosition; fov?: number };
+type Aerial = { position: SurveyPosition; focus?: SurveyPosition; fov?: number; fitAspect?: number };
 type Place = {
   name: string;
   label: string;
@@ -52,9 +53,15 @@ const historyAerial: Aerial = {
   fov: 41,
 };
 const canalAerial: Aerial = {
-  position: surveyView(dellsam.point(-36, 12.8), dellsamDeck(0) + 23.4),
-  focus: surveyView(dellsam.point(36, -.8), dellsamDeck(36) + 5.7),
-  fov: 44,
+  position: surveyView(dellsam.point(164, -87), dellsamDeck(dellsamMiddle) + 261),
+  focus: surveyView(dellsam.point(175, 3), dellsamDeck(dellsamMiddle) + 4.2),
+  fov: 47,
+  fitAspect: 1.7,
+};
+const libraryAerial: Aerial = {
+  position: surveyView(libraryForecourt.point(-67, -78), libraryBase + 40.8),
+  focus: surveyView(libraryForecourt.point(-1, 9), libraryBase + 6.3),
+  fov: 38,
 };
 const hyedangAerial: Aerial = {
   position: surveyView(hyedangForecourt.point(-20, 75), hyedangBase + 45.5),
@@ -66,7 +73,8 @@ const hyedangAerial: Aerial = {
 export const campusPlaces = [
   place('정문 · 상징탑', '정문', 1023, undefined, [-19, -25]),
   place('범정관', '범정관', 1007, 455430338, [36.2, -175.3], { position: [6, 60, -133] }),
-  { ...place('퇴계기념중앙도서관', '중앙도서관', 1016, 455430339, [178.1, -309.6]), look: [161.15, -289.35] },
+  { ...place('퇴계기념중앙도서관', '중앙도서관', 1016, libraryId, libraryForecourt.point(-.7, -32.8), libraryAerial),
+    look: libraryForecourt.point(.2, -.34), marker: surveyView(libraryForecourt.point(0, 8), libraryBase + 17.6) },
   { ...place('혜당관 · 학생회관', '혜당관', 1019, hyedangHallId, hyedangForecourt.point(19.5, 33.5), hyedangAerial),
     look: hyedangForecourt.point(37.8, -2.5), marker: surveyView(hyedangForecourt.point(47, -20), hyedangBase + 24.3) },
   place('평화의광장 · 곰상', '평화의광장', 961, undefined, [249.4, -453.0]),
@@ -98,5 +106,10 @@ export const campusPlaces = [
   place('웅비홀', '웅비홀', 1281, 1182250400),
   place('집현재', '집현재', 1020, 757042593),
   place('테니스장', '테니스장', 1261),
-  place('들샘길', '들샘길', 1342, undefined, dellsam.point(6.2, 4.0), canalAerial),
+  { ...place('들샘길 · 하단', '들샘길', 1342, undefined, dellsam.point(8.8, 4.85), canalAerial),
+    look: dellsam.point(36, 3.6), marker: surveyView(dellsam.point(15.2, 3), dellsamDeck(15.2) + 3) },
+  { ...place('들샘길 · 중앙도서관 앞', '들샘길 중간', 1342, undefined, dellsam.point(dellsamMiddle, 5.89), canalAerial),
+    look: dellsam.point(dellsamMiddle + 24, 2.6), marker: surveyView(dellsam.point(dellsamMiddle, 6), dellsamDeck(dellsamMiddle) + 3) },
+  { ...place('들샘길 · 평화의광장 쪽 상단', '들샘길 상단', 1342, undefined, dellsam.point(dellsam.top - 3.5, 5.76), canalAerial),
+    look: dellsam.point(dellsam.top - 34, 2.5), marker: surveyView(dellsam.point(dellsam.top - 4, 5.76), dellsamDeck(dellsam.top) + 3) },
 ];
