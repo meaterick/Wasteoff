@@ -132,7 +132,7 @@ export function plantCampusCloseups(): CampusPlant[] {
   const plant = (x: number, z: number, scale: number, style: CampusPlant['style'], variant: number): CampusPlant =>
     ({ x, z, scale, style, variant });
   const history = [
-    [-8.9, -7, .84], [-6.9, 4.5, 1.13], [-4.0, 14.8, .98], [36.4, -7.6, 1.16],
+    [-8.9, -9.65, .84], [-6.9, 4.5, 1.13], [-4.0, 14.8, .98], [36.4, -7.6, 1.16],
     [42.0, -4.4, .91], [47.4, -.55, 1.09], [56.3, -9.1, 1.16], [74.3, -4, 1.04],
     [83.1, 4.2, 1.03], [-18, -20, 1.19], [-17.7, 14.5, 1.40], [-25, 24.4, 1.23],
   ].map(([u, v, scale], i) => plant(...historyForecourt.point(u, v), scale, i % 3 === 0 ? 'pine' : 'broadleaf', i + 41));

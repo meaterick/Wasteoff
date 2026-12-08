@@ -52,8 +52,8 @@ const historyAerial: Aerial = {
   fov: 41,
 };
 const canalAerial: Aerial = {
-  position: surveyView(dellsam.point(-25, 12.8), dellsamDeck(0) + 24.8),
-  focus: surveyView(dellsam.point(34.5, -.8), dellsamDeck(34.5) + 6.5),
+  position: surveyView(dellsam.point(-36, 12.8), dellsamDeck(0) + 23.4),
+  focus: surveyView(dellsam.point(36, -.8), dellsamDeck(36) + 5.7),
   fov: 44,
 };
 
