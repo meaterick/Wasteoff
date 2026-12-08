@@ -160,16 +160,16 @@ export function mountCampusTour(
   }
 
   function setProjection() {
+    const aerial = tourStops[stopIndex]?.aerial;
     const nominal = stopIndex === campusOverview ? 40 : stopIndex === centralView ? 42 :
-      stopIndex === entranceView ? 39 : tourStops[stopIndex]?.aerial?.fov ?? 46;
+      stopIndex === entranceView ? 39 : aerial?.fov ?? 46;
+    const fitAspect = stopIndex === campusOverview ? 1.57 : aerial?.fitAspect;
     if (mode === 'ground') {
       camera.fov = walkFieldOfView(camera.aspect) + motion.fovKick;
-    } else if (stopIndex === campusOverview) {
-      // Keep the horizontal span between the athletics ground and the western
-      // campus buildings when the viewer is narrow.
-      const minAspect = 1.57;
+    } else if (fitAspect) {
+      // Keep both ends of the map or route in frame on narrow screens.
       const halfHeight = Math.tan(THREE.MathUtils.degToRad(nominal / 2));
-      camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(halfHeight * Math.max(1, minAspect / camera.aspect)));
+      camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(halfHeight * Math.max(1, fitAspect / camera.aspect)));
     } else {
       camera.fov = THREE.MathUtils.clamp(nominal * (1.25 / camera.aspect) ** .67, nominal, 74);
     }

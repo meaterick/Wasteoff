@@ -5,7 +5,7 @@ import {
 } from './campusLayout';
 
 type SurveyPosition = [x: number, y: number, z: number];
-type Aerial = { position: SurveyPosition; focus?: SurveyPosition; fov?: number };
+type Aerial = { position: SurveyPosition; focus?: SurveyPosition; fov?: number; fitAspect?: number };
 type Place = {
   name: string;
   label: string;
@@ -53,9 +53,10 @@ const historyAerial: Aerial = {
   fov: 41,
 };
 const canalAerial: Aerial = {
-  position: surveyView(dellsam.point(36, -213), dellsamDeck(dellsamMiddle) + 148),
-  focus: surveyView(dellsam.point(177, 4), dellsamDeck(dellsamMiddle) + 7.5),
-  fov: 48,
+  position: surveyView(dellsam.point(164, -87), dellsamDeck(dellsamMiddle) + 261),
+  focus: surveyView(dellsam.point(175, 3), dellsamDeck(dellsamMiddle) + 4.2),
+  fov: 47,
+  fitAspect: 1.7,
 };
 const libraryAerial: Aerial = {
   position: surveyView(libraryForecourt.point(-67, -78), libraryBase + 40.8),
@@ -105,8 +106,8 @@ export const campusPlaces = [
   place('웅비홀', '웅비홀', 1281, 1182250400),
   place('집현재', '집현재', 1020, 757042593),
   place('테니스장', '테니스장', 1261),
-  { ...place('들샘길 · 하단', '들샘길', 1342, undefined, dellsam.point(12, 2.0), canalAerial),
-    look: dellsam.point(45, 1.6), marker: surveyView(dellsam.point(12, 1.8), dellsamDeck(12) + 3) },
+  { ...place('들샘길 · 하단', '들샘길', 1342, undefined, dellsam.point(8.8, 4.85), canalAerial),
+    look: dellsam.point(36, 3.6), marker: surveyView(dellsam.point(15.2, 3), dellsamDeck(15.2) + 3) },
   { ...place('들샘길 · 중앙도서관 앞', '들샘길 중간', 1342, undefined, dellsam.point(dellsamMiddle, 5.89), canalAerial),
     look: dellsam.point(dellsamMiddle + 24, 2.6), marker: surveyView(dellsam.point(dellsamMiddle, 6), dellsamDeck(dellsamMiddle) + 3) },
   { ...place('들샘길 · 평화의광장 쪽 상단', '들샘길 상단', 1342, undefined, dellsam.point(dellsam.top - 3.5, 5.76), canalAerial),

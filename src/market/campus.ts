@@ -9,7 +9,7 @@ import { addForestCanopy } from './campusForest';
 import { modelCampusCloseups, plantCampusCloseups } from './campusCloseups';
 import {
   administrationFountain as fountain, bear, campusAreas, campusBenches, campusBounds, campusHeight, campusMarkers, campusOutline, campusRoutes, gate,
-  dellsam, dellsamDeck, dellsamRouteId, onDellsamDeck, historyBase, historyForecourt, hyedangBase, hyedangCourt, hyedangForecourt,
+  dellsam, dellsamApproachId, dellsamDeck, dellsamRouteId, onDellsamDeck, historyBase, historyForecourt, hyedangBase, hyedangCourt, hyedangForecourt,
   libraryBase, libraryForecourt,
   intersectsFootprint, outdoorColliders, park, plaza, pointInPolygon, stadiumArea, tower, waterfallPool, distanceToSegment, extents, type MapPoint,
 } from './campusLayout';
@@ -378,19 +378,37 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
 
   const routes = campusRoutes.filter(line => line.id !== dellsamRouteId);
   for (const line of routes) {
-    if (line.points.length < 2) continue;
+    let course = line.points;
+    if (line.id === dellsamApproachId) {
+      course = line.points.slice(dellsam.lower.length);
+      const carriageway = [...dellsam.lower, course[0]];
+      const edge = 6.45;
+      ribbon(carriageway, 10.8, -.13, asphalt, edge - 5.4);
+      const sidewalk = [12.6, 21, 49.5, dellsam.junction - .5].map(s => dellsam.point(s, 0));
+      ribbon(sidewalk, 2.26, -.011, 'gate-pavers', edge + 1.38);
+      streetKerb(sidewalk, edge, 1);
+      // The mapped crossing node on this service road is at station 15.2.
+      for (let across = -4.04; across < edge - .32; across += .74) {
+        ribbon([dellsam.point(15.2, across), dellsam.point(15.2, across + .4)], 2.85, -.096, paint);
+      }
+      for (const station of [22.6, 48.3]) {
+        const [x, z] = dellsam.point(station, edge - .24);
+        catchBasin(x, z, -dellsam.yaw);
+      }
+    }
+    if (course.length < 2) continue;
     const road = streetRoutes.has(line.kind);
     const street = road && line.width > 6;
     const entry = campusAvenues.has(line.id);
     const displayWidth = roadWidth(line);
-    if (street) ribbon(line.points, line.width + 2.45, -.215, '#9e9c91');
-    ribbon(line.points, displayWidth, road ? -.13 : -.046,
+    if (street) ribbon(course, line.width + 2.45, -.215, '#9e9c91');
+    ribbon(course, displayWidth, road ? -.13 : -.046,
       road ? asphalt : line.kind === 'path' ? '#a5a292' : line.kind === 'steps' ? pavement : 'sidewalk-pavers');
     if (entry) {
       for (const side of [-1, 1]) {
-        ribbon(line.points, 2.38, -.011, 'gate-pavers', side * (displayWidth / 2 + 1.43));
-        streetKerb(line.points, displayWidth / 2, side);
-        const drains = sampled(line.points, 19);
+        ribbon(course, 2.38, -.011, 'gate-pavers', side * (displayWidth / 2 + 1.43));
+        streetKerb(course, displayWidth / 2, side);
+        const drains = sampled(course, 19);
         for (let i = 1; i < drains.length - 1; i += 2) {
           const [x, z] = drains[i], [endX, endZ] = drains[i + 1];
           const angle = Math.atan2(endZ - z, endX - x);
@@ -400,11 +418,11 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
         }
       }
       if (displayWidth >= 8 && line.id !== 1158568774) {
-        for (const side of [-1, 1]) ribbon(line.points, .106, -.1, '#d6b261', side * .19);
+        for (const side of [-1, 1]) ribbon(course, .106, -.1, '#d6b261', side * .19);
       }
     }
     if (street && line.width >= 10 && !entry) {
-      const dashes = sampled(line.points, 5.6);
+      const dashes = sampled(course, 5.6);
       for (let i = 1; i < dashes.length; i += 2) {
         const [x, z] = dashes[i - 1], [endX, endZ] = dashes[i];
         const length = Math.hypot(endX - x, endZ - z);
@@ -415,14 +433,14 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
       }
     }
     if (line.crossing) {
-      const bars = sampled(line.points, .74);
+      const bars = sampled(course, .74);
       for (let i = 1; i < bars.length; i++) {
         const [x, z] = bars[i - 1], [nx, nz] = bars[i];
         ribbon([[x, z], [x + (nx - x) * .47, z + (nz - z) * .47]], Math.max(2.5, line.width), -.038, paint);
       }
     }
     if (line.kind === 'steps') {
-      const tops = sampled(line.points, .40);
+      const tops = sampled(course, .40);
       for (let i = 1; i < tops.length; i++) {
         const [ax, az] = tops[i - 1], [bx, bz] = tops[i];
         const x = (ax + bx) / 2, z = (az + bz) / 2;

@@ -36,8 +36,9 @@ function modelDellsam(scene: Scene) {
       const a = section.start + (section.end - section.start) * i / treads;
       const b = section.start + (section.end - section.start) * (i + 1) / treads;
       const mid = (a + b) / 2;
-      const ha = dellsamDeck(section.steps ? b : a);
+      const deckA = dellsamDeck(a);
       const hb = dellsamDeck(b);
+      const ha = section.steps ? hb : deckA;
       const from = dellsam.crossSection(a), to = dellsam.crossSection(b);
       const cross = dellsam.crossSection(mid);
       const cut = cross.water && !cross.bridge;
@@ -48,7 +49,7 @@ function modelDellsam(scene: Scene) {
       for (const [leftA, rightA, leftB, rightB] of ranges) {
         top(granite, [point(a, leftA, ha), point(b, leftB, hb), point(b, rightB, hb), point(a, rightA, ha)]);
         if (section.steps) {
-          wall(stone, point(a, rightA, ha), point(a, leftA, ha), dellsamDeck(a) - .036, true);
+          wall(stone, point(a, rightA, ha), point(a, leftA, ha), deckA - .036, true);
           const head = a + Math.min(.061, (b - a) / 3);
           top(stone, [point(a, leftA + .028, ha + .006), point(head, leftA + .028, ha + .006),
             point(head, rightA - .028, ha + .006), point(a, rightA - .028, ha + .006)]);
@@ -56,13 +57,13 @@ function modelDellsam(scene: Scene) {
       }
       for (const side of [-1, 1]) {
         const sideA = side < 0 ? from.left : from.right, sideB = side < 0 ? to.left : to.right;
-        const rim = section.steps ? .31 : .13;
-        const capA = point(a, sideA, ha + rim), capB = point(b, sideB, hb + rim);
+        const rim = .25;
+        const capA = point(a, sideA, deckA + rim), capB = point(b, sideB, hb + rim);
         wall(stone, capA, capB, Math.min(ha, hb) - .52, side < 0);
-        wall(stone, point(a, sideA - side * .24, ha + rim), point(b, sideB - side * .24, hb + rim),
+        wall(stone, point(a, sideA - side * .24, deckA + rim), point(b, sideB - side * .24, hb + rim),
           Math.min(ha, hb) - .025, side > 0);
-        top(stone, side < 0 ? [capA, capB, point(b, sideB + .24, hb + rim), point(a, sideA + .24, ha + rim)] :
-          [point(a, sideA - .24, ha + rim), point(b, sideB - .24, hb + rim), capB, capA]);
+        top(stone, side < 0 ? [capA, capB, point(b, sideB + .24, hb + rim), point(a, sideA + .24, deckA + rim)] :
+          [point(a, sideA - .24, deckA + rim), point(b, sideB - .24, hb + rim), capB, capA]);
       }
       if (!cut) continue;
       const leftA = from.center - from.width, rightA = from.center + from.width;
@@ -75,7 +76,7 @@ function modelDellsam(scene: Scene) {
         wall(coping, point(a, edgeA, ha + .025), point(b, edgeB, hb + .025), Math.min(ha, hb) - .36, side > 0);
       }
       if (section.steps) {
-        wall(i % 3 === 1 ? 'canal-foam' : coping, point(a, rightA, ha - .16), point(a, leftA, ha - .16), dellsamDeck(a) - .21, true);
+        wall(i % 3 === 1 ? 'canal-foam' : coping, point(a, rightA, ha - .16), point(a, leftA, ha - .16), deckA - .21, true);
         for (const offset of [-.64, -.32, 0, .32, .64]) {
           scene.part('box', point(mid, cross.center + offset * cross.width, ha - .137),
             [.125, .115, .136], i % 3 === 1 ? '#7f8882' : coping, dellsam.yaw);
@@ -218,9 +219,11 @@ export function plantCampusCloseups(): CampusPlant[] {
     [36.5, -8.75, .91], [38.2, 9.4, .83], [47.2, 8.55, .92], [50.2, -8.65, 1.08], [58.1, 8.05, .78],
     [69.4, 7.95, 1.06], [75.1, -8.2, 1.12], [84.4, -8.1, .79], [95.2, 9.1, .99],
   ].map(([u, v, scale], i) => plant(...dellsam.point(dellsam.junction + u * 2.74, v), scale, i % 4 === 2 ? 'pine' : 'broadleaf', i + 87));
+  const lowerWalk = [[20.7, 10.68, .84], [31.4, 10.56, .91], [44.15, 10.19, .88], [58.5, 10.48, .84]]
+    .map(([u, v, scale], i) => plant(...dellsam.point(u, v), scale, 'broadleaf', i + 179));
   const garden = [-10.6, -8.0, -5.15].map((u, i) => ({ ...plant(...libraryForecourt.point(u, -7.55), .87 + i * .12, 'pine', i + 203),
     base: libraryBase - libraryPorch.rise - .065 }));
   const hyedang = [[3.7, 4.8, .54], [6.8, 4.5, .33], [82.3, 5.85, .62], [85.5, 8.25, .43], [6.0, 36.7, .88], [82.8, 36.2, .84]]
     .map(([u, v, scale], i) => plant(...hyedangForecourt.point(u, v), scale, i < 4 ? 'shrub' : 'broadleaf', i + 251));
-  return [...history, ...canal, ...garden, ...hyedang];
+  return [...history, ...canal, ...lowerWalk, ...garden, ...hyedang];
 }

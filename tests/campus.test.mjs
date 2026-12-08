@@ -71,6 +71,9 @@ test('Dellsam follows both surveyed ways, with passable banks and dry crossings 
   assert.equal(dellsamSections.reduce((count, segment) => count + segment.steps, 0), 219);
   assert.ok(dellsamDeck(dellsamLength) - dellsamDeck(0) > 40);
   const foot = dellsam.junction;
+  for (let station = 0; station < foot; station += .5) {
+    assert.equal(canWalkCampus(...dellsam.point(station, 1.1)), true, `lower approach at ${station.toFixed(1)}m`);
+  }
   for (let station = foot + 1; station < dellsam.top - 1; station += .5) {
     const { left, right, center, water, bridge } = dellsam.crossSection(station);
     for (const offset of [left + 1.2, right - 1.2]) {
