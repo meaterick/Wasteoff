@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Footprints, Landmark, Map, MapPin, Maximize, Minimize, Mountain, ScanLine } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Camera, Footprints, Landmark, Map, MapPin, Maximize, Minimize, Mountain, Play, ScanLine, Settings2 } from 'lucide-react';
 import { CampusMap } from '../../src/CampusMap';
-import { campusOverview, centralView, entranceView, mountCampusTour, tourStops, type TourDirection, type TourMarker, type TourMode } from '../../src/market/campusTour';
+import { WalkJoystick } from '../../src/WalkJoystick';
+import { campusOverview, centralView, entranceView, mountCampusTour, tourStops, type GroundCamera, type TourDirection, type TourMarker, type TourMode } from '../../src/market/campusTour';
+import { isTouchDevice, readMouseSensitivity, readTouchSettings, saveTouchSettings } from '../../src/market/walkControls';
 import './campusTour.css';
 
 const movement = [
@@ -26,6 +28,13 @@ export default function CampusTourPanel() {
   const [fullscreen, setFullscreen] = useState(false);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [groundCamera, setGroundCamera] = useState<GroundCamera>('first');
+  const [locked, setLocked] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [preferences, setPreferences] = useState(false);
+  const [touchDevice] = useState(isTouchDevice);
+  const [touch, setTouch] = useState(readTouchSettings);
+  const [sensitivity, setSensitivity] = useState(readMouseSensitivity);
   const pinNodes = useRef<(HTMLButtonElement | null)[]>([]);
   const pose = useCallback(() => viewer.current?.pose(), []);
   const updatePins = useCallback((positions: TourMarker[]) => {
@@ -68,7 +77,12 @@ export default function CampusTourPanel() {
     element.addEventListener('webglcontextlost', handleContext);
     document.addEventListener('fullscreenchange', checkFullscreen);
     try {
-      viewer.current = mountCampusTour(element, shell, updatePins, () => setLoading(false));
+      viewer.current = mountCampusTour(element, shell, updatePins, () => setLoading(false), {
+        onCamera: setGroundCamera,
+        onLock: setLocked,
+        onMap: () => { setPreferences(false); setMapOpen(value => !value); },
+        onPause: setPaused,
+      });
     } catch (error) {
       console.error('죽전캠퍼스 3D 화면을 열지 못했어요', error);
       setFailed(true);
@@ -84,6 +98,14 @@ export default function CampusTourPanel() {
   useEffect(() => {
     viewer.current?.setLabels(labels && mode === 'aerial');
   }, [labels, mode]);
+  useEffect(() => {
+    viewer.current?.setTouch(touch);
+    saveTouchSettings(touch);
+  }, [touch]);
+  useEffect(() => {
+    viewer.current?.setSensitivity(sensitivity);
+    try { localStorage.setItem('wasteoff-sensitivity', String(sensitivity)); } catch { /* Storage is optional. */ }
+  }, [sensitivity]);
 
   function navigate(next: TourMode, location = stop) {
     const target = next === 'ground' ? Math.max(0, location) : location;
@@ -91,6 +113,7 @@ export default function CampusTourPanel() {
     setStop(target);
     setOverview(next === 'aerial' && target === campusOverview);
     setMapOpen(false);
+    setPreferences(false);
     viewer.current?.setView(next, target);
     if (next === 'ground') viewer.current?.focus();
   }
@@ -115,9 +138,10 @@ export default function CampusTourPanel() {
 
   return (
     <section className="campus-tour" aria-label="운영자용 죽전캠퍼스 3D 체험">
-      <div className="campus-tour-viewport" ref={viewport} data-mode={mode}>
+      <div className="campus-tour-viewport" ref={viewport} data-mode={mode} data-camera={groundCamera} data-locked={locked}
+        data-touch={touchDevice} data-pad-side={touch.padSide}>
         <canvas className="campus-tour-canvas" ref={canvas} tabIndex={failed ? -1 : 0}
-          aria-label={mode === 'aerial' ? '죽전캠퍼스 3D 항공 보기. 끌어서 회전하고 휠로 확대합니다.' : '죽전캠퍼스 지상 탐방. WASD로 이동하고 끌어서 시선을 돌립니다.'} />
+          aria-label={mode === 'aerial' ? '죽전캠퍼스 3D 항공 보기. 끌어서 회전하고 휠로 확대합니다.' : '죽전캠퍼스 지상 탐방'} />
         {failed ? <div role="alert" className="campus-tour-error">3D 화면을 열 수 없습니다. WebGL을 지원하는 브라우저에서 다시 열어 주세요.</div> : <>
           {loading && <div role="status" className="campus-tour-loading">캠퍼스 3D 모델을 불러오는 중</div>}
           <div className="campus-tour-tools">
@@ -132,20 +156,46 @@ export default function CampusTourPanel() {
                 <Footprints size={17} aria-hidden="true" /> 지상 탐방
               </button>
             </div>
-            <button className="campus-tour-icon" type="button" title="건물 이름 보기" aria-label="건물 이름 보기"
-              disabled={mode === 'ground'} aria-pressed={labels && mode === 'aerial'} onClick={() => { setLabels(value => !value); setMapOpen(false); }}>
+            {mode === 'ground' ? <button className="campus-tour-icon" type="button" title="1·3인칭 전환 (V)" aria-label="3인칭 시점"
+              aria-pressed={groundCamera === 'third'} onClick={() => { viewer.current?.toggleCamera(); viewer.current?.focus(); }}>
+              <Camera size={17} aria-hidden="true" />
+            </button> : <button className="campus-tour-icon" type="button" title="건물 이름 보기" aria-label="건물 이름 보기"
+              aria-pressed={labels} onClick={() => { setLabels(value => !value); setMapOpen(false); }}>
               <MapPin size={17} aria-hidden="true" />
-            </button>
-            <button className="campus-tour-icon" type="button" title="미니맵" aria-label="미니맵" aria-expanded={mapOpen}
-              onClick={() => { if (!mapOpen) setLabels(false); setMapOpen(value => !value); }}>
+            </button>}
+            <button className="campus-tour-icon" type="button" title="미니맵 (M)" aria-label="미니맵" aria-expanded={mapOpen}
+              onClick={() => { setPreferences(false); if (!mapOpen) setLabels(false); setMapOpen(value => !value); }}>
               <Map size={17} aria-hidden="true" />
             </button>
             <button className="campus-tour-icon" type="button" title={fullscreen ? '전체 화면 닫기' : '전체 화면'}
               aria-label={fullscreen ? '전체 화면 닫기' : '전체 화면'} onClick={() => void toggleFullscreen()}>
               {fullscreen ? <Minimize size={17} aria-hidden="true" /> : <Maximize size={17} aria-hidden="true" />}
             </button>
+            {mode === 'ground' && <button className="campus-tour-icon" type="button" title="조작 설정" aria-label="조작 설정"
+              aria-expanded={preferences} onClick={() => { setMapOpen(false); setPreferences(value => !value); }}>
+              <Settings2 size={17} aria-hidden="true" />
+            </button>}
           </div>
+          {preferences && <div className="campus-tour-preferences" role="group" aria-label="시점과 이동 설정">
+            <label>시점 감도
+              <input type="range" min={.4} max={2.5} step={.1} value={touchDevice ? touch.sensitivity : sensitivity}
+                onChange={event => {
+                  const value = Number(event.target.value);
+                  if (touchDevice) setTouch({ ...touch, sensitivity: value });
+                  else setSensitivity(value);
+                }} />
+            </label>
+            {touchDevice && <>
+              <label>좌우 반전 <input type="checkbox" checked={touch.invertX} onChange={event => setTouch({ ...touch, invertX: event.target.checked })} /></label>
+              <label>상하 반전 <input type="checkbox" checked={touch.invertY} onChange={event => setTouch({ ...touch, invertY: event.target.checked })} /></label>
+              <label>조이스틱 위치 <select value={touch.padSide} onChange={event => setTouch({ ...touch, padSide: event.target.value === 'right' ? 'right' : 'left' })}>
+                <option value="left">왼쪽</option><option value="right">오른쪽</option>
+              </select></label>
+            </>}
+          </div>}
           {mapOpen && <CampusMap pose={pose} overview={overview} onToggle={() => setOverview(value => !value)} />}
+          {mode === 'ground' && paused && <button className="campus-tour-icon campus-tour-resume" type="button"
+            onClick={() => viewer.current?.resume(!touchDevice)}><Play size={17} aria-hidden="true" /> 탐방 계속하기</button>}
           <div className="campus-tour-pins" role="group" aria-label="캠퍼스 건물 이름" hidden={!labels || mode !== 'aerial'}>
             {tourStops.map((place, index) => <button key={place.name} type="button" hidden
               ref={node => { pinNodes.current[index] = node; }}
@@ -153,9 +203,16 @@ export default function CampusTourPanel() {
           </div>
           <div className="campus-tour-caption">
             <strong>{caption}</strong>
-            <span>{mode === 'aerial' ? '끌어서 회전 · 스크롤 또는 두 손가락으로 확대' : 'WASD로 이동 · Shift로 달리기 · 끌어서 둘러보기'}</span>
+            <span>{mode === 'aerial' ? '끌어서 회전 · 스크롤 또는 두 손가락으로 확대'
+              : touchDevice ? '조이스틱 이동 · 화면을 밀어 둘러보기'
+              : `${groundCamera === 'third' ? '끌어서 둘러보기' : locked ? 'Esc로 마우스 해제' : '화면을 클릭해 둘러보기'} · WASD 이동 · Shift 달리기 · Space 점프 · C 앉기 · V 시점`}</span>
           </div>
-          {mode === 'ground' && <div className="campus-tour-pad" role="group" aria-label="지상 이동">
+          {mode === 'ground' && !loading && !paused && (touchDevice ? <>
+            <WalkJoystick side={touch.padSide} onMove={(x, y) => viewer.current?.setStick(x, y)} />
+            <button className="campus-tour-icon campus-tour-jump" type="button" aria-label="점프" onClick={() => viewer.current?.jump()}>
+              <ArrowUp size={20} aria-hidden="true" />
+            </button>
+          </> : <div className="campus-tour-pad" role="group" aria-label="지상 이동">
             {movement.map(({ direction, label, Icon }) => (
               <button type="button" key={direction} data-direction={direction} aria-label={label}
                 onPointerDown={event => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); press(direction, true); }}
@@ -167,7 +224,7 @@ export default function CampusTourPanel() {
                 <Icon size={17} aria-hidden="true" />
               </button>
             ))}
-          </div>}
+          </div>)}
         </>}
       </div>
       <div className="campus-tour-stops">

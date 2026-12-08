@@ -8,6 +8,8 @@ import type { ShelfTag } from './market/textures';
 import { aimLabel, defaultQuality, mountWorld, type CameraMode, type Movement, type Quality } from './market/view';
 import type { OtherShopper, Target } from './market/world';
 import { Minimap } from './Minimap';
+import { WalkJoystick } from './WalkJoystick';
+import { isTouchDevice, mouseLookRate, readMouseSensitivity, readTouchSettings, saveTouchSettings } from './market/walkControls';
 
 export type Hud = { budget: string; points: string; cartCount: number; cartTotal: string; countdown?: string };
 
@@ -74,22 +76,15 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
   const [started, setStarted] = useState(false);
   const [lockError, setLockError] = useState(false);
   // 터치 조작 설정(휴대폰·태블릿): 감도, 좌우·상하 반전, 이동 버튼 위치. 이 기기에 저장합니다.
-  type TouchSettings = { sensitivity: number; invertX: boolean; invertY: boolean; padSide: 'left' | 'right' };
-  const touchDevice = typeof navigator !== 'undefined' && (navigator.maxTouchPoints > 0 || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches));
-  const [touch, setTouch] = useState<TouchSettings>(() => {
-    // 기본은 반전 없음. 예전 기본값(반전)이 저장된 기기도 새 기본값으로 시작하도록 저장 이름을 바꿨어요.
-    const fallback: TouchSettings = { sensitivity: 1, invertX: false, invertY: false, padSide: 'left' };
-    try { return { ...fallback, ...JSON.parse(localStorage.getItem('wasteoff-touch-v2') ?? '{}') }; } catch { return fallback; }
-  });
+  const touchDevice = isTouchDevice();
+  const [touch, setTouch] = useState(readTouchSettings);
   const touchRef = useRef(touch);
   useEffect(() => {
     touchRef.current = touch;
     world.current?.setTouch(touch);
-    try { localStorage.setItem('wasteoff-touch-v2', JSON.stringify(touch)); } catch { /* 저장 못 해도 동작 */ }
+    saveTouchSettings(touch);
   }, [touch]);
-  const [sensitivity, setSensitivity] = useState(() => {
-    try { return Number(localStorage.getItem('wasteoff-sensitivity')) || 1; } catch { return 1; }
-  });
+  const [sensitivity, setSensitivity] = useState(readMouseSensitivity);
   const [fullscreen, setFullscreen] = useState(false);
   const readPose = useCallback(() => world.current?.pose(), []);
   useEffect(() => {
@@ -129,7 +124,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
     };
   }, []);
   useEffect(() => {
-    world.current?.setSensitivity(.0022 * sensitivity);
+    world.current?.setSensitivity(mouseLookRate * sensitivity);
     try { localStorage.setItem('wasteoff-sensitivity', String(sensitivity)); } catch { /* 저장 못 해도 동작 */ }
   }, [sensitivity]);
   const gameMenu = immersive && canLock && !failed;
@@ -301,7 +296,7 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
           {targetName && aim?.type === 'area' && <button className="aim-action" type="button" onClick={() => world.current?.interact()}>
             {!touchDevice && <kbd aria-hidden="true">E</kbd>} 계산대 열기 <ArrowRight size={15} aria-hidden="true" />
           </button>}
-          {touchDevice ? (!overlay && <Joystick onMove={(x, y) => world.current?.setStick(x, y)} side={touch.padSide} />)
+          {touchDevice ? (!overlay && <WalkJoystick onMove={(x, y) => world.current?.setStick(x, y)} side={touch.padSide} />)
             : <div className="movement-pad" role="group" aria-label="매장 이동">
             {pad.map(({ id, label, Icon }) => (
               <button key={id} type="button" className={'move-' + id} aria-label={label}
@@ -376,36 +371,6 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
           </div>}
         </>
       )}
-    </div>
-  );
-}
-
-/** 화면 조이스틱(휴대폰): 누른 곳에서 끄는 만큼 그 방향·세기로 걷고, 끝까지 밀면 달려요. 손을 떼면 멈춰요. */
-function Joystick({ onMove, side }: { onMove: (x: number, y: number) => void; side: 'left' | 'right' }) {
-  const base = useRef<HTMLDivElement>(null);
-  const [knob, setKnob] = useState({ x: 0, y: 0, active: false });
-  const pointer = useRef<number>();
-  function update(event: React.PointerEvent) {
-    const box = base.current!.getBoundingClientRect();
-    const radius = box.width * .34;
-    let dx = event.clientX - (box.left + box.width / 2);
-    let dy = event.clientY - (box.top + box.height / 2);
-    const length = Math.hypot(dx, dy);
-    if (length > radius) { dx = dx / length * radius; dy = dy / length * radius; }
-    setKnob({ x: dx, y: dy, active: true });
-    onMove(dx / radius, dy / radius);
-  }
-  function release() {
-    pointer.current = undefined;
-    setKnob({ x: 0, y: 0, active: false });
-    onMove(0, 0);
-  }
-  return (
-    <div ref={base} className={'joystick joystick--' + side + (knob.active ? ' joystick--active' : '')} role="application" aria-label="이동 조이스틱"
-      onPointerDown={event => { event.preventDefault(); pointer.current = event.pointerId; event.currentTarget.setPointerCapture(event.pointerId); update(event); }}
-      onPointerMove={event => { if (pointer.current === event.pointerId) update(event); }}
-      onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}>
-      <span className="joystick-knob" style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }} />
     </div>
   );
 }

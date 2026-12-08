@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { makeAvatar } from './avatar';
 import { buildCampus } from './campus';
 import { campusHeight, canWalkCampus } from './campusLayout';
 import { campusPlaces as tourStops } from './campusPlaces';
+import { clampPitch, createWalkMotion, dragLook, eyeHeight, isPointerSpike, jump, mouseLookRate, readMouseSensitivity, readTouchSettings,
+  stepWalkMotion, walkingKeys, walkFieldOfView, walkView, type Movement, type TouchLook } from './walkControls';
 export { campusPlaces as tourStops } from './campusPlaces';
 
 export type TourMode = 'aerial' | 'ground';
-export type TourDirection = 'forward' | 'back' | 'left' | 'right';
+export type TourDirection = Movement;
+export type GroundCamera = 'first' | 'third';
 export type CampusPose = { x: number; z: number; yaw: number };
 
 export type TourMarker = { index: number; x: number; y: number };
@@ -20,16 +24,13 @@ const centralTarget = new THREE.Vector3(156, 58, 291);
 const centralCamera = new THREE.Vector3(-112, 212, -206);
 const entranceTarget = new THREE.Vector3(48, 21, 162);
 const entranceCamera = new THREE.Vector3(-8, 66, -27);
-const keys: Record<string, TourDirection> = {
-  KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back',
-  KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
-};
 
 export function mountCampusTour(
   canvas: HTMLCanvasElement,
   viewport: HTMLElement,
   mark: (markers: TourMarker[]) => void,
   firstFrame: () => void,
+  controls: { onCamera: (camera: GroundCamera) => void; onLock: (locked: boolean) => void; onMap: () => void; onPause: (paused: boolean) => void },
 ) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(1.6, window.devicePixelRatio || 1));
@@ -57,6 +58,9 @@ export function mountCampusTour(
 
   const camera = new THREE.PerspectiveCamera(49, 1, 1.1, 8500);
   camera.position.copy(wideCamera);
+  const avatar = makeAvatar(keep);
+  avatar.object.visible = false;
+  scene.add(avatar.object);
   const orbit = new OrbitControls(camera, canvas);
   orbit.target.copy(wideTarget);
   orbit.enableDamping = true;
@@ -77,8 +81,19 @@ export function mountCampusTour(
   let disposed = false;
   const moveKeys = new Set<string>();
   const pads = new Set<TourDirection>();
+  const stick = { x: 0, y: 0 };
   const ground = { x: 0, z: 0, yaw: 0, pitch: 0 };
-  let drag: { id: number; x: number; y: number } | undefined;
+  let motion = createWalkMotion();
+  let groundCamera: GroundCamera = 'first';
+  let touch: TouchLook = readTouchSettings();
+  let sensitivity = readMouseSensitivity() * mouseLookRate;
+  let lockUnavailable = !canvas.requestPointerLock;
+  let lockPending = false;
+  let locked = false;
+  let releasingLock = false;
+  let paused = false;
+  let walkingLast = false;
+  let drag: { id: number; x: number; y: number; distance: number } | undefined;
   let frameId = 0;
   let last = 0;
   let shadowKey = '';
@@ -96,6 +111,7 @@ export function mountCampusTour(
     dirty = true;
   }));
   sky.anisotropy = 4;
+  sky.wrapS = THREE.RepeatWrapping;
   const skydome = new THREE.Mesh(keep(new THREE.SphereGeometry(6900, 24, 16)), keep(new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -115,7 +131,11 @@ export function mountCampusTour(
         float bearing = atan(ray.z, ray.x) / 6.2831853 + .153;
         float elevation = asin(clamp(ray.y, -.999, .999));
         vec2 skyUV = vec2(fract(bearing), .5 + max(0.0, elevation + .09) / 3.1415926);
-        vec3 clouds = texture2D(skyPhoto, skyUV).rgb * 1.12;
+        // Keep the mip level continuous where the panorama's longitude wraps.
+        vec2 dx = dFdx(skyUV), dy = dFdy(skyUV);
+        dx.x -= floor(dx.x + .5);
+        dy.x -= floor(dy.x + .5);
+        vec3 clouds = textureGrad(skyPhoto, skyUV, dx, dy).rgb * 1.12;
         gl_FragColor = vec4(mix(horizon, clouds, smoothstep(-.05, .21, ray.y)), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -143,7 +163,7 @@ export function mountCampusTour(
     const nominal = stopIndex === campusOverview ? 40 : stopIndex === centralView ? 42 :
       stopIndex === entranceView ? 39 : tourStops[stopIndex]?.aerial?.fov ?? 46;
     if (mode === 'ground') {
-      camera.fov = 65;
+      camera.fov = walkFieldOfView(camera.aspect) + motion.fovKick;
     } else if (stopIndex === campusOverview) {
       // Keep the horizontal span between the athletics ground and the western
       // campus buildings when the viewer is narrow.
@@ -171,9 +191,11 @@ export function mountCampusTour(
   function setView(next: TourMode, index: number) {
     mode = next;
     stopIndex = index;
-    moveKeys.clear();
-    pads.clear();
-    drag = undefined;
+    clear();
+    setPaused(false);
+    motion = createWalkMotion();
+    avatar.object.visible = next === 'ground' && groundCamera === 'third';
+    if (next === 'aerial') unlock();
     shadowKey = '';
     orbit.enabled = next === 'aerial';
     setProjection();
@@ -200,21 +222,41 @@ export function mountCampusTour(
     dirty = true;
   }
 
-  function moveOnFoot(dt: number) {
-    const held = (id: TourDirection) => pads.has(id) || [...moveKeys].some(code => keys[code] === id);
-    const forward = Number(held('forward')) - Number(held('back'));
-    const lateral = Number(held('right')) - Number(held('left'));
-    if (!forward && !lateral) return false;
-    const speed = moveKeys.has('ShiftLeft') || moveKeys.has('ShiftRight') ? 7.2 : 3.9;
-    const distance = Math.min(.14, dt) * speed / Math.hypot(forward, lateral);
-    const dx = (Math.sin(ground.yaw) * forward + Math.cos(ground.yaw) * lateral) * distance;
-    const dz = (Math.cos(ground.yaw) * forward - Math.sin(ground.yaw) * lateral) * distance;
-    const parts = Math.max(1, Math.ceil(Math.hypot(dx, dz) / .19));
-    for (let i = 0; i < parts; i++) {
-      if (canWalkCampus(ground.x + dx / parts, ground.z)) ground.x += dx / parts;
-      if (canWalkCampus(ground.x, ground.z + dz / parts)) ground.z += dz / parts;
+  function walkCampus(dx: number, dz: number) {
+    const x = dx !== 0 && canWalkCampus(ground.x + dx, ground.z);
+    if (x) ground.x += dx;
+    // Survey coordinates increase northward. The camera and walking physics use -Z for north.
+    const z = dz !== 0 && canWalkCampus(ground.x, ground.z - dz);
+    if (z) ground.z -= dz;
+    return { x, z };
+  }
+
+  function projectGround(walking: number) {
+    const base = campusHeight(ground.x, ground.z);
+    const fx = Math.sin(ground.yaw), fz = Math.cos(ground.yaw);
+    if (groundCamera === 'first') {
+      const view = walkView(motion);
+      const height = base + view.height;
+      const cosine = Math.cos(ground.pitch);
+      camera.position.set(ground.x, height, -ground.z);
+      camera.lookAt(ground.x + fx * cosine, height + Math.sin(ground.pitch), -ground.z - fz * cosine);
+      camera.rotateZ(view.roll);
+      return;
     }
-    return true;
+    const shoulderX = fz * .34, shoulderZ = -fx * .34;
+    const camY = base + 2.4 + motion.height + (motion.eye - eyeHeight) * .7;
+    let distance = .53;
+    for (let candidate = .64; candidate <= 2.64; candidate += .14) {
+      const x = ground.x - fx * candidate + shoulderX, z = ground.z - fz * candidate + shoulderZ;
+      if (!canWalkCampus(x, z) || campusHeight(x, z) + .22 > camY) break;
+      distance = candidate;
+    }
+    camera.position.set(ground.x - fx * distance + shoulderX, camY, -(ground.z - fz * distance + shoulderZ));
+    camera.lookAt(ground.x + fx * 1.4, base + motion.eye + motion.height + Math.sin(ground.pitch) * 3.8 - .16, -ground.z - fz * 1.4);
+    avatar.object.position.set(ground.x, base + motion.height, -ground.z);
+    avatar.object.rotation.y = -ground.yaw;
+    avatar.object.scale.y = 1 - (eyeHeight - motion.eye) * .38;
+    avatar.pose(motion.phase, walking, false);
   }
 
   function lightForView() {
@@ -235,7 +277,7 @@ export function mountCampusTour(
     sun.position.set(x + extent * .64, base + extent * 1.34, -z - extent * .79);
     sun.target.position.set(x, base, -z);
     Object.assign(sun.shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent, near: 1, far: extent * 4.2 });
-    sun.shadow.normalBias = wide ? .68 : central ? .40 : entrance ? .18 : .12;
+    sun.shadow.normalBias = wide ? .68 : central ? .40 : entrance ? .18 : aerial ? .12 : .045;
     sun.shadow.camera.updateProjectionMatrix();
     renderer.shadowMap.needsUpdate = true;
     dirty = true;
@@ -244,17 +286,18 @@ export function mountCampusTour(
   function frame(time: number) {
     if (disposed) return;
     frameId = requestAnimationFrame(frame);
-    const dt = (time - (last || time)) / 1000;
+    const dt = Math.min((time - (last || time)) / 1000, .04);
     last = time;
     if (!ready || !viewport.clientWidth || document.hidden) return;
     if (mode === 'aerial') {
       if (orbit.update()) dirty = true;
     } else {
-      if (moveOnFoot(dt)) dirty = true;
-      const height = campusHeight(ground.x, ground.z) + 1.7;
-      camera.position.set(ground.x, height, -ground.z);
-      const cosine = Math.cos(ground.pitch);
-      camera.lookAt(ground.x + Math.sin(ground.yaw) * cosine, height + Math.sin(ground.pitch), -ground.z - Math.cos(ground.yaw) * cosine);
+      const previousKick = motion.fovKick;
+      const walking = stepWalkMotion(motion, moveKeys, pads, stick, paused, ground.yaw, dt, walkCampus);
+      if (walking || walkingLast) dirty = true;
+      walkingLast = Boolean(walking);
+      if (motion.fovKick !== previousKick) setProjection();
+      if (dirty) projectGround(walking);
     }
     lightForView();
     if (!dirty) return;
@@ -279,34 +322,105 @@ export function mountCampusTour(
   frameId = requestAnimationFrame(frame);
 
   function keyDown(event: KeyboardEvent) {
-    if (mode !== 'ground' || document.activeElement !== canvas) return;
-    if (!keys[event.code] && event.code !== 'ShiftLeft' && event.code !== 'ShiftRight') return;
+    if (mode !== 'ground' || (document.activeElement !== canvas && !locked)) return;
+    if (event.code === 'Escape') { setPaused(true); unlock(); return; }
+    if (paused) return;
+    if (!walkingKeys.has(event.code) && !['Space', 'KeyV', 'KeyM'].includes(event.code)) return;
     event.preventDefault();
+    if (event.code === 'Space') { if (!event.repeat) jumpOnFoot(); return; }
+    if (event.code === 'KeyV') { if (!event.repeat) toggleCamera(); return; }
+    if (event.code === 'KeyM') { if (!event.repeat) { unlock(); controls.onMap(); } return; }
     moveKeys.add(event.code);
   }
   function keyUp(event: KeyboardEvent) { moveKeys.delete(event.code); }
-  function clear() { moveKeys.clear(); pads.clear(); drag = undefined; }
+  function clear() {
+    moveKeys.clear(); pads.clear();
+    stick.x = stick.y = 0;
+    motion.velocity.x = motion.velocity.z = 0;
+    drag = undefined;
+    dirty = true;
+  }
+  function jumpOnFoot() { if (mode === 'ground' && !paused && jump(motion)) dirty = true; }
+  function toggleCamera() {
+    if (mode !== 'ground') return;
+    groundCamera = groundCamera === 'first' ? 'third' : 'first';
+    avatar.object.visible = groundCamera === 'third';
+    controls.onCamera(groundCamera);
+    if (groundCamera === 'third') unlock();
+    dirty = true;
+  }
+  function lock() {
+    if (lockUnavailable || lockPending || mode !== 'ground' || groundCamera !== 'first') return;
+    lockPending = true;
+    try { void Promise.resolve(canvas.requestPointerLock()).catch(lockFailed); }
+    catch { lockFailed(); }
+  }
+  function lockFailed() {
+    if (!lockPending) return;
+    lockPending = false;
+    lockUnavailable = true;
+  }
+  function unlock() {
+    if (document.pointerLockElement === canvas) {
+      releasingLock = true;
+      document.exitPointerLock();
+    }
+  }
+  function setPaused(next: boolean) {
+    if (paused === next) return;
+    paused = next;
+    controls.onPause(next);
+    if (next) clear();
+  }
+  function lockChanged() {
+    lockPending = false;
+    const next = document.pointerLockElement === canvas;
+    const requestedRelease = releasingLock;
+    if (!next) releasingLock = false;
+    if (locked === next) return;
+    if (next && (mode !== 'ground' || groundCamera !== 'first')) { unlock(); return; }
+    locked = next;
+    controls.onLock(next);
+    if (!next) {
+      if (mode === 'ground' && !requestedRelease) setPaused(true);
+      clear();
+    }
+  }
   function startDrag(event: PointerEvent) {
-    if (mode !== 'ground' || event.button !== 0) return;
+    if (mode !== 'ground' || paused || event.button !== 0 || drag || (!event.isPrimary && event.pointerType !== 'touch')) return;
     canvas.focus({ preventScroll: true });
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    if (locked) return;
+    if (event.pointerType === 'mouse' && groundCamera === 'first' && !lockUnavailable) { lock(); return; }
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, distance: 0 };
     canvas.setPointerCapture(event.pointerId);
   }
+  function look(dx: number, dy: number) {
+    ground.yaw += dx;
+    ground.pitch = clampPitch(ground.pitch - dy);
+    dirty = true;
+  }
   function moveDrag(event: PointerEvent) {
+    if (locked) {
+      if (!isPointerSpike(event.movementX, event.movementY)) look(event.movementX * sensitivity, event.movementY * sensitivity);
+      return;
+    }
     if (drag?.id !== event.pointerId) return;
-    const speed = event.pointerType === 'touch' ? .0052 : .0041;
-    ground.yaw += (event.clientX - drag.x) * speed;
-    ground.pitch = THREE.MathUtils.clamp(ground.pitch - (event.clientY - drag.y) * speed, -1.15, .94);
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
     drag.x = event.clientX;
     drag.y = event.clientY;
-    dirty = true;
+    drag.distance += Math.abs(dx) + Math.abs(dy);
+    if (drag.distance > 3) look(...dragLook(dx, dy, event.pointerType === 'touch', touch));
   }
   function stopDrag(event: PointerEvent) { if (drag?.id === event.pointerId) drag = undefined; }
   canvas.addEventListener('pointerdown', startDrag);
   canvas.addEventListener('pointermove', moveDrag);
   canvas.addEventListener('pointerup', stopDrag);
   canvas.addEventListener('pointercancel', stopDrag);
+  canvas.addEventListener('lostpointercapture', stopDrag);
   canvas.addEventListener('blur', clear);
+  document.addEventListener('pointerlockchange', lockChanged);
+  document.addEventListener('pointerlockerror', lockFailed);
+  document.addEventListener('visibilitychange', clear);
   window.addEventListener('keydown', keyDown);
   window.addEventListener('keyup', keyUp);
   window.addEventListener('blur', clear);
@@ -315,6 +429,16 @@ export function mountCampusTour(
     setView,
     setLabels(visible: boolean) { labels = visible; dirty = true; },
     focus() { canvas.focus({ preventScroll: true }); },
+    resume(withMouse: boolean) {
+      setPaused(false);
+      canvas.focus({ preventScroll: true });
+      if (withMouse) lock();
+    },
+    toggleCamera,
+    jump: jumpOnFoot,
+    setStick(x: number, y: number) { stick.x = x; stick.y = y; },
+    setTouch(settings: TouchLook) { touch = settings; },
+    setSensitivity(multiplier: number) { sensitivity = multiplier * mouseLookRate; },
     move(id: TourDirection, pressed: boolean) { if (pressed) pads.add(id); else pads.delete(id); },
     pose(): CampusPose {
       if (mode === 'ground') return ground;
@@ -330,7 +454,12 @@ export function mountCampusTour(
       canvas.removeEventListener('pointermove', moveDrag);
       canvas.removeEventListener('pointerup', stopDrag);
       canvas.removeEventListener('pointercancel', stopDrag);
+      canvas.removeEventListener('lostpointercapture', stopDrag);
       canvas.removeEventListener('blur', clear);
+      document.removeEventListener('pointerlockchange', lockChanged);
+      document.removeEventListener('pointerlockerror', lockFailed);
+      document.removeEventListener('visibilitychange', clear);
+      unlock();
       window.removeEventListener('keydown', keyDown);
       window.removeEventListener('keyup', keyUp);
       window.removeEventListener('blur', clear);

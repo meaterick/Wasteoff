@@ -25,3 +25,10 @@
 - 사비석과 공학관 벽돌은 Poly Haven의 [Concrete Wall 004](https://polyhaven.com/a/concrete_wall_004), [Brick Wall 09](https://polyhaven.com/a/brick_wall_09) CC0 재질을 가공했습니다. glTF의 물리 기반 재질에 색과 노멀 맵을 연결하고, 창틀과 기둥의 접촉 그림자는 Blender에서 굽습니다. [Khronos glTF 재질 가이드](https://github.com/KhronosGroup/glTF-Tutorials/blob/main/gltfTutorial/gltfTutorial_010_Materials.md)
 
 [재질 가공 스크립트](../scripts/prepare-campus-landmark-materials.py)에 위 두 재질의 1k Diffuse와 OpenGL Normal 다운로드 폴더를 전달합니다. `blender --background --factory-startup --python-exit-code 1 --python scripts/model-dankook-history.py`로 [역사관 GLB](../public/models/campus/dankook-history.glb)를 재생성할 수 있습니다.
+
+## 보행로와 시설물
+
+- 평화의광장 사진을 바탕으로 낮은 석재 벤치, 광장의 동심원과 방사형 포장 무늬, 붉은 보도와 횡단보도 입구를 모델링했습니다. 횡단보도는 OSM 좌표도 대조했습니다. 사진에 나오지 않는 벤치 좌표와 배수구 간격은 추정했습니다. [평화의광장 사진](https://commons.wikimedia.org/wiki/File:0_DankookUy_2.JPG)
+- 퇴계기념중앙도서관은 녹색 유리 연결부, 곡면 캐노피, 화단과 계단, 전면 광장의 격자 포장을 사진에서 확인해 만들었습니다. 혜당관, 인문관, 중앙도서관과 공학관 등은 창틀·창턱·입면 깊이를 메시로 구성했습니다. [도서관 입구](https://commons.wikimedia.org/wiki/File:0_DankookU_4a.jpg) · [도서관과 들샘길](https://commons.wikimedia.org/wiki/File:2_dankook_r.jpg) · [혜당관](https://commons.wikimedia.org/wiki/File:2_dankook_9.jpg)
+- 보도와 연석은 Poly Haven의 [Concrete Pavers 03](https://polyhaven.com/a/concrete_pavers_03), [Concrete Pavement 03](https://polyhaven.com/a/concrete_pavement_03) CC0 표면 스캔의 1k 색상과 OpenGL 노멀 맵을 768px WebP로 변환해 사용합니다. 연석 단면과 이음매, 점형 유도 블록, 배수 그릴은 별도 메시입니다.
+- 석재 벤치와 목재 벤치는 [Blender 스크립트](../scripts/build-campus-benches.py)로 생성합니다. [Wood Floor Deck](https://polyhaven.com/a/wood_floor_deck) CC0 1k 색상과 노멀 JPEG를 각각 `wood_floor_deck-Diffuse.jpg`, `wood_floor_deck-nor_gl.jpg`로 저장한 폴더를 전달합니다. `blender --background --factory-startup --python-exit-code 1 --python scripts/build-campus-benches.py -- /path/to/materials`로 GLB 두 개를 재생성할 수 있습니다.

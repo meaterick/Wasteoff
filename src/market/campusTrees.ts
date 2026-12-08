@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { campusHeight } from './campusLayout';
 
 type Keep = <T extends { dispose(): void }>(resource: T) => T;
-export type CampusPlant = { x: number; z: number; scale: number; style: 'pine' | 'broadleaf' | 'shrub' | 'cherry'; variant: number };
+export type CampusPlant = { x: number; z: number; base?: number; scale: number; style: 'pine' | 'broadleaf' | 'shrub' | 'cherry'; variant: number };
 
 const woodUp = new THREE.Vector3(0, 1, 0);
 const pineSilhouette = [
@@ -125,8 +125,8 @@ export function plantCampusTrees(
     }
     const trunk = keep(new THREE.InstancedMesh(model.bark, bark, entries.length));
     const leaves = keep(new THREE.InstancedMesh(model.foliage, style === 'pine' ? pine : style === 'cherry' ? cherry : broadleaf, entries.length));
-    entries.forEach(({ x, z, scale, variant }, i) => {
-      place.position.set(x, campusHeight(x, z) - .19, z);
+    entries.forEach(({ x, z, base, scale, variant }, i) => {
+      place.position.set(x, base ?? campusHeight(x, z) - .19, z);
       place.rotation.y = variant * 1.31;
       const spread = style === 'shrub' ? scale * 1.7 : scale;
       place.scale.set(spread, scale, spread * (.88 + (variant % 7) * .035));

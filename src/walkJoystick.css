@@ -1,0 +1,6 @@
+.joystick { position: absolute; bottom: 52px; z-index: 2; width: 132px; height: 132px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, .10), rgba(255, 255, 255, .04) 70%); border: 2px solid rgba(255, 255, 255, .28); display: grid; place-items: center; touch-action: none; transition: opacity .2s; opacity: .7; }
+.joystick--left { left: 18px; }
+.joystick--right { right: 18px; }
+.joystick--active { opacity: 1; border-color: rgba(255, 255, 255, .5); }
+.joystick-knob { width: 56px; height: 56px; border-radius: 50%; background: rgba(255, 255, 255, .85); box-shadow: 0 4px 12px rgba(0, 0, 0, .35); pointer-events: none; transition: transform .06s linear; }
+.joystick--active .joystick-knob { transition: none; }
