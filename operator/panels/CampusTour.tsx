@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Footprints, Landmark, Maximize, Minimize, Mountain, RotateCcw } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Footprints, Landmark, Maximize, Minimize, Mountain, ScanLine } from 'lucide-react';
 import { CampusMap } from '../../src/CampusMap';
-import { mountCampusTour, tourStops, type TourDirection, type TourMode } from '../../src/market/campusTour';
+import { entranceView, mountCampusTour, tourStops, type TourDirection, type TourMode } from '../../src/market/campusTour';
 import './campusTour.css';
 
 const movement = [
@@ -16,8 +16,8 @@ export default function CampusTourPanel() {
   const viewport = useRef<HTMLDivElement>(null);
   const viewer = useRef<ReturnType<typeof mountCampusTour>>();
   const [mode, setMode] = useState<TourMode>('aerial');
-  const [stop, setStop] = useState(-1);
-  const [overview, setOverview] = useState(true);
+  const [stop, setStop] = useState(entranceView);
+  const [overview, setOverview] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [failed, setFailed] = useState(false);
   const pose = useCallback(() => viewer.current?.pose(), []);
@@ -52,7 +52,7 @@ export default function CampusTourPanel() {
     const target = next === 'ground' ? Math.max(0, location) : location;
     setMode(next);
     setStop(target);
-    setOverview(next === 'aerial');
+    setOverview(next === 'aerial' && target === -1);
     viewer.current?.setView(next, target);
     if (next === 'ground') viewer.current?.focus();
   }
@@ -80,15 +80,16 @@ export default function CampusTourPanel() {
         {failed ? <div role="alert" className="campus-tour-error">3D 화면을 열 수 없습니다. WebGL을 지원하는 브라우저에서 다시 열어 주세요.</div> : <>
           <div className="campus-tour-tools">
             <div className="campus-tour-modes" role="group" aria-label="체험 시점">
-              <button type="button" aria-pressed={mode === 'aerial'} onClick={() => navigate('aerial', -1)}>
+              <button type="button" aria-pressed={mode === 'aerial' && stop === entranceView} onClick={() => navigate('aerial', entranceView)}>
                 <Mountain size={17} aria-hidden="true" /> 항공 보기
               </button>
               <button type="button" aria-pressed={mode === 'ground'} onClick={() => navigate('ground')}>
                 <Footprints size={17} aria-hidden="true" /> 지상 탐방
               </button>
             </div>
-            <button className="campus-tour-icon" type="button" title="전체 캠퍼스로 돌아가기" aria-label="전체 캠퍼스로 돌아가기" onClick={() => navigate('aerial', -1)}>
-              <RotateCcw size={17} aria-hidden="true" />
+            <button className="campus-tour-icon" type="button" title="전체 캠퍼스 보기" aria-label="전체 캠퍼스 보기"
+              aria-pressed={mode === 'aerial' && stop === -1} onClick={() => navigate('aerial', -1)}>
+              <ScanLine size={17} aria-hidden="true" />
             </button>
             <button className="campus-tour-icon" type="button" title={fullscreen ? '전체 화면 닫기' : '전체 화면'}
               aria-label={fullscreen ? '전체 화면 닫기' : '전체 화면'} onClick={() => void toggleFullscreen()}>
@@ -97,7 +98,7 @@ export default function CampusTourPanel() {
           </div>
           <CampusMap pose={pose} overview={overview} onToggle={() => setOverview(value => !value)} />
           <div className="campus-tour-caption">
-            <strong>{stop >= 0 ? tourStops[stop].name : '단국대학교 죽전캠퍼스'}</strong>
+            <strong>{stop >= 0 ? tourStops[stop].name : stop === entranceView ? '정문 전경 · 범정관' : '단국대학교 죽전캠퍼스'}</strong>
             <span>{mode === 'aerial' ? '끌어서 회전 · 스크롤 또는 두 손가락으로 확대' : 'WASD로 이동 · Shift로 달리기 · 끌어서 둘러보기'}</span>
           </div>
           {mode === 'ground' && <div className="campus-tour-pad" role="group" aria-label="지상 이동">

@@ -1,5 +1,8 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { modelCampusBuildings, orderedRing, triangulate, type CampusPart, type Vector } from './campusArchitecture';
+import { plantCampusTrees, type CampusPlant } from './campusTrees';
 import {
   administrationFountain as fountain, bear, campusAreas, campusBounds, campusHeight, campusMarkers, campusOutline, campusRoutes, gate,
   horizonBounds, outdoorColliders, park, plaza, pointInPolygon, stadiumArea, tower, waterfallPool, distanceToSegment, extents, type MapPoint,
@@ -14,6 +17,15 @@ const pavement = '#b2afa3';
 const brick = '#a87864';
 const paint = '#ede7d8';
 const gateBlue = '#29537a';
+const facadeMaterials: Record<string, { color: string; roughness?: number; envMapIntensity?: number }> = {
+  hyedang: { color: '#b87c5b' },
+  'campus-brick': { color: '#c68965' },
+  tower: { color: '#c6bdad' },
+  'beomjeong-granite': { color: '#ffffff' },
+  'plaza-granite': { color: '#ffffff' },
+  'gate-pavers': { color: '#ffffff' },
+  'fountain-water': { color: '#304e4b', roughness: .19, envMapIntensity: .55 },
+};
 const streetRoutes = new Set(['secondary', 'tertiary', 'residential', 'service', 'primary', 'living_street', 'unclassified']);
 const surveyedAreas = campusAreas.map(area => ({ ...area, ...extents(area.outline) }));
 const woods = surveyedAreas.filter(area => area.kind === 'wood');
@@ -28,9 +40,10 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
   const material = (color: string) => {
     let mat = materials.get(color);
     if (!mat) {
+      const finish = facadeMaterials[color];
       mat = keep(new THREE.MeshStandardMaterial({
-        color: color === 'hyedang' ? '#b87c5b' : color === 'tower' ? '#c6bdad' : color,
-        roughness: .84, envMapIntensity: .18,
+        color: finish?.color ?? color, roughness: finish?.roughness ?? .86,
+        envMapIntensity: finish?.envMapIntensity ?? .10,
       }));
       materials.set(color, mat);
     }
@@ -40,21 +53,27 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
   const loader = new THREE.TextureLoader();
   for (const [key, file, normal] of [
     ['hyedang', 'campus/hyedang-brick', false], ['tower', 'campus/tower-granite', false],
+    ['campus-brick', 'campus/hyedang-brick', false],
+    ['beomjeong-granite', 'campus/beomjeong-granite', false], ['plaza-granite', 'campus/plaza-granite', false],
+    ['gate-pavers', 'campus/gate-pavers', false], [asphalt, 'campus/gate-asphalt', false],
+    ['fountain-water', 'asphalt_02_nor_gl', true],
     [asphalt, 'asphalt_02_nor_gl', true], [pavement, 'concrete_tiles_nor_gl', true],
   ] as const) {
-    const tex = keep(loader.load(`/textures/${file}.webp`, texture => {
+    const apply = (texture: THREE.Texture) => {
       if (!isActive()) return;
       const mat = material(key);
       if (normal) {
         mat.normalMap = texture;
-        mat.normalScale.set(.49, .49);
+        mat.normalScale.setScalar(key === 'fountain-water' ? .19 : .49);
       } else {
         texture.colorSpace = THREE.SRGBColorSpace;
         mat.map = texture;
+        if (key === asphalt) mat.color.set('#eeeae3');
       }
       mat.needsUpdate = true;
       redraw();
-    }, undefined, redraw));
+    };
+    const tex = keep(loader.load(`/textures/${file}.webp`, apply, undefined, redraw));
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.anisotropy = 4;
   }
@@ -69,21 +88,22 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     pyramid: keep(new THREE.ConeGeometry(1, 1, 4)),
     disc: keep(new THREE.CylinderGeometry(1, 1, 1, 24).rotateX(Math.PI / 2)),
   };
-  const clusters = new Map<string, { shape: CampusPart; finish: string; instances: { matrix: THREE.Matrix4; color: string }[] }>();
+  const clusters = new Map<string, { shape: CampusPart; finish: string; casts: boolean; instances: { matrix: THREE.Matrix4; color: string }[] }>();
   const transform = new THREE.Object3D();
   function part(shape: CampusPart, at: Vector, size: Vector, color: string, rotation = 0) {
-    const finish = color === 'tower' ? 'tower' : '#ffffff';
+    const finish = facadeMaterials[color] ? color : '#ffffff';
+    const casts = shape !== 'column' && shape !== 'box' || finish === 'tower' || finish === 'beomjeong-granite';
     const key = `${shape}:${finish}:${Math.floor(at[0] / 80)},${Math.floor(at[2] / 80)}`;
     let group = clusters.get(key);
     if (!group) {
-      group = { shape, finish, instances: [] };
+      group = { shape, finish, casts, instances: [] };
       clusters.set(key, group);
     }
     transform.position.set(...at);
     transform.rotation.set(0, rotation, 0);
     transform.scale.set(...size);
     transform.updateMatrix();
-    group.instances.push({ matrix: transform.matrix.clone(), color: finish === 'tower' ? '#ffffff' : color });
+    group.instances.push({ matrix: transform.matrix.clone(), color: finish === '#ffffff' ? color : '#ffffff' });
   }
   const box = (x: number, y: number, z: number, w: number, h: number, d: number, color: string, yaw = 0) =>
     part('box', [x, y, z], [w, h, d], color, yaw);
@@ -122,15 +142,18 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     for (const value of uv ?? Array.from({ length: vertices.length / 3 * 2 }, () => 0)) batch.uv.push(value);
   }
 
-  function shell(outline: MapPoint[], base: number, cap: number, facade: string, top: string) {
+  function shell(outline: MapPoint[], base: number, cap: number, facade: string, top: string, modeledFront?: boolean) {
     const ring = orderedRing(outline);
     const vertices: number[] = [];
     const triangles: number[] = [];
     const uv: number[] = [];
     for (let i = 0; i < ring.length; i++) {
       const a = ring[i], b = ring[(i + 1) % ring.length];
-      const footA = Math.min(base, campusHeight(...a) - .3), footB = Math.min(base, campusHeight(...b) - .3);
-      const length = Math.hypot(b[0] - a[0], b[1] - a[1]) / 2.1;
+      const span = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (modeledFront && b[1] - a[1] < -.6 * span && b[0] - a[0] < -.6 * span) continue;
+      const footA = Math.min(base, campusHeight(...a) - .3);
+      const footB = Math.min(base, campusHeight(...b) - .3);
+      const length = span / 2.1;
       const index = vertices.length / 3;
       vertices.push(a[0], footA, a[1], a[0], cap, a[1], b[0], footB, b[1], b[0], cap, b[1]);
       triangles.push(index, index + 1, index + 2, index + 2, index + 1, index + 3);
@@ -157,22 +180,19 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     const wooded = woods.some(area => inBounds(x, z, area) && pointInPolygon(x, z, area.outline));
     const inside = pointInPolygon(x, z, campusOutline);
     const variation = Math.sin(x * .052) * Math.cos(z * .061) * .045 + Math.sin(x * .73 - z * .69) * .016;
-    tint.set(wooded ? '#586d49' : inside ? '#829571' : '#878d75').offsetHSL(variation * .17, variation * .5, variation);
+    tint.set(wooded ? '#61774b' : inside ? '#7b975b' : '#768761').offsetHSL(variation * .17, variation * .5, variation);
     cols.push(tint.r, tint.g, tint.b);
   }
   ground.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
   ground.computeVertexNormals();
-  const grain = keep(canvasMap(128, 128, ctx => {
-    let seed = 3131;
-    const pixels = ctx.createImageData(128, 128);
-    for (let i = 0; i < pixels.data.length; i += 4) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      const shade = 189 + (seed >>> 26);
-      pixels.data.set([shade, shade, shade, 255], i);
-    }
-    ctx.putImageData(pixels, 0, 0);
-  }));
+  const grain = keep(loader.load('/textures/campus/lawn-grass.webp', texture => {
+    if (!isActive()) return;
+    texture.colorSpace = THREE.SRGBColorSpace;
+    groundMesh.material.needsUpdate = true;
+    redraw();
+  }, undefined, redraw));
   grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
+  grain.anisotropy = 8;
   const groundMesh = new THREE.Mesh(ground, keep(new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, roughness: 1, envMapIntensity: .14 })));
   groundMesh.receiveShadow = true;
   district.add(groundMesh);
@@ -191,7 +211,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
         `#include <color_fragment>
           vec2 geoUv = (tourWorldPosition.xz - vec2(${geo.left}.0, ${geo.back}.0)) / vec2(${geo.right - geo.left}.0, ${geo.front - geo.back}.0);
           vec3 aerial = texture2D(terrainPhoto, clamp(geoUv, 0.0, 1.0)).rgb;
-          float aerialMix = mix(0.28, 0.92, smoothstep(12.0, 255.0, distance(cameraPosition, tourWorldPosition)));
+          float aerialMix = mix(0.13, 0.89, smoothstep(78.0, 530.0, distance(cameraPosition, tourWorldPosition)));
           diffuseColor.rgb = mix(diffuseColor.rgb, aerial, aerialMix);`);
     };
     body.needsUpdate = true;
@@ -237,7 +257,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     return output;
   }
 
-  function ribbon(points: MapPoint[], width: number, height: number, color: string) {
+  function ribbon(points: MapPoint[], width: number, height: number, color: string, offset = 0) {
     const path = sampled(points, 3);
     const strips = Math.max(1, Math.ceil(width / 2.7));
     const stride = strips + 1;
@@ -249,7 +269,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
       const dx = b[0] - a[0], dz = b[1] - a[1];
       const length = Math.hypot(dx, dz) || 1;
       for (let strip = 0; strip <= strips; strip++) {
-        const across = (strip / strips - .5) * width;
+        const across = (strip / strips - .5) * width + offset;
         const xx = x - dz / length * across;
         const zz = z + dx / length * across;
         vertices.push(xx, campusHeight(xx, zz) + height, zz);
@@ -285,7 +305,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     addMesh(vertices, indices, color, uv);
   }
   for (const area of surveyedAreas) {
-    if (area.kind === 'paved') cover(area.outline, -.086, area.id === 837268905 ? pavement : brick);
+    if (area.kind === 'paved') cover(area.outline, -.086, area.id === 837268905 ? 'plaza-granite' : brick);
     if (area.kind === 'water') cover(area.outline, -.12, '#497d81');
     if (area.kind === 'pitch') cover(area.outline, -.09, area.id === stadiumArea.id ? '#945751' : area.use === 'tennis' ? '#627d83' : '#63836a');
   }
@@ -294,10 +314,22 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     if (line.points.length < 2) continue;
     const road = streetRoutes.has(line.kind);
     const street = road && line.width > 6;
+    const entry = [829478720, 1158568774, 280575868, 280575866].includes(line.id);
+    const displayWidth = line.id === 1158568774 ? 15 : line.id === 280575868 ? 8.8 : line.width;
     if (street) ribbon(line.points, line.width + 2.45, -.215, '#9e9c91');
-    ribbon(line.points, line.width, road ? -.13 : -.046,
+    ribbon(line.points, displayWidth, road ? -.13 : -.046,
       road ? asphalt : line.kind === 'path' ? '#a5a292' : pavement);
-    if (street && line.width >= 10) {
+    if (entry) {
+      // Red paver sidewalks and raised stone kerbs frame the arrival roads.
+      for (const side of [-1, 1]) {
+        ribbon(line.points, 2.38, -.125, 'gate-pavers', side * (displayWidth / 2 + 1.49));
+        ribbon(line.points, .31, -.07, 'plaza-granite', side * (displayWidth / 2 + .13));
+      }
+      if (line.id !== 1158568774) {
+        for (const side of [-1, 1]) ribbon(line.points, .106, -.1, '#d6b261', side * .19);
+      }
+    }
+    if (street && line.width >= 10 && !entry) {
       const dashes = sampled(line.points, 5.6);
       for (let i = 1; i < dashes.length; i += 2) {
         const [x, z] = dashes[i - 1], [endX, endZ] = dashes[i];
@@ -322,12 +354,49 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
         const x = (ax + bx) / 2, z = (az + bz) / 2;
         const a = campusHeight(ax, az), b = campusHeight(bx, bz);
         const yaw = -Math.atan2(bz - az, bx - ax);
-        box(x, Math.max(a, b) - .11, z, Math.hypot(bx - ax, bz - az) + .025, .22 + Math.abs(b - a), line.width, pavement, yaw);
+        box(x, Math.max(a, b) - .11, z, Math.hypot(bx - ax, bz - az) + .025, .22 + Math.abs(b - a), line.width,
+          line.id === 837268906 || line.id === 837268907 ? 'plaza-granite' : pavement, yaw);
       }
     }
   }
 
-  modelCampusBuildings({ part, shell, sign });
+  const models = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  function loadCampusModel(file: string, add: (asset: THREE.Group) => void) {
+    models.load(`/models/${file}.glb`, ({ scene: asset }) => {
+      const resources = new Set<{ dispose(): void }>();
+      asset.traverse(node => {
+        if (!(node instanceof THREE.Mesh)) return;
+        node.castShadow = node.receiveShadow = true;
+        resources.add(node.geometry);
+        const finishes = Array.isArray(node.material) ? node.material : [node.material];
+        for (const finish of finishes) {
+          resources.add(finish);
+          for (const property of Object.values(finish)) {
+            if (property instanceof THREE.Texture) resources.add(property);
+          }
+        }
+      });
+      if (!isActive()) {
+        for (const resource of resources) resource.dispose();
+        return;
+      }
+      for (const resource of resources) keep(resource);
+      add(asset);
+      redraw();
+    }, undefined, error => console.error(`캠퍼스 모델을 불러오지 못했어요: ${file}`, error));
+  }
+
+  modelCampusBuildings({
+    part, shell, sign,
+    beomjeong(at, yaw) {
+      loadCampusModel('campus/beomjeong', asset => {
+        asset.name = 'Beomjeong Hall facade';
+        asset.position.set(...at);
+        asset.rotation.y = yaw;
+        district.add(asset);
+      });
+    },
+  });
 
   // The actual approach has an open intersection and a freestanding split granite tower.
   const towerY = campusHeight(tower.x, tower.z);
@@ -350,16 +419,145 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
   function circle(x: number, z: number, radius: number, size = 56): MapPoint[] {
     return Array.from({ length: size }, (_, i) => [x + Math.cos(i * Math.PI * 2 / size) * radius, z + Math.sin(i * Math.PI * 2 / size) * radius]);
   }
-  // Fountain and Dellsam watercourse aligned to the paved paths shown in the archival photos.
-  const fountainY = campusHeight(fountain.x, fountain.z);
-  part('column', [fountain.x, fountainY - .27, fountain.z], [8.1, .53, 8.1], '#4c5250');
-  part('column', [fountain.x, fountainY + .008, fountain.z], [7.62, .06, 7.62], '#497780');
-  part('column', [fountain.x, fountainY + .21, fountain.z], [2.8, .48, 2.8], '#4c514d');
-  for (let i = 0; i < 18; i++) {
-    const angle = i * Math.PI * 2 / 18;
-    part('column', [fountain.x + 2.45 * Math.cos(angle), fountainY + .80, fountain.z + 2.45 * Math.sin(angle)], [.022, .70, .022], '#bad5d6');
+
+  function arrivalCrosswalk(x: number, z: number, heading: number, width: number) {
+    const dx = Math.cos(heading), dz = Math.sin(heading);
+    for (let across = -width / 2 + .3; across < width / 2; across += .87) {
+      const ax = x - dz * across, az = z + dx * across;
+      ribbon([[ax - dx * 1.82, az - dz * 1.82], [ax + dx * 1.82, az + dz * 1.82]], .46, -.071, paint);
+    }
+    for (const side of [-1, 1]) {
+      const along = side * 3.65;
+      const a: MapPoint = [x + dx * along - dz * side * .24, z + dz * along + dx * side * .24];
+      const b: MapPoint = [x + dx * along - dz * side * width * .47, z + dz * along + dx * side * width * .47];
+      ribbon([a, b], .24, -.074, paint);
+    }
   }
-  part('column', [fountain.x, fountainY + 2.44, fountain.z], [.073, 4.16, .073], '#d1e5e2');
+  arrivalCrosswalk(-8.6, -36.3, -.75, 16.4);
+  arrivalCrosswalk(40.8, -89.1, -.81, 12.3);
+  arrivalCrosswalk(19.7, -125.9, -.97, 8.65);
+  arrivalCrosswalk(61.3, -109.8, -.79, 5.1);
+
+  const islandEdge = circle(tower.x, tower.z, 6.37);
+  ribbon([...islandEdge, islandEdge[0]], .19, -.047, '#e8d5a3');
+  const hatch: MapPoint[] = [[11.3, -53.5], [16, -56.1], [19.1, -63.9], [16.2, -67.3]];
+  for (let i = 0; i < 8; i++) {
+    const t = i / 8;
+    const a: MapPoint = [THREE.MathUtils.lerp(hatch[0][0], hatch[3][0], t), THREE.MathUtils.lerp(hatch[0][1], hatch[3][1], t)];
+    const b: MapPoint = [THREE.MathUtils.lerp(hatch[1][0], hatch[2][0], t), THREE.MathUtils.lerp(hatch[1][1], hatch[2][1], t)];
+    ribbon([a, b], .12, -.075, '#c8aa5b');
+  }
+  function roadArrow(x: number, z: number, angle: number) {
+    const dx = Math.cos(angle), dz = Math.sin(angle);
+    const arrow: MapPoint[] = [[-2.15, -.16], [.66, -.16], [.66, -.57], [2.38, 0], [.66, .57], [.66, .16], [-2.15, .16]];
+    cover(arrow.map(([along, across]) => [x + dx * along - dz * across, z + dz * along + dx * across]), -.064, paint);
+  }
+  roadArrow(-16.2, -25.4, -.74);
+  roadArrow(-23.2, -30.6, 2.40);
+  roadArrow(34.7, -80.1, 2.32);
+  roadArrow(16.3, -133.8, -2.18);
+
+  // The pool and its curving terraces sit below the paved esplanade.
+  const fountainY = campusHeight(fountain.x, fountain.z) + .63;
+  const waterGeometry = keep(new THREE.CircleGeometry(fountain.radius - .25, 80).rotateX(-Math.PI / 2));
+  const water = new THREE.Mesh(waterGeometry, material('fountain-water'));
+  const waterUv = waterGeometry.attributes.uv;
+  for (let i = 0; i < waterUv.count; i++) waterUv.setXY(i, waterUv.getX(i) * 12, waterUv.getY(i) * 12);
+  water.position.set(fountain.x, fountainY - .38, fountain.z);
+  water.receiveShadow = true;
+  district.add(water);
+  const riser = keep(new THREE.MeshStandardMaterial({ color: '#a39f91', roughness: .91, side: THREE.DoubleSide }));
+  for (const [radius, width, dy] of [[13.83, .41, -.41], [14.02, .61, -.22], [14.35, .76, -.015], [14.82, .86, .13]]) {
+    const wall = new THREE.Mesh(
+      keep(new THREE.RingGeometry(radius - width / 2, radius + width / 2, 80).rotateX(-Math.PI / 2)),
+      material('plaza-granite'),
+    );
+    const uv = wall.geometry.attributes.uv;
+    const points = wall.geometry.attributes.position;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, points.getX(i) / 2.8, points.getZ(i) / 2.8);
+    wall.receiveShadow = true;
+    wall.position.set(fountain.x, fountainY + dy, fountain.z);
+    district.add(wall);
+    const edge = new THREE.Mesh(
+      keep(new THREE.CylinderGeometry(radius - width / 2, radius - width / 2, .21, 80, 1, true)),
+      riser,
+    );
+    edge.position.set(fountain.x, fountainY + dy - .1, fountain.z);
+    edge.receiveShadow = true;
+    district.add(edge);
+  }
+  part('column', [fountain.x, fountainY - .14, fountain.z], [3.14, .49, 3.14], '#545954');
+  part('column', [fountain.x, fountainY + .086, fountain.z], [3.44, .15, 3.44], 'plaza-granite');
+  const spray: number[] = [];
+  for (let i = 0; i < 26; i++) {
+    const angle = i * Math.PI * 2 / 26;
+    const radial = i < 20 ? 8.65 : .24;
+    const peak = i < 20 ? 1.13 : 6.28;
+    for (let step = 0; step < 32; step++) {
+      const t = step / 31;
+      const r = radial + t * (i < 20 ? .75 : .59) + Math.sin(i * 7 + step * 11) * .21 * t;
+      spray.push(fountain.x + Math.cos(angle) * r, fountainY - .30 + Math.sin(t * Math.PI) * peak,
+        fountain.z + Math.sin(angle) * r);
+    }
+  }
+  const sprayGeometry = keep(new THREE.BufferGeometry());
+  sprayGeometry.setAttribute('position', new THREE.Float32BufferAttribute(spray, 3));
+  const droplet = keep(canvasMap(32, 32, ctx => {
+    const gradient = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+    gradient.addColorStop(0, 'rgba(255,255,255,.79)');
+    gradient.addColorStop(.3, 'rgba(251,255,255,.46)');
+    gradient.addColorStop(1, 'rgba(240,250,255,0)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 32, 32);
+  }));
+  district.add(new THREE.Points(sprayGeometry, keep(new THREE.PointsMaterial({
+    color: '#dbe5e5', map: droplet, size: .41, transparent: true, opacity: .72, depthWrite: false,
+  }))));
+  const tileArc = (radius: number) => Array.from({ length: 42 }, (_, i): MapPoint => {
+    const angle = -.23 + 3.65 * i / 41;
+    return [fountain.x + Math.cos(angle) * radius, fountain.z + Math.sin(angle) * radius];
+  });
+  for (const [radius, width, color] of [[16.15, 2.12, 'plaza-granite'], [18.55, 2.61, 'gate-pavers'], [21.2, 2.4, 'plaza-granite']] as const) {
+    ribbon(tileArc(radius), width, -.024, color);
+  }
+  const promenade: MapPoint[] = [[-2, -152], [8, -141.3], [18, -131.3], [26, -126.5], [39, -116.6], [50, -108]];
+  ribbon(promenade, 5.2, -.035, 'gate-pavers');
+  for (const side of [-1, 1]) ribbon(promenade, .30, -.019, 'plaza-granite', side * 2.61);
+
+  const pathLights: [number, number, number][] = [
+    [-25, -27, .65], [-2.5, -45, .79], [34.2, -74, .55], [51, -91, .61], [69, -106.2, .77],
+    [87.1, -129.8, .75], [108.2, -148.2, .77], [41.4, -112.4, -1.01], [30.7, -125.1, -1.01],
+    [20.3, -140.3, -1.19], [5.4, -157.3, -1.14], [-10.8, -182.2, -1.14], [-24, -198.9, -1.19],
+  ];
+  for (const [x, z, angle] of pathLights) {
+    const y = campusHeight(x, z);
+    const dx = Math.cos(angle), dz = Math.sin(angle);
+    const steel = '#555e5d';
+    part('column', [x, y + 3.1, z], [.072, 6.37, .072], steel);
+    part('column', [x, y + .19, z], [.154, .43, .154], '#969487');
+    box(x + dx * .7, y + 6.15, z + dz * .7, 1.43, .073, .078, steel, -angle);
+    box(x + dx * 1.32, y + 6.14, z + dz * 1.32, .50, .11, .27, '#626968', -angle);
+    box(x + dx * 1.33, y + 6.08, z + dz * 1.33, .34, .025, .19, '#d7d7c6', -angle);
+  }
+  const seats: [number, number, number][] = [[7.2, -155.4, -.8], [43.2, -148.9, -.7], [39.5, -179.8, -.82], [56.2, -165, -.85]];
+  for (const [x, z, angle] of seats) {
+    const y = campusHeight(x, z);
+    for (const end of [-1, 1]) {
+      box(x + end * .76 * Math.cos(angle), y + .16, z - end * .76 * Math.sin(angle), .14, .48, .50, '#8d8c7f', angle);
+    }
+    for (const offset of [-.20, -.07, .067, .20]) {
+      box(x + offset * Math.sin(angle), y + .43, z + offset * Math.cos(angle), 1.88, .074, .11, '#7d563c', angle);
+    }
+  }
+  const promenadeLamps: MapPoint[] = [[8, -152.4], [15.8, -135.7], [33.8, -127.3], [50.4, -145.6], [58.4, -160.1], [25.0, -180.9]];
+  loadCampusModel('street_lamp_01', lamp => {
+    for (const [x, z] of promenadeLamps) {
+      const instance = lamp.clone();
+      instance.position.set(x, campusHeight(x, z) - .14, z);
+      instance.scale.setScalar(.94);
+      district.add(instance);
+    }
+  });
   ribbon([[97, -311], [107, -321], [112, -327], [115.7, -332], [121.5, -333], [129, -338], [137, -347]], 2.25, -.007, '#487f83');
 
   cover(circle(plaza.x, plaza.z, 24.9), -.058, '#ccbba7');
@@ -482,7 +680,30 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   }
+  const plants: CampusPlant[] = [];
+  const frontPines: [number, number, number][] = [
+    [36, -65, 1.42], [54, -89, 1.19], [70, -102, 1.12], [74, -117, 1.03], [67, -143, 1.19],
+    [32, -26, 1.18], [48, -33, 1.33], [59, -43, 1.01], [34, -42, .97], [50, -19, 1.18], [73, -48, 1.13],
+    [5, -163, .91], [3, -176, .97], [12, -184, 1.18], [22, -179, .96], [28, -189, 1.05],
+    [40, -192, 1.13], [48, -184, .73], [56, -173, 1.08], [58, -180, .99], [64, -166, .78],
+    [67, -175, .94], [73, -169, 1.03], [77, -159, 1.06], [83, -169, .88], [81, -184, 1.10],
+    [-5, -123, 1.01], [-21, -140, 1.00], [-29, -154, .94], [-32, -164, .82],
+  ];
+  frontPines.forEach(([x, z, scale], variant) => plants.push({ x, z, scale, style: 'pine', variant }));
+  // Clipped trees and low hedges border the twin stairs and formal lawns.
+  for (let i = 0; i < 16; i++) {
+    const step = i / 15;
+    for (const side of [-1, 1]) {
+      const x = 40.9 + step * 22 + side * 7.4;
+      const z = -172.1 - step * 22.2 + side * 7.1;
+      plants.push({ x, z, style: 'shrub', variant: i + side + 2, scale: i % 5 === 0 ? .31 : .15 });
+    }
+  }
   function tree(x: number, z: number, scale: number, pine: boolean, variant: number) {
+    if (x > -108 && x < 302 && z > -350 && z < 22) {
+      plants.push({ x, z, scale, style: pine ? 'pine' : 'broadleaf', variant });
+      return;
+    }
     const y = campusHeight(x, z);
     const height = (pine ? 7.6 : 4.9) * scale;
     const color = forestry[variant % forestry.length];
@@ -507,13 +728,14 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     const inWood = woods.some(area => inBounds(x, z, area) && pointInPolygon(x, z, area.outline));
     if (!inWood && rand() < .74) continue;
     if (Math.hypot(x - tower.x, z - tower.z) < 12 ||
-      Math.hypot(x - fountain.x, z - fountain.z) < 12 || Math.hypot(x - plaza.x, z - plaza.z) < 33) continue;
+      Math.hypot(x - fountain.x, z - fountain.z) < fountain.radius + 3 || Math.hypot(x - plaza.x, z - plaza.z) < 33) continue;
     const bin = sectionBins.get(`${Math.floor(x / grid)},${Math.floor(z / grid)}`);
     if (bin?.some(s => distanceToSegment(x, z, s.a, s.b) < s.width)) continue;
     if (outdoorColliders.some(shape => Math.abs(x - shape.x) < shape.width / 2 + 4 && Math.abs(z - shape.z) < shape.depth / 2 + 4)) continue;
     if (noTrees.some(area => inBounds(x, z, area) && pointInPolygon(x, z, area.outline))) continue;
     tree(x, z, .61 + rand() * .76, inWood ? i % 6 !== 5 : i % 6 === 2, i);
   }
+  plantCampusTrees(district, plants, loader, keep, redraw, isActive);
 
   for (const batch of surfaces.values()) {
     const geometry = keep(new THREE.BufferGeometry());
@@ -528,14 +750,14 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
   }
 
   const color = new THREE.Color();
-  for (const { shape, finish, instances } of clusters.values()) {
+  for (const { shape, finish, casts, instances } of clusters.values()) {
     const mesh = keep(new THREE.InstancedMesh(shapes[shape], material(finish), instances.length));
     instances.forEach((instance, i) => {
       mesh.setMatrixAt(i, instance.matrix);
       mesh.setColorAt(i, color.set(instance.color));
     });
     mesh.computeBoundingSphere();
-    mesh.castShadow = shape === 'tree' || shape === 'cone' || shape === 'octagon' || shape === 'pyramid' || finish === 'tower';
+    mesh.castShadow = casts;
     mesh.receiveShadow = true;
     district.add(mesh);
   }

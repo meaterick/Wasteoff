@@ -6,7 +6,8 @@ export type Vector = [number, number, number];
 export type CampusPart = 'box' | 'tree' | 'rock' | 'column' | 'octagon' | 'cone' | 'pyramid' | 'disc';
 export type CampusScene = {
   part: (shape: CampusPart, at: Vector, size: Vector, color: string, rotation?: number) => void;
-  shell: (outline: MapPoint[], base: number, roof: number, cladding: string, roofColor: string) => void;
+  shell: (outline: MapPoint[], base: number, roof: number, cladding: string, roofColor: string, modeledFront?: boolean) => void;
+  beomjeong: (at: Vector, yaw: number) => void;
   sign: (title: string, at: Vector, width: number, height: number, yaw?: number, color?: string) => void;
 };
 
@@ -75,16 +76,19 @@ export function modelCampusBuildings(scene: CampusScene) {
     const floors = Math.max(1, Math.round(building.floors));
     const floorH = h / floors;
     const cap = y + h;
-    const cladding = building.style === 'union' ? 'hyedang' : profile.wall;
+    const administration = building.style === 'administration';
+    const cladding = administration ? 'beomjeong-granite' :
+      building.style === 'union' ? 'hyedang' : building.style === 'brick' ? 'campus-brick' : profile.wall;
     const box = (at: Vector, size: Vector, color: string, yaw = main.yaw) => scene.part('box', at, size, color, yaw);
-    scene.shell(ring, y, cap, cladding, profile.roof);
+    scene.shell(ring, y, cap, cladding, profile.roof, administration);
 
     for (const face of sides) {
       if (face.length < 3) continue;
+      if (administration && face.nx < -.6 && face.nz > .6) continue;
       const isMain = face === main;
       const bays = Math.max(1, Math.round(face.length / profile.bay));
       const spacing = face.length / (bays + .28);
-      const portion = building.style === 'administration' && isMain ? 6.2 : isMain ? 3.8 : 0;
+      const portion = isMain ? 3.8 : 0;
       const plinth = (profile.lowerFloors ?? 0) * floorH;
       if (plinth) box(move(face, 0, .025, y + plinth / 2), [face.length, plinth, .11], profile.foundation, face.yaw);
       box(move(face, 0, .10, y + .14), [face.length + .04, .25, .20], profile.foundation, face.yaw);
@@ -117,32 +121,9 @@ export function modelCampusBuildings(scene: CampusScene) {
       }
     }
 
-    if (building.style === 'administration') {
-      box(move(main, 0, -.32, y + 1.98), [14.3, 3.9, 1.5], '#36595c');
-      for (let pane = -4; pane <= 4; pane++) {
-        box(move(main, pane * 1.52, .49, y + 1.86), [1.36, 3.45, .087], pane % 3 ? '#365555' : '#668986');
-        box(move(main, pane * 1.52 + .72, .56, y + 1.93), [.077, 3.78, .13], '#a8b2aa');
-      }
-      box(move(main, 0, .55, y + 2.95), [13.7, .08, .12], '#a8b2aa');
-      box(move(main, 0, 2.83, y - .04), [18.4, .17, 6.48], '#c5c3b4');
-      box(move(main, 0, 2.8, y + 4.03), [18, .66, 6.4], '#dfd8c9');
-      for (const along of [-7.65, -4.9, 4.9, 7.65]) {
-        const pillar = move(main, along, 4.8, y + 1.99);
-        box(pillar, [.8, 3.96, .83], '#ece5d7');
-        box([pillar[0], y + .14, pillar[2]], [1.22, .28, 1.25], '#cbc2b0');
-      }
-      const rotunda = move(main, 0, -5.9, cap + 1.84);
-      scene.part('octagon', rotunda, [8.8, 3.68, 8.8], '#e4d8be', main.yaw + Math.PI / 8);
-      scene.part('cone', [rotunda[0], cap + 4.94, rotunda[2]], [9, 2.65, 9], '#4e3f34', main.yaw + Math.PI / 8);
-      scene.part('column', [rotunda[0], cap + 6.43, rotunda[2]], [.18, .79, .18], '#4d4940');
-      for (let i = -3; i <= 3; i++) {
-        const angle = i * .35;
-        const along = 8.55 * Math.sin(angle);
-        box(move(main, along, -5.9 + 8.35 * Math.cos(angle), cap + 1.40), [.68, 2.60, .32], '#4a6b65', main.yaw + angle);
-      }
-      for (const face of sides.filter(side => side !== main && side.nx < -.6 && side.nz > .6)) {
-        box(move(face, 0, -4.0, cap + 1.12), [Math.min(15.5, face.length * .58), 2.24, 8], '#dad0b8', face.yaw);
-      }
+    if (administration) {
+      scene.beomjeong([main.x, y, main.z], main.yaw);
+      scene.sign('단국대학교', move(main, 0, -4.30, y + 3.98), 5.8, .43, main.yaw, '#234864');
     } else if (building.style === 'library') {
       box(move(main, 0, .28, y + 1.65), [6.9, 3.3, .36], '#303f3e');
       box(move(main, 0, .38, y + 5.65), [13.9, 3.9, .29], '#497c7b');
@@ -169,12 +150,10 @@ export function modelCampusBuildings(scene: CampusScene) {
       for (let i = -3; i <= 3; i++) box(move(main, i * main.length * .12, .5, y + 1.65), [.14, 2.98, .11], '#a1b3ba');
     }
 
-    if ((building.landmark || storefronts[building.id]) && building.label) {
+    if (!administration && (building.landmark || storefronts[building.id]) && building.label) {
       const label = storefronts[building.id] ?? building.label.replace(/\(.*\)/, '');
-      const raised = building.style === 'administration' ? 4.04 : building.style === 'library' ? 2.57 : 3.10;
-      const offset = building.style === 'administration' ? 6.10 : .70;
-      scene.sign(label, move(main, 0, offset, y + raised), Math.min(main.length * .85, Math.max(3.9, label.length * .58)),
-        building.style === 'administration' ? .65 : .77, main.yaw);
+      const raised = building.style === 'library' ? 2.57 : 3.10;
+      scene.sign(label, move(main, 0, .70, y + raised), Math.min(main.length * .85, Math.max(3.9, label.length * .58)), .77, main.yaw);
     }
   }
 }
