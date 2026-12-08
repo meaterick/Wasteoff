@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { campusBounds, campusBuildings, campusHeight, horizonBounds } from './campusLayout';
+import { campusBounds, campusBuildings, campusHeight, horizonBounds, hyedangCourt, hyedangForecourt, hyedangPodium, hyedangStairs } from './campusLayout';
 
 export type Keep = <T extends { dispose(): void }>(resource: T) => T;
 
@@ -61,6 +61,12 @@ export function addCampusTerrain(
   const contact = keep(shadeAtBuildingBases());
   const geographicValues = new THREE.Vector4(horizonBounds.left, horizonBounds.back, ...horizonSize);
   const campusValues = new THREE.Vector4(campusBounds.left, campusBounds.back, ...groundSize);
+  const [hx, hz] = hyedangForecourt.point(0, 0);
+  const [ex, ez] = hyedangForecourt.point(1, 0);
+  const hyedangAxes = new THREE.Vector4(hx, hz, ex - hx, ez - hz);
+  const hyedangPaving = new THREE.Vector4(hyedangCourt.left + .04, hyedangCourt.sideBack + .04, hyedangCourt.right - .04, hyedangCourt.front - .04);
+  const hyedangDeck = new THREE.Vector4(hyedangStairs.bands[0][0] + .05, hyedangPodium.back + .04,
+    hyedangStairs.bands[1][1] - .05, hyedangCourt.sideBack + .10);
 
   const terrain = keep(new THREE.MeshStandardMaterial({ color: '#809169', map: grass, roughness: 1, envMapIntensity: .12 }));
   terrain.onBeforeCompile = shader => {
@@ -71,6 +77,9 @@ export function addCampusTerrain(
       campusContact: { value: contact },
       campusGeography: { value: geographicValues },
       campusRegion: { value: campusValues },
+      hyedangAxes: { value: hyedangAxes },
+      hyedangPaving: { value: hyedangPaving },
+      hyedangDeck: { value: hyedangDeck },
     });
     shader.vertexShader = 'varying vec3 districtPosition;\nvarying vec3 worldTerrainPosition;\n' +
       shader.vertexShader.replace('#include <begin_vertex>',
@@ -81,10 +90,18 @@ export function addCampusTerrain(
       uniform sampler2D campusContact;
       uniform vec4 campusGeography;
       uniform vec4 campusRegion;
+      uniform vec4 hyedangAxes;
+      uniform vec4 hyedangPaving;
+      uniform vec4 hyedangDeck;
       varying vec3 districtPosition;
       varying vec3 worldTerrainPosition;
     ` + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       vec2 q = districtPosition.xz;
+      // The coarse terrain is underlaid by the modeled slab and its stairs here.
+      vec2 offset = q - hyedangAxes.xy;
+      vec2 local = vec2(dot(offset, hyedangAxes.zw), dot(offset, vec2(-hyedangAxes.w, hyedangAxes.z)));
+      if ((all(greaterThan(local, hyedangPaving.xy)) && all(lessThan(local, hyedangPaving.zw))) ||
+          (all(greaterThan(local, hyedangDeck.xy)) && all(lessThan(local, hyedangDeck.zw)))) discard;
       vec2 geoUV = (q - campusGeography.xy) / campusGeography.zw;
       vec3 aerial = texture2D(campusSatellite, geoUV).rgb;
       float density = texture2D(campusForest, geoUV).r;

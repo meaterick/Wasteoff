@@ -133,14 +133,14 @@ export function modelCampusCloseups(scene: Scene) {
 
 function hyedangCourtyard(scene: Scene) {
   const { point, yaw } = hyedangForecourt;
-  const { left, right, front } = hyedangCourt;
+  const { left, right, front, sideBack } = hyedangCourt;
   const { toe, bands: [[west], [, east]] } = hyedangStairs;
   const paving = 'hyedang-pavers', band = 'hyedang-band';
   const rectangle = (a: number, b: number, near: number, far: number) =>
     [point(a, near), point(b, near), point(b, far), point(a, far)];
   scene.cover(rectangle(left, right, toe, front), .013, paving);
-  scene.cover(rectangle(left, west, 1.0, toe), .013, paving);
-  scene.cover(rectangle(east, right, 1.0, toe), .013, paving);
+  scene.cover(rectangle(left, west, sideBack, toe), .013, paving);
+  scene.cover(rectangle(east, right, sideBack, toe), .013, paving);
   scene.cover(rectangle(hyedangPodium.left, hyedangPodium.right, hyedangPodium.front, toe), .013, paving);
 
   for (const v of [18.14, 23.2, 30.6, 35.85]) {
