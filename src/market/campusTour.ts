@@ -141,8 +141,17 @@ export function mountCampusTour(
 
   function setProjection() {
     const nominal = stopIndex === campusOverview ? 40 : stopIndex === centralView ? 42 : stopIndex === entranceView ? 39 : 46;
-    const fit = THREE.MathUtils.clamp(nominal * (1.25 / camera.aspect) ** .67, nominal, 74);
-    camera.fov = mode === 'ground' ? 65 : fit;
+    if (mode === 'ground') {
+      camera.fov = 65;
+    } else if (stopIndex === campusOverview) {
+      // Keep the horizontal span between the athletics ground and the western
+      // campus buildings when the viewer is narrow.
+      const minAspect = 1.57;
+      const halfHeight = Math.tan(THREE.MathUtils.degToRad(nominal / 2));
+      camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(halfHeight * Math.max(1, minAspect / camera.aspect)));
+    } else {
+      camera.fov = THREE.MathUtils.clamp(nominal * (1.25 / camera.aspect) ** .67, nominal, 74);
+    }
     camera.near = mode === 'aerial' ? 1.1 : .16;
     camera.updateProjectionMatrix();
   }
