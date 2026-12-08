@@ -9,3 +9,4 @@ data/
 .wrangler/
 .campus-shots/
 __pycache__/
+:memory:
