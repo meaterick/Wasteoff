@@ -61,7 +61,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
 
   const shapes: Record<CampusPart, THREE.BufferGeometry> = {
     box: keep(new THREE.BoxGeometry(1, 1, 1)),
-    tree: keep(new THREE.IcosahedronGeometry(1, 1)),
+    tree: keep(new THREE.SphereGeometry(1, 10, 7)),
     rock: keep(new THREE.IcosahedronGeometry(1, 0)),
     column: keep(new THREE.CylinderGeometry(1, 1, 1, 10)),
     octagon: keep(new THREE.CylinderGeometry(1, 1, 1, 8)),
@@ -579,8 +579,9 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
         crowns.set(key, bank);
       }
     }
+    const canopy = keep(new THREE.SphereGeometry(1, 8, 4, 0, Math.PI * 2, 0, Math.PI * .84));
     for (const instances of crowns.values()) {
-      const trees = keep(new THREE.InstancedMesh(shapes.rock, material('#ffffff'), instances.length));
+      const trees = keep(new THREE.InstancedMesh(canopy, material('#ffffff'), instances.length));
       instances.forEach(({ matrix, color }, i) => {
         trees.setMatrixAt(i, matrix);
         trees.setColorAt(i, color);
