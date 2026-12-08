@@ -2,6 +2,7 @@ import rawSurvey from './campusSurvey.json' with { type: 'json' };
 import hyedangSite from './hyedangSite.json' with { type: 'json' };
 import librarySite from './librarySite.json' with { type: 'json' };
 import peaceSite from './peacePlazaSite.json' with { type: 'json' };
+import engineeringSite from './engineeringSite.json' with { type: 'json' };
 import { dellsamApproachId, dellsamRouteId, gradeDellsam, surveyDellsam } from './dellsamSurvey.ts';
 export { dellsamApproachId, dellsamRouteId, dellsamMiddle } from './dellsamSurvey.ts';
 
@@ -64,6 +65,19 @@ export const { entry: librarySteps, porch: libraryPorch, court: libraryCourt } =
 export const hyedangForecourt = surveyBasis(hyedangSite.origin[0], hyedangSite.origin[1], hyedangSite.axis[0], hyedangSite.axis[1]);
 export const { court: hyedangCourt, podium: hyedangPodium, stairs: hyedangStairs } = hyedangSite;
 export const peacePlaza = surveyBasis(peaceSite.origin[0], peaceSite.origin[1], peaceSite.axis[0], peaceSite.axis[1]);
+// 제1·2·3공학관 share one measured plan (engineeringSite.json); each hall has its own origin and floor levels.
+type PlanRect = [u0: number, u1: number, v0: number, v1: number];
+const { plan: engineeringPlan, storeys: engineeringStoreys } = engineeringSite;
+export const engineeringHeight = engineeringStoreys.ground + engineeringStoreys.upper * (engineeringStoreys.count - 1) + engineeringStoreys.parapet;
+export const engineeringHalls = engineeringSite.halls.map(hall => {
+  const frame = surveyBasis(hall.origin[0], hall.origin[1], engineeringSite.axis[0], engineeringSite.axis[1]);
+  const outline = (engineeringSite.outline as MapPoint[]).map(([u, v]) => frame.point(u, v));
+  return { ...hall, frame, outline, ...extents(outline) };
+});
+const engineeringBar = engineeringPlan.bar as PlanRect;
+const engineeringHead = engineeringPlan.head as PlanRect;
+const rectDistance = (u: number, v: number, [u0, u1, v0, v1]: PlanRect) =>
+  Math.hypot(Math.max(u0 - u, 0, u - u1), Math.max(v0 - v, 0, v - v1));
 export const peaceOutline = peaceSite.paving.outline.map(([u, v]) => peacePlaza.point(u, v));
 const peaceBounds = extents(peaceOutline);
 export const peaceGardens = peaceSite.gardens.map(({ outline, height, plants }) => {
@@ -187,7 +201,10 @@ const fallbackFloors: Record<number, number> = {
   280575856: 3, 455428873: 3, 280575862: 3, 824829166: 4, 757042594: 3, 1306714112: 3,
   837267885: 4, 837267884: 4, 837492898: 5, 837492899: 4, 837492900: 4, 280575890: 5,
 };
-export const campusBuildings = survey.buildings.map(building => {
+const remeasured = new Map(engineeringHalls.map(hall => [hall.id, hall.outline]));
+export const campusBuildings = survey.buildings.map(surveyed => {
+  const outline = remeasured.get(surveyed.id);
+  const building = outline ? { ...surveyed, outline, height: engineeringHeight } : surveyed;
   const isApartment = building.use === 'apartments' || building.use === 'residential' || /동$/.test(building.label ?? '') && (building.levels ?? 0) > 7;
   const style = styles[building.id] ?? (isApartment ? 'apartment' : building.use === 'commercial' ? 'retail' :
     building.use === 'university' ? 'brick' : 'stone');
@@ -337,6 +354,18 @@ export function campusHeight(x: number, z: number) {
       const blend = Math.min(1, 1 - edge / 4);
       altitude += (hyedangGrade - altitude) * blend * blend * (3 - 2 * blend);
     }
+  }
+  for (const hall of engineeringHalls) {
+    if (x < hall.left - 10 || x > hall.right + 10 || z < hall.back - 10 || z > hall.front + 10) continue;
+    // Level a pad around the bar and the head at their floor levels: cut the slope fully, fill at most 2 m,
+    // then blend back over 7 m. Each part's level holds near its own walls and eases to the other's between them.
+    const [u, v] = hall.frame.project(x, z);
+    const bar = rectDistance(u, v, engineeringBar), head = rectDistance(u, v, engineeringHead);
+    const share = bar + head > 0 ? head * head / (bar * bar + head * head) : 1;
+    const floor = hall.headDatum + (hall.datum - hall.headDatum) * share + survey.elevation.originAltitude - .12;
+    const goal = altitude > floor ? floor : Math.min(floor, altitude + 2);
+    const t = Math.max(0, Math.min(1, 1 - (Math.min(bar, head) - 2.5) / 7));
+    altitude += (goal - altitude) * t * t * (3 - 2 * t);
   }
   if (nearDellsam(x, z)) {
     const [along, across] = dellsam.project(x, z);

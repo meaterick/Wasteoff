@@ -7,3 +7,5 @@ data/
 *.sqlite-*
 .dev.vars
 .wrangler/
+.campus-shots/
+__pycache__/

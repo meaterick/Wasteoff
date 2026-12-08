@@ -1,0 +1,21 @@
+{
+  "about": "Named campus views for scripts/campus-shots.mjs and campus-preview.html. Survey metres: x east, y up (height above the map datum), z north. Copy a framed view from the preview page's '현재 시점 복사' button.",
+  "shots": [
+    { "name": "overview", "label": "전체 전경", "tour": "overview" },
+    { "name": "central", "label": "중앙 캠퍼스", "tour": "central" },
+    { "name": "engineering-aerial", "label": "공학관 3개 동 항공", "position": [-95, 128, -470], "focus": [48, 46, -345], "fov": 40 },
+    { "name": "engineering-photo", "label": "공학관 참고 사진 시점(남서쪽 옥상)", "position": [-22, 66, -438], "focus": [52, 52, -356], "fov": 52 },
+    { "name": "engineering-road", "label": "공학관 앞 도로", "at": [-14, -368], "yaw": 0.62, "pitch": 0.16 },
+    { "name": "engineering-courtyard", "label": "제1·2공학관 사이 마당", "at": [48, -322], "yaw": -2.36, "pitch": 0.2 },
+    { "name": "engineering-dellsam", "label": "들샘길에서 본 공학관", "at": [96, -300], "yaw": -2.3, "pitch": 0.12 },
+    { "name": "library", "label": "중앙도서관", "stop": "중앙도서관" },
+    { "name": "hyedang", "label": "혜당관", "stop": "혜당관" },
+    { "name": "social-science", "label": "사회과학관 항공", "position": [-95, 70, -205], "focus": [-15, 38, -265], "fov": 42 },
+    { "name": "east-brick", "label": "인문·상경·사범관 항공", "position": [205, 120, -40], "focus": [292, 32, -170], "fov": 44 },
+    { "name": "social-entrance", "label": "사회과학관 정면 지상", "at": [24.7, -275.8], "yaw": -0.749, "pitch": 0.16 },
+    { "name": "media-center", "label": "미디어센터 정면 지상", "at": [198.6, -186.0], "yaw": -0.797, "pitch": 0.14 },
+    { "name": "welfare-hall", "label": "복지관 정면 지상", "at": [-41.3, -225.6], "yaw": -0.941, "pitch": 0.14 },
+    { "name": "ict-hall", "label": "소프트웨어ICT관 저공", "position": [102, 44, -72], "focus": [133, 36, -105], "fov": 50 },
+    { "name": "dormitory-aerial", "label": "진리관·웅비홀·집현재 항공", "position": [235, 125, -850], "focus": [100, 60, -900], "fov": 46 }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "about": "Blender-built campus models for scripts/build-campus-models.mjs (npm run campus:models -- <name>). 'pack': the script writes a raw GLB to the path after `--` and the runner compresses it with gltfpack; otherwise the script writes 'output' itself. 'keepNames' keeps named nodes that the runtime places separately; 'nodes' are checked after the build. 'input' names a folder that must be passed with --input.",
+  "gltfpack": ["-cc", "-vp", "16", "-vt", "15"],
+  "models": [
+    { "name": "engineering", "script": "scripts/model-engineering.py", "output": "public/models/campus/engineering.glb", "pack": true, "keepNames": true, "nodes": ["EngineeringBar", "EngineeringHead"] },
+    { "name": "library", "script": "scripts/model-library.py", "output": "public/models/campus/library.glb", "pack": true },
+    { "name": "hyedang", "script": "scripts/model-hyedang.py", "output": "public/models/campus/hyedang.glb", "pack": true },
+    { "name": "peace-monument", "script": "scripts/model-peace-monument.py", "output": "public/models/campus/peace-monument.glb", "pack": true, "keepNames": true, "nodes": ["PeaceBear", "PeaceColumn"] },
+    { "name": "dankook-history", "script": "scripts/model-dankook-history.py", "output": "public/models/campus/dankook-history.glb" },
+    { "name": "beomjeong", "script": "scripts/model-beomjeong.py", "output": "public/models/campus/beomjeong.glb" },
+    { "name": "benches", "script": "scripts/build-campus-benches.py", "output": "public/models/campus/timber-bench.glb", "input": "folder with wood_floor_deck-Diffuse.jpg and wood_floor_deck-nor_gl.jpg (Poly Haven Wood Floor Deck, 1k)" }
+  ]
+}

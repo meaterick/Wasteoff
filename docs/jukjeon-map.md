@@ -6,7 +6,7 @@
 - 항공 시점의 지표는 [Copernicus Sentinel-2](https://sentinels.copernicus.eu/web/sentinel/missions/sentinel-2) 자료를 사용합니다. 2025년 6월 22일 장면 `S2A_52SCG_20250622_0_L2A`를 잘라 재투영하고 색을 조정했습니다. 같은 장면의 가시광 적색과 근적외선으로 식생 밀도를 계산해 숲을 배치했습니다. Contains modified Copernicus Sentinel data 2025. [공개 장면 메타데이터](https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/S2A_52SCG_20250622_0_L2A)
 - 구름 파노라마는 Greg Zaal의 [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky)를 WebP로 바꿔 사용합니다. [CC0](https://creativecommons.org/publicdomain/zero/1.0/)
 - 범정관, 퇴계기념중앙도서관, 혜당관, 인문관, 상징탑, 평화의광장, 폭포공원, 곰상과 들샘길의 외관은 2007–2010년 Wikimedia Commons 사진을 참고해 모델링했습니다. [범정관](https://commons.wikimedia.org/wiki/File:0_DankookU_2.jpg) · [도서관](https://commons.wikimedia.org/wiki/File:0_DankookU_4a.jpg) · [혜당관](https://commons.wikimedia.org/wiki/File:2_dankook_9.jpg) · [인문관](https://commons.wikimedia.org/wiki/File:0_DankookU_3.jpg) · [상징탑](https://commons.wikimedia.org/wiki/File:2_dankook_o.JPG) · [정문 광장](https://commons.wikimedia.org/wiki/File:1_dankook_06.jpg) · [평화의광장](https://commons.wikimedia.org/wiki/File:0_DankookUy_2.JPG) · [폭포공원](https://commons.wikimedia.org/wiki/File:1_DankookU_2.jpg) · [곰상](https://commons.wikimedia.org/wiki/File:2_dankook_8.jpg) · [들샘길](https://commons.wikimedia.org/wiki/File:2_dankook_4.JPG)
-- 상징탑의 화강석과 혜당관의 벽돌 텍스처는 HanKooKin의 [상징탑 사진](https://commons.wikimedia.org/wiki/File:2_dankook_o.JPG), [혜당관 사진](https://commons.wikimedia.org/wiki/File:2_dankook_9.jpg)에서 해당 재질 부분을 잘라 타일로 가공했습니다. 두 원본은 Wikimedia Commons에서 퍼블릭 도메인으로 표시됩니다.
+- 상징탑의 화강석 텍스처는 HanKooKin의 [상징탑 사진](https://commons.wikimedia.org/wiki/File:2_dankook_o.JPG)에서 해당 재질 부분을 잘라 타일로 가공했습니다. 원본은 Wikimedia Commons에서 퍼블릭 도메인으로 표시됩니다.
 - 범정관의 전면 회랑, 양 끝의 돌출부와 팔각 지붕, 쌍계단과 분수는 HanKooKin의 [범정관 정면](https://commons.wikimedia.org/wiki/File:2_dankook_0.jpg)과 [광장에서 본 범정관](https://commons.wikimedia.org/wiki/File:0_DankookU_2.jpg)을 대조해 모델링했습니다. 화강석 타일에는 두 번째 사진에서 채취한 석재 표면을 사용했습니다. 두 원본은 Wikimedia Commons에서 퍼블릭 도메인으로 표시됩니다.
 - 폴리헤이븐의 [Pine Tree 01](https://polyhaven.com/a/pine_tree_01)과 [Tree Small 02](https://polyhaven.com/a/tree_small_02)에서 나무껍질과 잎의 색상·투명도 이미지를 추출했습니다. 정문의 소나무와 관목용 가지와 줄기 메시는 별도로 제작했습니다. [Grass Ground](https://polyhaven.com/a/grass_ground)와 [Grey Roof Tiles 02](https://polyhaven.com/a/grey_roof_tiles_02)는 잔디와 범정관 지붕에 사용했습니다. 네 자료 모두 [CC0](https://creativecommons.org/publicdomain/zero/1.0/)입니다.
 - 산책로 가로등에는 폴리헤이븐의 [Street Lamp 01](https://polyhaven.com/a/street_lamp_01) CC0 모델을 사용했습니다.
@@ -21,7 +21,7 @@
 ## 단국역사관 근접 시점
 
 - 단국역사관과 콘서트홀은 대학 개관 기사에 실린 항공 사진과 출입구 사진, OSM 외곽선을 대조해 모델링했습니다. 사비석 상부, 안쪽으로 들어간 세로창, 산화 스테인리스 하부 기둥, 정면 계단, 옥상 설비와 정원을 포함합니다. 사진에서 확인하기 어려운 후면과 치수는 추정했습니다. [단국대학교 개관 기사](https://dankook.ac.kr/-550?p_p_id=dku_bbs_web_BbsPortlet&_dku_bbs_web_BbsPortlet_action=view_message&_dku_bbs_web_BbsPortlet_bbsMessageId=14555)
-- 사비석과 공학관 벽돌은 Poly Haven의 [Concrete Wall 004](https://polyhaven.com/a/concrete_wall_004), [Brick Wall 09](https://polyhaven.com/a/brick_wall_09) CC0 재질을 가공했습니다. glTF의 물리 기반 재질에 색과 노멀 맵을 연결하고, 창틀과 기둥의 접촉 그림자는 Blender에서 굽습니다. [Khronos glTF 재질 가이드](https://github.com/KhronosGroup/glTF-Tutorials/blob/main/gltfTutorial/gltfTutorial_010_Materials.md)
+- 사비석과 혜당관 벽돌(`engineering-brick`)은 Poly Haven의 [Concrete Wall 004](https://polyhaven.com/a/concrete_wall_004), [Brick Wall 09](https://polyhaven.com/a/brick_wall_09) CC0 재질을 가공했습니다. glTF의 물리 기반 재질에 색과 노멀 맵을 연결하고, 창틀과 기둥의 접촉 그림자는 Blender에서 굽습니다. [Khronos glTF 재질 가이드](https://github.com/KhronosGroup/glTF-Tutorials/blob/main/gltfTutorial/gltfTutorial_010_Materials.md)
 
 [재질 가공 스크립트](../scripts/prepare-campus-landmark-materials.py)에 위 두 재질의 1k Diffuse와 OpenGL Normal 다운로드 폴더를 전달합니다. `blender --background --factory-startup --python-exit-code 1 --python scripts/model-dankook-history.py`로 [역사관 GLB](../public/models/campus/dankook-history.glb)를 재생성할 수 있습니다.
 
@@ -71,3 +71,22 @@ npx --yes --package=gltfpack@0.18.0 gltfpack -i /tmp/peace-monument-raw.glb -o p
 ```
 
 곰상 명판 재질도 다시 만들려면 포장 생성 명령에 `--plaque-reference /path/to/bear-original.jpg`를 추가합니다. GLB에서 곰상과 재사용 기둥을 배치할 때 `PeaceBear`, `PeaceColumn` 노드 이름을 사용합니다. 사진 정합 도구의 실행법과 입력 형식은 [작업 매뉴얼](jukjeon-map-workflow.md#사진을-좌표에-맞추는-방법)에 있습니다.
+
+## 제1·2·3공학관
+
+- 세 동은 같은 설계입니다. 5층 강의동(길이 **80.7m**, 폭 **16.5m**)과 유리 연결부, 남서쪽 끝에 유리 통로로 이어진 머리동(**18.4 × 29.0m**)으로 이루어집니다. Esri 항공사진(z19)에서 세 동의 지붕을 강의동 축으로 돌려 잘라 내고, 배럴 천창의 중심이 겹치도록 맞춘 뒤 픽셀별 중앙값으로 겹쳐 외곽, 연결부, 옥탑, 천창, 옥상 설비 위치를 쟀습니다. OSM 외곽선은 약 8m 길고 1.4° 돌아가 있어 실측 평면으로 바꿨습니다. 세 동의 간격은 축 직각 방향으로 약 56.3m입니다. [제1공학관](https://www.openstreetmap.org/way/455430335) · [제2공학관](https://www.openstreetmap.org/way/455430336) · [제3공학관](https://www.openstreetmap.org/way/455430337) · [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9)
+- 입면은 남서쪽 옥상에서 찍은 공학관 사진을 대조해 만들었습니다. 연어색 벽돌, 칸마다 선 벽돌 기둥, 깊게 들어간 쌍창과 짙은 창틀, 돌 창턱, 화강석 기단, 옥상 위로 솟은 유리 계단탑과 경사 유리 지붕, 벽돌 옥탑, 흰 배럴 천창이 사진에서 확인한 요소입니다. 층고(1층 4.2m, 상층 3.8m, 파라펫 1.0m, 총 20.4m), 가려진 입면의 창 배치와 출입구 세부는 추정했습니다.
+- 바닥 높이는 강의동과 머리동을 따로 잡았습니다. 머리동이 경사 아래쪽에 있어 동마다 0.6–2.7m 낮습니다. 지면은 각 동 둘레를 그 바닥 높이로 고르고 7m에 걸쳐 원래 지형으로 되돌립니다. 다섯 출입구 앞은 모두 해당 동의 바닥 높이와 0.4m 이내입니다.
+- 벽돌 텍스처는 사진 촬영물이 아니라 [재질 생성 스크립트](../scripts/bake-campus-materials.py)로 만든 절차적 타일입니다. 한국 표준 벽돌(190 × 57mm, 줄눈 10mm)의 길이 쌓기로 2m 타일 한 장에 10장 × 30켜를 그리고, 벽돌 면과 줄눈 색은 공학관 사진에서 측정했습니다.
+
+치수는 [공학관 배치 데이터](../src/market/engineeringSite.json)에 있고 Blender 모델, 보행 충돌, 지면 높이, 간판이 같은 값을 씁니다. GLB에는 `EngineeringBar`, `EngineeringHead` 두 노드가 들어 있고 런타임이 세 동에 복제해 배치합니다.
+
+```sh
+python3 scripts/bake-campus-materials.py
+npm run campus:models -- engineering
+```
+
+## 모델이 없는 건물
+
+모델이 없는 건물은 OSM 외곽선과 층수에서 절차적으로 만듭니다. 벽돌관과 기숙사, 사회과학관은 공학관과 같은 벽돌, 석재 기단과 두겁돌, 깊은 창과 짙은 창틀, 벽돌 기둥을 쓰고, 정면에 유리 로비와 캐노피, 옥상에 루버 달린 기계실을 둡니다. 사회과학관과 기숙사의 정면에는 유리 계단탑을 둡니다. 이 디테일은 건물마다 입면을 확인한 것이 아니라 공학관 사진에서 확인한 캠퍼스 공통 양식을 적용한 추정입니다. 석조 건물의 외장에는 단국역사관과 같은 사비석 재질을 쓰고, 유리 외벽 건물에는 멀리언과 층 띠를 둡니다. 스타일 지정과 생성 규칙은 [작업 매뉴얼](jukjeon-map-workflow.md#5-모델이-없는-건물-절차적-입면)에 있습니다.
+

@@ -17,6 +17,9 @@ export type TourMarker = { index: number; x: number; y: number };
 export const campusOverview = -1;
 export const entranceView = -2;
 export const centralView = -3;
+// A camera placed by survey coordinates, used by the development preview and shot list.
+export const framedView = -4;
+export type SurveyFrame = { position: [x: number, y: number, z: number]; focus: [x: number, y: number, z: number]; fov?: number };
 
 const wideTarget = new THREE.Vector3(190, 61, 419);
 const wideCamera = new THREE.Vector3(-154, 500, -377);
@@ -97,6 +100,8 @@ export function mountCampusTour(
   let frameId = 0;
   let last = 0;
   let shadowKey = '';
+  let framed: Required<SurveyFrame> | undefined;
+  let afterRender: (() => void)[] = [];
   const direction = new THREE.Vector3();
   const projected = new THREE.Vector3();
   const assets = new THREE.LoadingManager();
@@ -162,7 +167,7 @@ export function mountCampusTour(
   function setProjection() {
     const aerial = tourStops[stopIndex]?.aerial;
     const nominal = stopIndex === campusOverview ? 40 : stopIndex === centralView ? 42 :
-      stopIndex === entranceView ? 39 : aerial?.fov ?? 46;
+      stopIndex === entranceView ? 39 : stopIndex === framedView && framed ? framed.fov : aerial?.fov ?? 46;
     const fitAspect = stopIndex === campusOverview ? 1.57 : aerial?.fitAspect;
     if (mode === 'ground') {
       camera.fov = walkFieldOfView(camera.aspect) + motion.fovKick;
@@ -210,6 +215,9 @@ export function mountCampusTour(
     } else if (index === centralView) {
       orbit.target.copy(centralTarget);
       camera.position.copy(centralCamera);
+    } else if (index === framedView && framed) {
+      orbit.target.set(framed.focus[0], framed.focus[1], -framed.focus[2]);
+      camera.position.set(framed.position[0], framed.position[1], -framed.position[2]);
     } else {
       const { look: [x, z], aerial } = tourStops[index];
       const y = campusHeight(x, z);
@@ -266,18 +274,20 @@ export function mountCampusTour(
     const entrance = aerial && stopIndex === entranceView;
     const central = aerial && stopIndex === centralView;
     const closeup = aerial && tourStops[stopIndex]?.aerial?.fov !== undefined;
-    const sector = wide ? 185 : central ? 110 : entrance ? 54 : closeup ? 36 : aerial ? 115 : 35;
+    // A framed camera fits the shadow frustum to its own viewing distance.
+    const reach = aerial && stopIndex === framedView ? THREE.MathUtils.clamp(camera.position.distanceTo(orbit.target) * .78, 48, 520) : 0;
+    const sector = reach ? Math.max(24, reach / 3) : wide ? 185 : central ? 110 : entrance ? 54 : closeup ? 36 : aerial ? 115 : 35;
     const x = Math.round(focus.x / sector) * sector;
     const z = Math.round((aerial ? -focus.z : focus.z) / sector) * sector;
-    const key = `${mode}/${stopIndex}/${x}/${z}`;
+    const key = `${mode}/${stopIndex}/${x}/${z}/${Math.round(reach)}`;
     if (key === shadowKey) return;
     shadowKey = key;
     const base = campusHeight(x, z);
-    const extent = wide ? 689 : central ? 420 : entrance ? 134 : closeup ? 102 : aerial ? 149 : 54;
+    const extent = reach || (wide ? 689 : central ? 420 : entrance ? 134 : closeup ? 102 : aerial ? 149 : 54);
     sun.position.set(x + extent * .64, base + extent * 1.34, -z - extent * .79);
     sun.target.position.set(x, base, -z);
     Object.assign(sun.shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent, near: 1, far: extent * 4.2 });
-    sun.shadow.normalBias = wide ? .68 : central ? .40 : entrance ? .18 : aerial ? .12 : .045;
+    sun.shadow.normalBias = reach ? THREE.MathUtils.clamp(reach / 900, .05, .6) : wide ? .68 : central ? .40 : entrance ? .18 : aerial ? .12 : .045;
     sun.shadow.camera.updateProjectionMatrix();
     renderer.shadowMap.needsUpdate = true;
     dirty = true;
@@ -304,6 +314,11 @@ export function mountCampusTour(
     dirty = false;
     skydome.position.copy(camera.position);
     renderer.render(scene, camera);
+    if (afterRender.length) {
+      const waiting = afterRender;
+      afterRender = [];
+      for (const resolve of waiting) resolve();
+    }
     if (!painted) {
       painted = true;
       firstFrame();
@@ -427,6 +442,36 @@ export function mountCampusTour(
 
   return {
     setView,
+    /** Place the aerial camera by survey metres (x east, y up, z north), as written in the shot list. */
+    frame(view: SurveyFrame) {
+      framed = { fov: 42, ...view };
+      setView('aerial', framedView);
+    },
+    /** Stand at a survey point facing a bearing (radians from north, clockwise) with an optional pitch. */
+    walkTo(x: number, z: number, yaw: number, pitch = .055) {
+      setView('ground', Math.max(0, stopIndex));
+      Object.assign(ground, { x, z, yaw, pitch });
+      dirty = true;
+    },
+    /** The current view in survey metres, for copying into the shot list. */
+    describe(): { mode: 'ground'; at: [number, number]; yaw: number; pitch: number } | ({ mode: 'aerial' } & Required<SurveyFrame>) {
+      const round = (value: number, digits = 1) => +value.toFixed(digits);
+      if (mode === 'ground') {
+        return { mode, at: [round(ground.x), round(ground.z)], yaw: round(ground.yaw, 3), pitch: round(ground.pitch, 3) };
+      }
+      const survey = (v: THREE.Vector3): [number, number, number] => [round(v.x), round(v.y), round(-v.z)];
+      return { mode, position: survey(camera.position), focus: survey(orbit.target), fov: round(camera.fov) };
+    },
+    /** Resolves after the next frame has been drawn with every queued asset in place. */
+    rendered() {
+      dirty = true;
+      return new Promise<void>(resolve => afterRender.push(resolve));
+    },
+    /** Draw calls and triangles of the last frame (shadow passes included), to keep added detail within budget. */
+    stats() {
+      const { render, memory } = renderer.info;
+      return { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures };
+    },
     setLabels(visible: boolean) { labels = visible; dirty = true; },
     focus() { canvas.focus({ preventScroll: true }); },
     resume(withMouse: boolean) {

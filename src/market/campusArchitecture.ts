@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { campusBuildings, campusHeight, concertHallId, historyHallId, hyedangHallId, libraryId, pointInPolygon, type MapPoint } from './campusLayout';
+import { campusBuildings, campusHeight, pointInPolygon, type MapPoint } from './campusLayout.ts';
+import { modelledBuildings } from './campusModels.ts';
 
 type Building = typeof campusBuildings[number];
 export type Vector = [number, number, number];
@@ -16,26 +17,42 @@ export type CampusScene = {
 type Profile = {
   wall: string; foundation: string; roof: string; trim: string; glass: string;
   bay: number; lowerFloors?: number; rows?: 'ribbon' | 'vertical' | 'studios';
+  /** Cut the windows into a skin with brick or stone reveals, sills and framed glass. */
+  recessed?: boolean;
+  /** Brick pilasters after every n window bays, the photographed rhythm of the 1990s brick halls. */
+  piers?: number;
+  /** Glazed stair towers with sloped glass caps on the main frontage. */
+  towers?: boolean;
+  frame?: string;
 };
 
+// The brick halls share the engineering halls' facing brick, stone plinth and copings, and dark window frames.
+const brickHall = { foundation: 'stone-plinth', roof: 'pale-rooftop', trim: 'dellsam-coping', glass: 'glazing-hall', recessed: true, frame: 'window-frame' };
 const profiles: Record<Building['style'], Profile> = {
   administration: { wall: '#d7d0bf', foundation: '#c6c0ae', roof: '#7d786a', trim: '#f2ecdc', glass: '#456b68', bay: 2.36 },
-  humanities: { wall: '#b49373', foundation: '#c9bfad', roof: '#72736c', trim: '#d0c1aa', glass: '#52736c', bay: 3.15 },
-  arts: { wall: '#ba9678', foundation: '#b9ac9a', roof: 'pale-rooftop', trim: '#d4c9b6', glass: 'glazing-green', bay: 3.8, rows: 'vertical' },
+  humanities: { wall: '#b49373', foundation: '#c9bfad', roof: '#72736c', trim: '#d0c1aa', glass: '#52736c', bay: 3.15, recessed: true },
+  arts: { wall: '#ba9678', foundation: '#b9ac9a', roof: 'pale-rooftop', trim: '#d4c9b6', glass: 'glazing-green', bay: 3.8, rows: 'vertical', recessed: true },
   sports: { wall: '#acb3b4', foundation: '#929b9d', roof: '#555f61', trim: '#c0cbcc', glass: 'glazing-blue', bay: 4.7, rows: 'ribbon' },
-  brick: { wall: 'campus-brick', foundation: '#bdb3a0', roof: 'pale-rooftop', trim: '#c8b8a1', glass: 'glazing-green', bay: 2.88 },
-  stone: { wall: '#bdb7a5', foundation: '#a5a293', roof: '#777b72', trim: '#ccc6b7', glass: '#5b7874', bay: 3.05 },
+  brick: { ...brickHall, wall: 'campus-brick', bay: 2.88, piers: 2 },
+  stone: { wall: 'stone-cladding', foundation: 'stone-plinth', roof: '#777b72', trim: '#ccc6b7', glass: '#5b7874', bay: 3.05, recessed: true },
   glass: { wall: '#a4b1ae', foundation: '#869391', roof: 'pale-rooftop', trim: '#c2c8bc', glass: 'glazing-blue', bay: 2.60, rows: 'ribbon' },
   apartment: { wall: '#d2cabb', foundation: '#b4ada0', roof: '#676864', trim: '#b5aa99', glass: '#537478', bay: 3.1 },
   retail: { wall: '#aeb2a8', foundation: '#898f84', roof: '#575f5b', trim: '#bbc5be', glass: '#47746c', bay: 3.45, lowerFloors: 1, rows: 'ribbon' },
-  engineering: { wall: 'engineering-brick', foundation: '#aaa394', roof: 'pale-rooftop', trim: '#beb3a4', glass: 'glazing-green', bay: 3.26, lowerFloors: 1, rows: 'studios' },
-  social: { wall: 'campus-brick', foundation: '#b8aa98', roof: 'pale-rooftop', trim: '#d1c3b2', glass: 'glazing-green', bay: 3.33, rows: 'studios' },
+  engineering: { ...brickHall, wall: 'campus-brick', bay: 3.26, rows: 'studios', piers: 2, towers: true },
+  social: { ...brickHall, wall: 'campus-brick', bay: 3.33, rows: 'studios', piers: 2, towers: true },
   parking: { wall: '#6c716b', foundation: '#999a90', roof: 'pale-rooftop', trim: '#babbaf', glass: '#46504c', bay: 4.8 },
-  dormitory: { wall: 'warm-brick', foundation: '#c1b7a3', roof: 'pale-rooftop', trim: '#ddd4b9', glass: 'glazing-green', bay: 2.75 },
+  dormitory: { ...brickHall, wall: 'warm-brick', bay: 2.75, piers: 3, towers: true },
   grandstand: { wall: '#858e85', foundation: '#888a80', roof: '#929a90', trim: '#c5cabf', glass: '#47615e', bay: 3.95 },
 };
 
-type Edge = { a: MapPoint; b: MapPoint; length: number; x: number; z: number; nx: number; nz: number; yaw: number; tx: number; tz: number };
+type Frame = { x: number; z: number; tx: number; tz: number; nx: number; nz: number };
+type Span = [number, number];
+type Edge = Frame & {
+  a: MapPoint; b: MapPoint; length: number; yaw: number;
+  /** tan(half the turn) at the start and end corners: how far a layer set out from the wall runs past each
+   * corner, per metre of offset, to meet the next face's layer. Positive at convex corners, negative at re-entrant ones. */
+  grow: Span;
+};
 // Identifiable frontage on the surveyed outline, matched against the public campus photographs.
 const facadeAnchors: Record<number, MapPoint> = {
   455430338: [72, -203], 825154288: [284, -213],
@@ -56,34 +73,93 @@ export function orderedRing(ring: MapPoint[]) {
 }
 
 function edges(ring: MapPoint[]): Edge[] {
-  return ring.flatMap((a, i) => {
+  const list = ring.flatMap((a, i): Edge[] => {
     const b = ring[(i + 1) % ring.length];
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (length < .15) return [];
     const tx = (b[0] - a[0]) / length;
     const tz = (b[1] - a[1]) / length;
     return [{ a, b, length, x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, tx, tz,
-      nx: tz, nz: -tx, yaw: Math.atan2(tz, -tx) }];
+      nx: tz, nz: -tx, yaw: Math.atan2(tz, -tx), grow: [0, 0] }];
   });
+  const mitre = (p: Edge, q: Edge) =>
+    Math.max(-2, Math.min(2, (p.tx * q.tz - p.tz * q.tx) / Math.max(.05, 1 + p.tx * q.tx + p.tz * q.tz)));
+  list.forEach((face, i) => {
+    face.grow = [mitre(list[(i + list.length - 1) % list.length], face), mitre(face, list[(i + 1) % list.length])];
+  });
+  return list;
 }
 
-const move = (face: Edge, along: number, outward: number, y: number): Vector =>
+const move = (face: Frame, along: number, outward: number, y: number): Vector =>
   [face.x + face.tx * along + face.nx * outward, y, face.z + face.tz * along + face.nz * outward];
+/** The along-face extent of a layer set `depth` out from the wall, mitred to meet the neighbouring faces' layers. */
+const reach = (face: Edge, depth: number): Span =>
+  [-face.length / 2 - depth * face.grow[0], face.length / 2 + depth * face.grow[1]];
 
-const deeplyRecessed = new Set<Building['style']>(['humanities', 'engineering', 'social', 'arts']);
+const up: Vector = [0, 1, 0];
+const down: Vector = [0, -1, 0];
+/** A quad (corners p00, p01, p10, p11) or a triangle wound to face `normal`, textured in metres. */
+function surface(scene: CampusScene, corners: Vector[], normal: Vector, finish: string, cast = false, tile = 2) {
+  const [[ax, ay, az], [bx, by, bz], [cx, cy, cz]] = corners;
+  const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
+  const facing = (uy * vz - uz * vy) * normal[0] + (uz * vx - ux * vz) * normal[1] + (ux * vy - uy * vx) * normal[2];
+  const quad = corners.length === 4;
+  const indices = facing >= 0 ? (quad ? [0, 1, 2, 2, 1, 3] : [0, 1, 2]) : (quad ? [0, 2, 1, 2, 3, 1] : [0, 2, 1]);
+  const across = Math.hypot(normal[0], normal[2]);
+  const uv = corners.flatMap(([x, y, z]) => Math.abs(normal[1]) > across ? [x / tile, z / tile] :
+    [(z * normal[0] - x * normal[2]) / across / tile, y / tile]);
+  scene.mesh(corners.flat(), indices, finish, uv, cast);
+}
+
+type Mitre = [start: number | undefined, end: number | undefined];
+type BlockOptions = { top?: string | false; back?: boolean; bottom?: boolean; cast?: boolean; mitre?: Mitre };
+/** A box set against a face: `along` it, `out` from the wall line and over `height`, textured in metres. An end
+ * given a mitre factor (Edge.grow) is cut to meet the neighbouring face's layer instead of being capped. */
+function block(scene: CampusScene, face: Frame, [a0, a1]: Span, [d0, d1]: Span, [y0, y1]: Span, finish: string,
+  { top = finish, back = false, bottom = false, cast = true, mitre = [undefined, undefined] }: BlockOptions = {}) {
+  const lo = (d: number) => a0 - d * (mitre[0] ?? 0), hi = (d: number) => a1 + d * (mitre[1] ?? 0);
+  if (hi(d1) - lo(d1) < .01 || hi(d0) - lo(d0) < .01 || d1 - d0 < .005 || y1 - y0 < .005) return;
+  const p = (a: number, d: number, y: number) => move(face, a, d, y);
+  const n: Vector = [face.nx, 0, face.nz], t: Vector = [face.tx, 0, face.tz];
+  surface(scene, [p(lo(d1), d1, y0), p(lo(d1), d1, y1), p(hi(d1), d1, y0), p(hi(d1), d1, y1)], n, finish, cast);
+  if (back) surface(scene, [p(lo(d0), d0, y0), p(lo(d0), d0, y1), p(hi(d0), d0, y0), p(hi(d0), d0, y1)], [-n[0], 0, -n[2]], finish, cast);
+  if (mitre[0] === undefined) surface(scene, [p(a0, d0, y0), p(a0, d0, y1), p(a0, d1, y0), p(a0, d1, y1)], [-t[0], 0, -t[2]], finish, cast);
+  if (mitre[1] === undefined) surface(scene, [p(a1, d0, y0), p(a1, d0, y1), p(a1, d1, y0), p(a1, d1, y1)], t, finish, cast);
+  const level = (y: number, normal: Vector, material: string) =>
+    surface(scene, [p(lo(d0), d0, y), p(lo(d1), d1, y), p(hi(d0), d0, y), p(hi(d1), d1, y)], normal, material, cast);
+  if (top) level(y1, up, top);
+  if (bottom) level(y0, down, finish);
+}
+
+/** A stone base course whose foot follows the ground along the face, so a hall does not float where the site falls away. */
+function plinth(scene: CampusScene, face: Edge, ledge: number, depth: number, top: number, finish: string) {
+  const [start, end] = reach(face, depth);
+  const steps = Math.max(1, Math.ceil((end - start) / 3.5));
+  const n: Vector = [face.nx, 0, face.nz];
+  let previous: Vector[] | undefined;
+  for (let i = 0; i <= steps; i++) {
+    const along = start + (end - start) * i / steps;
+    const [x, , z] = move(face, along, depth, 0);
+    const column = [move(face, along, depth, Math.min(top - .25, campusHeight(x, z) - .5)), move(face, along, depth, top)];
+    if (previous) surface(scene, [...previous, ...column], n, finish, true);
+    previous = column;
+  }
+  const inner = reach(face, ledge);
+  surface(scene, [move(face, inner[0], ledge, top), move(face, start, depth, top), move(face, inner[1], ledge, top),
+    move(face, end, depth, top)], up, finish, true);
+}
 
 function recessedRow(scene: CampusScene, face: Edge, profile: Profile, building: Building, floor: number,
-  base: number, floorH: number, bays: number, spacing: number, entranceWidth: number) {
-  const brick = building.style === 'engineering';
+  base: number, floorH: number, bays: number, spacing: number, solid: Span[]) {
+  const deep = profile.piers !== undefined;
   const tall = profile.rows === 'vertical';
   const finish = floor < (profile.lowerFloors ?? 0) ? 'dellsam-coping' : profile.wall;
-  const outer = brick ? .36 : .28;
+  const sill = finish.startsWith('#') ? finish : '#cfcabf';
+  const outer = deep ? .36 : .28;
   const back = .033;
-  const bottom = base + floorH * (tall ? .25 : .31);
-  const top = base + floorH * (tall ? .86 : .78);
-  const edge = face.length / 2 - .055;
-  const stoneJamb = floor < (profile.lowerFloors ?? 0);
-  const jamb = stoneJamb ? 'dellsam-coping' : finish;
+  const bottom = base + floorH * (tall ? .25 : deep ? .27 : .31);
+  const top = base + floorH * (tall ? .86 : deep ? .8 : .78);
+  const [start, end] = reach(face, outer);
   const quad = (corners: Vector[], material: string, uv: number[], cast = false) =>
     scene.mesh(corners.flat(), [0, 1, 2, 2, 1, 3], material, uv, cast);
   const facePanel = (left: number, right: number, low: number, high: number, depth: number, material: string, cast = false) => {
@@ -92,67 +168,154 @@ function recessedRow(scene: CampusScene, face: Edge, profile: Profile, building:
     quad([move(face, left, depth, low), move(face, left, depth, high),
       move(face, right, depth, low), move(face, right, depth, high)], material, uv, cast);
   };
-  const width = spacing * (tall ? .49 : brick ? .62 : .66);
+  const width = spacing * (tall ? .49 : deep ? .62 : .66);
   const openings = Array.from({ length: bays }, (_, i) => (i - (bays - 1) / 2) * spacing)
-    .filter(along => floor !== 0 || Math.abs(along) >= entranceWidth)
+    .filter(along => !solid.some(([left, right]) => along > left && along < right))
     .map(along => [along - width / 2, along + width / 2]);
-  facePanel(-edge, edge, base, bottom, outer, finish, true);
-  facePanel(-edge, edge, top, base + floorH, outer, finish, true);
-  let previous = -edge;
+  facePanel(start, end, base, bottom, outer, finish, true);
+  facePanel(start, end, top, base + floorH, outer, finish, true);
+  let previous = start;
   for (const [index, [left, right]] of openings.entries()) {
     facePanel(previous, left, bottom, top, outer, finish, true);
     previous = right;
     const jambUV = [0, bottom / 2, 0, top / 2, .18, bottom / 2, .18, top / 2];
     quad([move(face, left, outer, bottom), move(face, left, outer, top),
-      move(face, left, back, bottom), move(face, left, back, top)], jamb, jambUV);
+      move(face, left, back, bottom), move(face, left, back, top)], finish, jambUV);
     quad([move(face, right, back, bottom), move(face, right, back, top),
-      move(face, right, outer, bottom), move(face, right, outer, top)], jamb, jambUV);
+      move(face, right, outer, bottom), move(face, right, outer, top)], finish, jambUV);
     const sillUV = [left / 2, 0, left / 2, .22, right / 2, 0, right / 2, .22];
     quad([move(face, left, outer + .05, bottom - .024), move(face, left, back, bottom),
-      move(face, right, outer + .05, bottom - .024), move(face, right, back, bottom)], jamb, sillUV);
+      move(face, right, outer + .05, bottom - .024), move(face, right, back, bottom)], finish, sillUV);
     quad([move(face, left, back, top), move(face, left, outer, top),
-      move(face, right, back, top), move(face, right, outer, top)], jamb, sillUV);
+      move(face, right, back, top), move(face, right, outer, top)], finish, sillUV);
     const center = (left + right) / 2, height = top - bottom;
-    const middle = bottom + height * (brick ? .34 : .42);
+    // Paired casements under a fixed upper light on the brick halls; a low transom elsewhere.
+    const middle = bottom + height * (deep ? .7 : .42);
     const id = building.id + index * 23 + floor * 17 + Math.round(face.x) * 5;
     const pane = id % 13 === 0 ? 'glazing-shaded' : id % 5 === 0 ? 'glazing-clear' : profile.glass;
     facePanel(left, right, bottom, top, back, pane);
-    if (id % 7 === 0) facePanel(left + .058, right - .058, middle + .04, top - .053, back + .006, 'glazing-shaded');
-    const frame = 'window-aluminum';
+    if (id % 7 === 0) facePanel(left + .058, right - .058, deep ? bottom + .05 : middle + .04, deep ? middle - .04 : top - .053, back + .006, 'glazing-shaded');
+    const frame = profile.frame ?? 'window-aluminum';
     for (const along of [left + .028, right - .028, center]) {
-      if (along === center && !(brick || width > 1.45)) continue;
+      if (along === center && !(deep || width > 1.45)) continue;
       scene.part('box', move(face, along, back + .045, (bottom + top) / 2), [.057, height, .072], frame, face.yaw);
     }
     for (const y of [bottom + .03, middle, top - .03]) {
       scene.part('box', move(face, center, back + .043, y), [width, .055, .068], frame, face.yaw);
     }
-    scene.part('box', move(face, center, outer - .09, bottom - .039), [width + .125, .073, .32], jamb, face.yaw);
+    scene.part('box', move(face, center, outer - .09, bottom - .039), [width + .125, .073, .32], sill, face.yaw);
   }
-  facePanel(previous, edge, bottom, top, outer, finish, true);
+  facePanel(previous, end, bottom, top, outer, finish, true);
 }
 
-function roofDeck(scene: CampusScene, building: Building, face: Edge, cap: number) {
-  const { length, yaw } = face;
-  const width = Math.min(30, length * .52);
-  const depth = Math.min(10.3, width * .63);
-  if (width < 5.4) return;
+/** A glazed stair tower standing proud of the face and rising past the parapet under a sloped glass roof. */
+function stairTower(scene: CampusScene, face: Edge, profile: Profile, along: number, width: number,
+  base: number, cap: number, floorH: number, floors: number, skin: number) {
+  const depth = skin + 1.3;
+  const a0 = along - width / 2, a1 = along + width / 2;
+  const sill = base + .3, front = cap + 1.15, rear = cap + 2.55;
+  const p = (a: number, d: number, y: number) => move(face, a, d, y);
+  const n: Vector = [face.nx, 0, face.nz], t: Vector = [face.tx, 0, face.tz], left: Vector = [-t[0], 0, -t[2]];
+  const frame = profile.frame ?? 'window-aluminum';
+  const [gx, , gz] = p(along, depth, 0);
+  block(scene, face, [a0 - .06, a1 + .06], [skin, depth + .06], [Math.min(base, campusHeight(gx, gz)) - .5, sill], profile.foundation);
+  surface(scene, [p(a0, depth, sill), p(a0, depth, front), p(a1, depth, sill), p(a1, depth, front)], n, 'glazing-tower', true);
+  for (const [a, side] of [[a0, left], [a1, t]] as const) {
+    surface(scene, [p(a, skin, sill), p(a, skin, front), p(a, depth, sill), p(a, depth, front)], side, 'glazing-tower', true);
+    surface(scene, [p(a, depth, front), p(a, skin, front), p(a, skin, rear)], side, 'glazing-tower', true);
+    scene.part('box', p(a, depth - .03, (sill + front) / 2), [.09, front - sill, .09], frame, face.yaw);
+    scene.part('box', p(a, (skin + depth) / 2, front - .05), [.08, .1, depth - skin], frame, face.yaw);
+  }
+  // Sloped glass roof, its ribs, and the brick back of the tower where it rises above the main roof.
+  const slope: Vector = [face.nx * (rear - front), depth - skin, face.nz * (rear - front)];
+  surface(scene, [p(a0, depth, front), p(a0, skin, rear), p(a1, depth, front), p(a1, skin, rear)], slope, 'glazing-tower', true);
+  for (const a of [a0 + .05, along, a1 - .05]) {
+    surface(scene, [p(a - .045, depth + .01, front + .012), p(a - .045, skin, rear + .012),
+      p(a + .045, depth + .01, front + .012), p(a + .045, skin, rear + .012)], slope, frame);
+  }
+  surface(scene, [p(a0, skin, cap), p(a0, skin, rear), p(a1, skin, cap), p(a1, skin, rear)], [-n[0], 0, -n[2]], profile.wall, true);
+  const columns = Math.max(2, Math.round(width / 1.2));
+  for (let i = 1; i < columns; i++) {
+    scene.part('box', p(a0 + width * i / columns, depth + .03, (sill + front) / 2), [.065, front - sill, .07], frame, face.yaw);
+  }
+  scene.part('box', p(along, depth + .03, front - .05), [width + .06, .1, .08], frame, face.yaw);
+  for (let k = 1; k <= floors; k++) {
+    // Dark spandrels at the landings, one between each storey, and a transom halfway up each flight.
+    const y = Math.min(front - .7, base + floorH * k);
+    surface(scene, [p(a0, depth + .012, y - .38), p(a0, depth + .012, y + .18), p(a1, depth + .012, y - .38), p(a1, depth + .012, y + .18)], n, 'spandrel');
+    for (const [a, side] of [[a0 - .012, left], [a1 + .012, t]] as const) {
+      surface(scene, [p(a, skin, y - .38), p(a, skin, y + .18), p(a, depth, y - .38), p(a, depth, y + .18)], side, 'spandrel');
+    }
+    scene.part('box', p(along, depth + .03, y - floorH / 2), [width, .06, .07], frame, face.yaw);
+  }
+}
+
+/** A framed glass lobby in a stone surround under a cantilevered canopy, at the middle of the main face. */
+function entrance(scene: CampusScene, face: Edge, profile: Profile, base: number, half: number, skin: number) {
+  const frame = profile.frame ?? 'window-aluminum';
+  const p = (a: number, d: number, y: number) => move(face, a, d, y);
+  const floor = base + .12, head = base + 3.0;
+  surface(scene, [p(-half, skin + .02, floor), p(-half, skin + .02, head), p(half, skin + .02, floor), p(half, skin + .02, head)],
+    [face.nx, 0, face.nz], 'glazing-tower');
+  const leaves = Math.max(4, Math.round(half * 2 / 1.25));
+  for (let i = 0; i <= leaves; i++) {
+    scene.part('box', p(-half + 2 * half * i / leaves, skin + .06, (floor + head) / 2), [.08, head - floor, .08], frame, face.yaw);
+  }
+  for (const y of [floor + .05, base + 2.35, head - .04]) scene.part('box', p(0, skin + .06, y), [2 * half, .08, .08], frame, face.yaw);
+  block(scene, face, [-half - .4, -half], [skin, skin + .14], [base - .2, head + .1], profile.trim);
+  block(scene, face, [half, half + .4], [skin, skin + .14], [base - .2, head + .1], profile.trim);
+  block(scene, face, [-half - 1.2, half + 1.2], [skin, skin + 2.6], [head + .1, head + .42], profile.trim, { bottom: true });
+}
+
+function roofDeck(scene: CampusScene, building: Building, profile: Profile, face: Edge, cap: number) {
   const wings = building.style === 'dormitory';
+  const brick = profile.piers !== undefined;
+  const plantRoom = brick && !wings;
+  const width = plantRoom ? Math.min(16, face.length * .3) : Math.min(30, face.length * .52);
+  const depth = plantRoom ? Math.min(8.2, width * .62) : Math.min(10.3, width * .63);
+  if (width < 5.4) return;
   const inset = [depth * .67, depth + 1, depth + 5, depth + 12].find(candidate =>
     [-1, 1].every(a => [-1, 1].every(b => {
       const [x, , z] = move(face, a * width / 2, -candidate + b * depth / 2, cap);
       return pointInPolygon(x, z, building.outline);
     })));
   if (inset === undefined) return;
+  // The penthouse is laid out in a frame parallel to the main face, `inset` metres in from it.
+  const deck: Frame = { ...face, x: face.x - face.nx * inset, z: face.z - face.nz * inset };
   const box = (u: number, v: number, y: number, size: Vector, color: string) =>
-    scene.part('box', move(face, u, v - inset, y), size, color, yaw);
-  const lift = wings ? 2.75 : 1.18 + building.id % 5 * .22;
-  box(0, 0, cap + lift / 2, [width, lift, depth], wings ? profiles[building.style].wall : '#ada99b');
-  box(0, 0, cap + lift + .07, [width + .22, .18, depth + .20], 'pale-rooftop');
+    scene.part('box', move(deck, u, v, y), size, color, face.yaw);
+  const lift = plantRoom ? 3.3 : wings ? 2.75 : 1.18 + building.id % 5 * .22;
+  if (brick) {
+    block(scene, deck, [-width / 2, width / 2], [-depth / 2, depth / 2], [cap, cap + lift], profile.wall, { back: true, top: false });
+    block(scene, deck, [-width / 2 - .1, width / 2 + .1], [-depth / 2 - .1, depth / 2 + .1], [cap + lift, cap + lift + .16],
+      profile.trim, { back: true, top: 'pale-rooftop' });
+  } else {
+    box(0, 0, cap + lift / 2, [width, lift, depth], '#ada99b');
+    box(0, 0, cap + lift + .07, [width + .22, .18, depth + .20], 'pale-rooftop');
+  }
   if (wings) {
     const n = Math.max(2, Math.floor(width / 2.5));
     for (let i = 0; i < n; i++) {
       const u = width * ((i + .5) / n - .5);
       box(u, depth / 2 + .064, cap + lift * .55, [1.31, lift * .62, .14], 'glazing-green');
+    }
+  } else if (plantRoom) {
+    // Louvred plant-room vents on both long faces, and a row of condensers on the roof behind.
+    for (const side of [1, -1]) {
+      for (const u of [-.27, .27]) {
+        const v = side * (depth / 2 + .015);
+        surface(scene, [move(deck, width * u - 1.1, v, cap + .5), move(deck, width * u - 1.1, v, cap + lift - .55),
+          move(deck, width * u + 1.1, v, cap + .5), move(deck, width * u + 1.1, v, cap + lift - .55)],
+        [face.nx * side, 0, face.nz * side], 'plant-louvre', false, 1);
+      }
+    }
+    const units = Math.max(2, Math.floor(width / 2.2));
+    for (let i = 0; i < units; i++) {
+      const u = (i - (units - 1) / 2) * 1.9, v = -depth / 2 - 2.1;
+      const [x, , z] = move(deck, u, v, cap);
+      if (!pointInPolygon(x, z, building.outline)) continue;
+      box(u, v, cap + .5, [1.25, 1.0, 1.25], '#a7aba6');
+      scene.part('column', move(deck, u, v, cap + 1.03), [.92, .06, .92], '#3d4341');
     }
   }
   for (const u of [-.31, .31]) {
@@ -164,14 +327,15 @@ function roofDeck(scene: CampusScene, building: Building, face: Edge, cap: numbe
 
 export function modelCampusBuildings(scene: CampusScene) {
   for (const building of campusBuildings) {
-    if (building.style === 'grandstand' || building.id === historyHallId || building.id === concertHallId || building.id === hyedangHallId || building.id === libraryId) continue;
+    if (building.style === 'grandstand' || modelledBuildings.has(building.id)) continue;
     const ring = orderedRing(building.outline);
     const profile = profiles[building.style];
     const sides = edges(ring);
     const anchor = facadeAnchors[building.id];
-    const main = anchor ? sides.reduce((best, face) => Math.hypot(face.x - anchor[0], face.z - anchor[1]) <
-      Math.hypot(best.x - anchor[0], best.z - anchor[1]) ? face : best) : sides.reduce((best, face) =>
-        face.length * (1 + face.nz * .12) > best.length * (1 + best.nz * .12) ? face : best);
+    // The anchored frontage is the nearest face to the anchor, passing over short jogs in the outline.
+    const miss = (face: Edge) => anchor ? Math.hypot(face.x - anchor[0], face.z - anchor[1]) + Math.max(0, 8 - face.length) * 4 : 0;
+    const main = anchor ? sides.reduce((best, face) => miss(face) < miss(best) ? face : best) : sides.reduce((best, face) =>
+      face.length * (1 + face.nz * .12) > best.length * (1 + best.nz * .12) ? face : best);
     const y = campusHeight(main.x + main.nx, main.z + main.nz) - .12;
     const h = building.height;
     const floors = Math.max(1, Math.round(building.floors));
@@ -181,11 +345,51 @@ export function modelCampusBuildings(scene: CampusScene) {
     const cladding = administration ? 'beomjeong-granite' : profile.wall;
     const box = (at: Vector, size: Vector, color: string, yaw = main.yaw) => scene.part('box', at, size, color, yaw);
     scene.shell(ring, y, cap, cladding, profile.roof, administration);
+    const deep = profile.piers !== undefined;
+    const skin = deep ? .36 : .28;
+    const towers = profile.towers && floors >= 3 && main.length >= 24
+      ? [main.length * -.35, main.length * .33].map(along => ({ along, width: Math.min(4.9, main.length * .11) })) : [];
+    const lobby = deep ? Math.min(4.2, main.length * .14) : 3.2;
+    const doorway = profile.recessed && building.style !== 'humanities' && main.length >= 12;
 
     for (const face of sides) {
+      const isMain = face === main;
+      if (profile.recessed) {
+        // Skin, reveals, plinth and parapet run round every face, mitred at the corners.
+        const bays = face.length >= 2 ? Math.max(1, Math.round(face.length / profile.bay)) : 0;
+        const spacing = face.length / (bays + .28);
+        const keep: Span[] = isMain ? towers.map(({ along, width }) => [along - width / 2 - .7, along + width / 2 + .7]) : [];
+        const entry: Span[] = isMain && (doorway || building.style === 'humanities')
+          ? [[-(doorway ? lobby + .25 : 3.8), doorway ? lobby + .25 : 3.8]] : [];
+        const plinthTop = y + (deep ? Math.min(.9, floorH * .27 - .12) : .3);
+        plinth(scene, face, skin, skin + .06, plinthTop, profile.foundation);
+        for (let floor = 0; floor < floors; floor++) {
+          recessedRow(scene, face, profile, building, floor, y + floorH * floor, floorH, bays, spacing, floor ? keep : [...keep, ...entry]);
+        }
+        const coping = deep ? profile.trim : '#ddd9cb';
+        block(scene, face, [-face.length / 2, face.length / 2], [0, skin], [cap, cap + .85], deep ? profile.wall : profile.trim,
+          { back: true, top: false, mitre: face.grow });
+        block(scene, face, [-face.length / 2, face.length / 2], [-.06, skin + .07], [cap + .85, cap + .98], coping,
+          { back: true, mitre: face.grow });
+        if (!deep || !bays) continue;
+        // Brick pilasters after every few bays and on the convex corners, as on the engineering halls.
+        const piers: [Span, Mitre][] = [];
+        for (let k = profile.piers! - 1; k < bays - 1; k += profile.piers!) {
+          const along = (k + .5 - (bays - 1) / 2) * spacing;
+          if (![...keep, ...entry].some(([left, right]) => along > left - .4 && along < right + .4)) {
+            piers.push([[along - .31, along + .31], [undefined, undefined]]);
+          }
+        }
+        if (face.grow[0] > .3) piers.push([[-face.length / 2, -face.length / 2 - skin * face.grow[0] + .62], [face.grow[0], undefined]]);
+        if (face.grow[1] > .3) piers.push([[face.length / 2 + skin * face.grow[1] - .62, face.length / 2], [undefined, face.grow[1]]]);
+        for (const [span, mitre] of piers) {
+          block(scene, face, span, [skin, skin + .17], [plinthTop, cap + .85], profile.wall, { top: false, mitre });
+          block(scene, face, [span[0] - .04, span[1] + .04], [skin + .07, skin + .21], [cap + .85, cap + .98], coping, { mitre });
+        }
+        continue;
+      }
       if (face.length < 3) continue;
       if (administration && face.nx < -.6 && face.nz > .6) continue;
-      const isMain = face === main;
       const bays = Math.max(1, Math.round(face.length / profile.bay));
       const spacing = face.length / (bays + .28);
       if (building.style === 'parking') {
@@ -201,46 +405,39 @@ export function modelCampusBuildings(scene: CampusScene) {
         continue;
       }
       const portion = isMain ? 3.8 : 0;
-      const plinth = (profile.lowerFloors ?? 0) * floorH;
-      const recessed = deeplyRecessed.has(building.style) && face.length >= 5;
-      if (plinth && !recessed) box(move(face, 0, .025, y + plinth / 2), [face.length, plinth, .11], profile.foundation, face.yaw);
+      const storey = (profile.lowerFloors ?? 0) * floorH;
+      if (storey) box(move(face, 0, .025, y + storey / 2), [face.length, storey, .11], profile.foundation, face.yaw);
       box(move(face, 0, .10, y + .14), [face.length + .04, .25, .20], profile.foundation, face.yaw);
       box(move(face, 0, .11, cap + .25), [face.length + .12, .74, .23], profile.trim, face.yaw);
       box(move(face, 0, .13, cap + .67), [face.length + .16, .135, .30], '#ddd9cb', face.yaw);
       for (let floor = 0; floor < floors; floor++) {
         const level = y + floorH * (floor + .56);
-        if (recessed) {
-          recessedRow(scene, face, profile, building, floor, y + floorH * floor, floorH, bays, spacing, portion);
-          continue;
-        }
         if (profile.rows === 'ribbon') {
-          box(move(face, 0, .115, level), [Math.max(.45, face.length - .70), floorH * .49, .14], profile.glass, face.yaw);
+          // Continuous glazing between slab bands: mullions at about 1.3 m, a transom, and fins at each bay.
+          const run = Math.max(.45, face.length - .70), band = floorH * .52;
+          box(move(face, 0, .115, level), [run, band, .14], profile.glass, face.yaw);
+          box(move(face, 0, .2, level - band * .18), [run, .05, .05], 'window-frame', face.yaw);
+          box(move(face, 0, .17, y + floorH * floor + .06), [face.length + .02, .16, .3], profile.trim, face.yaw);
+          const mullions = Math.max(1, Math.round(run / 1.3));
+          for (let m = 1; m < mullions; m++) {
+            box(move(face, -run / 2 + run * m / mullions, .2, level), [.055, band, .06], 'window-frame', face.yaw);
+          }
           for (let b = 0; b < bays; b++) {
             const along = (b - (bays - 1) / 2) * spacing;
-            box(move(face, along, .20, level), [.13, floorH * .5, .14], profile.trim, face.yaw);
+            box(move(face, along, .24, level), [.13, floorH * .56, .22], profile.trim, face.yaw);
           }
           continue;
-        }
-        if (profile.rows === 'studios' && building.style !== 'engineering' && floor > 0) {
-          box(move(face, 0, .24, level - floorH * .39), [face.length + .09, .27, .58], profile.trim, face.yaw);
-          box(move(face, 0, .20, level + floorH * .34), [face.length, .12, .35], '#b4a08d', face.yaw);
         }
         for (let b = 0; b < bays; b++) {
           const along = (b - (bays - 1) / 2) * spacing;
           if (floor === 0 && Math.abs(along) < portion) continue;
           const tall = profile.rows === 'vertical';
-          const width = spacing * (tall ? .47 : building.style === 'engineering' ? .57 : profile.rows === 'studios' ? .73 : .58);
+          const width = spacing * (tall ? .47 : .58);
           const height = floorH * (tall ? .65 : .48);
           const pale = (b * 17 + floor * 13 + building.id) % 21 < 3;
           box(move(face, along, .103, level), [width + .20, height + .18, .19], '#4f514a', face.yaw);
           box(move(face, along, .198, level), [width, height, .062], pale ? 'glazing-shaded' : profile.glass, face.yaw);
           box(move(face, along, .239, level - height * .15), [width, .053, .077], '#87938c', face.yaw);
-          if (profile.rows === 'studios') {
-            box(move(face, along, .241, level), [.062, height, .078], '#737f77', face.yaw);
-            if (building.style === 'engineering') {
-              box(move(face, along, .28, level + height / 2 + .077), [width + .26, .145, .51], '#9b8879', face.yaw);
-            }
-          }
           box(move(face, along, .25, level - height / 2 - .07), [width + .22, .115, .31], profile.trim, face.yaw);
         }
         if (building.style === 'apartment') {
@@ -250,8 +447,10 @@ export function modelCampusBuildings(scene: CampusScene) {
     }
 
     if (!administration && building.style !== 'sports' && building.style !== 'parking' && building.style !== 'apartment') {
-      roofDeck(scene, building, main, cap);
+      roofDeck(scene, building, profile, main, cap);
     }
+    for (const { along, width } of towers) stairTower(scene, main, profile, along, width, y, cap, floorH, floors, skin);
+    if (doorway) entrance(scene, main, profile, y, lobby, skin);
     if (administration) {
       scene.beomjeong([main.x, y, main.z], main.yaw);
       scene.sign('단국대학교', move(main, 0, -4.30, y + 3.98), 5.8, .43, main.yaw, '#234864');
@@ -261,18 +460,6 @@ export function modelCampusBuildings(scene: CampusScene) {
         box(move(main, 0, .55, y + floorH * level), [main.length * .65, .23, .45], '#cdc5b1');
       }
       for (let j = -5; j <= 5; j++) box(move(main, j * 2, .56, y + h * .48), [.15, h * .78, .17], '#cecbb7');
-    } else if (building.style === 'engineering' || building.style === 'social' || building.style === 'dormitory') {
-      const ends = [main.length * -.35, main.length * .33];
-      for (const [i, along] of ends.entries()) {
-        const width = Math.min(4.9, main.length * .11);
-        box(move(main, along, .46, y + h * .50), [width + .56, h, 1.02], i ? profile.trim : '#b8ab94');
-        box(move(main, along, 1.00, y + h * .51), [width * .70, h * .89, .14], 'glazing-green');
-        for (let j = 1; j < floors; j++) {
-          box(move(main, along, 1.09, y + floorH * j), [width * .72, .15, .13], '#778b83');
-        }
-      }
-      box(move(main, 0, .44, y + 1.45), [8.15, 2.98, .69], 'glazing-dark');
-      box(move(main, 0, 1.47, y + 3.09), [10.6, .34, 2.73], profile.trim);
     } else if (building.style === 'sports') {
       const long = sides.reduce((best, face) => face.length > best.length ? face : best);
       const maxDepth = Math.max(...ring.map(([x, z]) => -((x - long.x) * long.nx + (z - long.z) * long.nz)));
@@ -289,7 +476,10 @@ export function modelCampusBuildings(scene: CampusScene) {
 
     if (!administration && (building.landmark || storefronts[building.id]) && building.label) {
       const label = storefronts[building.id] ?? building.label.replace(/\(.*\)/, '');
-      scene.sign(label, move(main, 0, .70, y + 3.10), Math.min(main.length * .85, Math.max(3.9, label.length * .58)), .77, main.yaw);
+      const width = Math.min(main.length * .85, Math.max(3.9, label.length * .58));
+      // Over a lobby the name stands on the canopy's front edge; elsewhere it is fixed to the wall.
+      if (doorway) scene.sign(label, move(main, 0, skin + 2.45, y + 3.86), Math.min(width, lobby * 2 + 2), .62, main.yaw);
+      else scene.sign(label, move(main, 0, .70, y + 3.10), width, .77, main.yaw);
     }
   }
 }

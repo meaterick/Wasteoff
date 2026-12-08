@@ -11,10 +11,11 @@ import { modelPeacePlaza, plantPeacePlaza } from './campusPeacePlaza';
 import { campusSurface } from './campusSurface';
 import {
   administrationFountain as fountain, bear, campusAreas, campusBenches, campusBounds, campusHeight, campusMarkers, campusOutline, campusRoutes, gate,
-  dellsam, dellsamApproachId, dellsamDeck, dellsamRouteId, onDellsamDeck, historyBase, historyForecourt, hyedangBase, hyedangCourt, hyedangForecourt,
-  libraryBase, libraryForecourt,
+  dellsam, dellsamApproachId, dellsamDeck, dellsamRouteId, onDellsamDeck, engineeringHalls, historyForecourt, hyedangCourt, hyedangForecourt,
   intersectsFootprint, onPeacePlaza, outdoorColliders, park, peaceColumns, peaceCourts, peacePlaza, pointInPolygon, stadiumArea, tower, waterfallPool, distanceToSegment, extents, type MapPoint,
 } from './campusLayout';
+import { campusModels } from './campusModels';
+import engineeringSite from './engineeringSite.json' with { type: 'json' };
 import { canvasMap } from './textures';
 
 const forestry = ['#526a39', '#52634d', '#49704d', '#66774a', '#64794d', '#6e8053'];
@@ -24,9 +25,17 @@ const brick = '#a87864';
 const paint = '#ede7d8';
 const gateBlue = '#29537a';
 const facadeMaterials: Record<string, { color: string; roughness?: number; envMapIntensity?: number; metalness?: number; opacity?: number }> = {
-  'campus-brick': { color: '#c68965' },
-  'warm-brick': { color: '#b99177' },
-  'engineering-brick': { color: '#f1e7d9', roughness: .87 },
+  // The salmon facing brick of the engineering halls (scripts/bake-campus-materials.py), paler on the dormitories.
+  'campus-brick': { color: '#ffffff', roughness: .9 },
+  'warm-brick': { color: '#f2e2d4', roughness: .9 },
+  'stone-plinth': { color: '#b5b0a5', roughness: .84 },
+  'stone-cladding': { color: '#e4dece', roughness: .84 },
+  'window-frame': { color: '#39433f', roughness: .46, envMapIntensity: .42, metalness: .42 },
+  // Daylit glass of the brick halls: grey-green with the sky in it, as in the reference photograph.
+  'glazing-hall': { color: '#62756f', roughness: .17, envMapIntensity: .9 },
+  'glazing-tower': { color: '#6c827d', roughness: .1, envMapIntensity: 1.05 },
+  spandrel: { color: '#2c3432', roughness: .5, envMapIntensity: .3 },
+  'plant-louvre': { color: '#ffffff', roughness: .62 },
   'dellsam-granite': { color: '#e4e4df', roughness: .83 },
   'dellsam-coping': { color: '#c5c4bc', roughness: .72 },
   'channel-stone': { color: '#3a3b38', roughness: .49, envMapIntensity: .31 },
@@ -113,9 +122,10 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
   const loader = new THREE.TextureLoader(assets);
   for (const [key, file, normal] of [
     ['tower', 'campus/tower-granite', false],
-    ['campus-brick', 'campus/hyedang-brick', false],
-    ['warm-brick', 'campus/hyedang-brick', false],
-    ['engineering-brick', 'campus/engineering-brick', false], ['engineering-brick', 'campus/engineering-brick-normal', true],
+    ['campus-brick', 'campus/dku-brick', false], ['campus-brick', 'campus/dku-brick-normal', true],
+    ['warm-brick', 'campus/dku-brick', false], ['warm-brick', 'campus/dku-brick-normal', true],
+    ['stone-plinth', 'campus/history-stone', false], ['stone-plinth', 'campus/history-stone-normal', true],
+    ['stone-cladding', 'campus/history-stone', false], ['stone-cladding', 'campus/history-stone-normal', true],
     ['dellsam-granite', 'campus/plaza-granite', false], ['dellsam-granite', 'campus/history-stone-normal', true],
     ['dellsam-coping', 'campus/history-stone', false], ['dellsam-coping', 'campus/history-stone-normal', true],
     ['channel-stone', 'campus/history-stone-normal', true], ['canal-water', 'campus/canal-ripple-normal', true],
@@ -139,7 +149,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
       const mat = material(key);
       if (normal) {
         mat.normalMap = texture;
-        mat.normalScale.setScalar(key === 'fountain-water' ? .19 : key === 'canal-water' ? .32 : .49);
+        mat.normalScale.setScalar(key === 'fountain-water' ? .19 : key === 'canal-water' ? .32 : key.endsWith('brick') ? .8 : .49);
       } else {
         texture.colorSpace = THREE.SRGBColorSpace;
         mat.map = texture;
@@ -164,6 +174,19 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     }
   }));
   material('standing-seam').map = seams;
+  const slats = keep(canvasMap(64, 64, ctx => {
+    // Plant-room louvres: eight blades to the metre, each with a shadowed underside.
+    ctx.fillStyle = '#8f948f';
+    ctx.fillRect(0, 0, 64, 64);
+    for (let y = 0; y < 64; y += 8) {
+      ctx.fillStyle = '#555a57';
+      ctx.fillRect(0, y, 64, 3);
+      ctx.fillStyle = '#c1c5bf';
+      ctx.fillRect(0, y + 3, 64, 1);
+    }
+  }));
+  slats.wrapS = slats.wrapT = THREE.RepeatWrapping;
+  material('plant-louvre').map = slats;
   const shapes: Record<CampusPart, THREE.BufferGeometry> = {
     box: keep(new THREE.BoxGeometry(1, 1, 1)),
     tree: keep(new THREE.SphereGeometry(1, 10, 7)),
@@ -364,6 +387,12 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     }
   }
 
+  for (const hall of engineeringHalls) {
+    // Concrete-paver walks around the classroom bar and the head block, cut back from the Dellsam deck.
+    for (const [u0, u1, v0, v1] of [[-3, 84.2, -3.2, 19.2], [-3, 21.6, 19.2, 53.8]]) {
+      cover([[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => hall.frame.point(u, v)), -.07, 'sidewalk-pavers', true);
+    }
+  }
   const routes = campusRoutes.filter(line => line.id !== dellsamRouteId);
   for (const line of routes) {
     let course = line.points;
@@ -477,27 +506,33 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
       });
     },
   });
-  loadCampusModel('campus/dankook-history', asset => {
-    asset.name = 'DanKook History Museum and Concert Hall';
-    const [x, z] = historyForecourt.point(0, 0);
-    asset.position.set(x, historyBase, z);
-    asset.rotation.y = historyForecourt.yaw;
-    district.add(asset);
-  });
-  loadCampusModel('campus/hyedang', asset => {
-    asset.name = 'Hyedang Hall and entry terrace';
-    const [x, z] = hyedangForecourt.point(0, 0);
-    asset.position.set(x, hyedangBase, z);
-    asset.rotation.y = hyedangForecourt.yaw;
-    district.add(asset);
-  });
-  loadCampusModel('campus/library', asset => {
-    asset.name = 'Toegye Memorial Central Library';
-    const [x, z] = libraryForecourt.point(0, 0);
-    asset.position.set(x, libraryBase, z);
-    asset.rotation.y = libraryForecourt.yaw;
-    district.add(asset);
-  });
+  for (const model of campusModels) {
+    loadCampusModel(model.file, asset => {
+      for (const placement of model.placements) {
+        // Named nodes and repeated placements share the loaded geometry, materials and textures.
+        const found = placement.node ? asset.getObjectByName(placement.node) : asset;
+        if (!found) {
+          console.error(`캠퍼스 모델 ${model.file}에 ${placement.node} 노드가 없어요.`);
+          continue;
+        }
+        const part = placement.node || model.placements.length > 1 ? found.clone() : found;
+        part.name = placement.name;
+        part.position.set(...placement.at);
+        part.rotation.set(0, placement.yaw, 0);
+        district.add(part);
+      }
+    });
+  }
+  for (const hall of engineeringHalls) {
+    // Name plates above the Dellsam-side entrance and the south lobby of the glazed joint.
+    const [u, v] = engineeringSite.plan.entrances.northEast;
+    const [jointU, jointV] = engineeringSite.plan.entrances.jointSouth;
+    const [ux, uz] = engineeringSite.axis;
+    const [ex, ez] = hall.frame.point(u + .07, v);
+    sign(hall.label, [ex, hall.datum + 4.05, ez], 3.3, .62, Math.atan2(ux, uz), '#2f3836');
+    const [jx, jz] = hall.frame.point(jointU, jointV - 2.0);
+    sign(hall.label, [jx, hall.datum + 3.75, jz], 2.6, .44, Math.atan2(uz, -ux), '#2f3836');
+  }
 
   // The actual approach has an open intersection and a freestanding split granite tower.
   const towerY = campusHeight(tower.x, tower.z);

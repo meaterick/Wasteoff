@@ -9,6 +9,16 @@ import {
   onPeacePlaza, peaceColumns, peaceCourts, peaceGardens, peacePlaza, peaceWall, surveyElevation, tower, waterfallPool,
 } from '../src/market/campusLayout.ts';
 import { canStand, homePose, room, walk } from '../src/market/layout.ts';
+import { engineeringHalls, engineeringHeight } from '../src/market/campusLayout.ts';
+import { modelCampusBuildings } from '../src/market/campusArchitecture.ts';
+import { campusModels, modelledBuildings } from '../src/market/campusModels.ts';
+import engineeringSite from '../src/market/engineeringSite.json' with { type: 'json' };
+
+const glbJson = file => {
+  const glb = readFileSync(new URL(`../public/models/${file}.glb`, import.meta.url));
+  return JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12)));
+};
+const readJson = file => JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
 
 test('the experiment remains the original house and mart, independently of the tour', () => {
   let position = { x: homePose.x, z: homePose.z };
@@ -158,4 +168,89 @@ test('Hyedang forecourt connects to both modeled flights and keeps the railings 
   const entrance = (hyedangPodium.left + hyedangPodium.right) / 2;
   assert.equal(canWalkCampus(...point(entrance, hyedangPodium.front + 1)), true);
   assert.equal(canWalkCampus(...point(entrance, hyedangPodium.front)), false);
+});
+
+test('the three engineering halls take the measured plan and open onto ground at their floor levels', () => {
+  assert.deepEqual(engineeringHalls.map(hall => hall.label), ['제1공학관', '제2공학관', '제3공학관']);
+  assert.equal(engineeringHeight, 20.4);
+  const outward = { northEast: [2, 0], jointSouth: [0, -2], jointNorth: [0, 2], head: [2, 0], southWest: [-2, 0] };
+  for (const hall of engineeringHalls) {
+    const building = campusBuildings.find(item => item.id === hall.id);
+    assert.equal(building.outline, hall.outline, `${hall.label} uses the remeasured outline`);
+    assert.equal(building.height, engineeringHeight);
+    assert.ok(modelledBuildings.has(hall.id));
+    assert.equal(canWalkCampus(...hall.frame.point(40, 8)), false, `${hall.label} classroom bar is solid`);
+    assert.equal(canWalkCampus(...hall.frame.point(9, 35)), false, `${hall.label} head block is solid`);
+    for (const [name, [u, v]] of Object.entries(engineeringSite.plan.entrances)) {
+      const [x, z] = hall.frame.point(u + outward[name][0], v + outward[name][1]);
+      const floor = name === 'head' ? hall.headDatum : hall.datum;
+      assert.equal(canWalkCampus(x, z), true, `${hall.label} ${name} door is reachable`);
+      assert.ok(Math.abs(campusHeight(x, z) - floor) < .4, `${hall.label} ${name} door meets the ground`);
+    }
+  }
+});
+
+test('every registered campus model has a build entry and the named nodes it is placed by', () => {
+  const manifest = readJson('scripts/campus-models.json');
+  for (const model of manifest.models) assert.ok(readFileSync(new URL(`../${model.script}`, import.meta.url)).length, model.script);
+  for (const model of campusModels) {
+    const entry = manifest.models.find(item => item.output === `public/models/${model.file}.glb`);
+    assert.ok(entry, `${model.file} is built by scripts/campus-models.json`);
+    const nodes = new Set(glbJson(model.file).nodes.map(node => node.name));
+    for (const placement of model.placements) {
+      assert.ok(Number.isFinite(placement.yaw) && placement.at.every(Number.isFinite), placement.name);
+      if (placement.node) {
+        assert.ok(nodes.has(placement.node), `${model.file} has ${placement.node}`);
+        assert.ok(entry.keepNames && entry.nodes.includes(placement.node), `${placement.node} survives gltfpack`);
+      }
+    }
+    for (const id of model.replaces) assert.ok(campusBuildings.some(building => building.id === id), `${model.file} replaces ${id}`);
+  }
+});
+
+test('the procedural halls are finite, detailed, and leave the modelled buildings to their models', () => {
+  const triangles = new Map();
+  const points = [];
+  const count = (finish, n) => triangles.set(finish, (triangles.get(finish) ?? 0) + n);
+  modelCampusBuildings({
+    part(shape, at, size, color) {
+      assert.ok([...at, ...size].every(Number.isFinite), `${shape} ${color}`);
+      count(color, 12);
+      points.push(at);
+    },
+    shell(outline, base, roof) { assert.ok(roof > base); },
+    mesh(vertices, indices, finish) {
+      assert.ok(vertices.every(Number.isFinite), finish);
+      assert.ok(indices.every(index => index * 3 < vertices.length), finish);
+      count(finish, indices.length / 3);
+      for (let i = 0; i < vertices.length; i += 3) points.push([vertices[i], vertices[i + 1], vertices[i + 2]]);
+    },
+    beomjeong() {},
+    sign() {},
+  });
+  for (const finish of ['campus-brick', 'warm-brick', 'stone-plinth', 'stone-cladding', 'glazing-hall', 'glazing-tower', 'plant-louvre', 'window-frame']) {
+    assert.ok(triangles.get(finish) > 0, `${finish} is used`);
+  }
+  for (const hall of engineeringHalls) {
+    const inside = points.filter(([x, , z]) => {
+      const [u, v] = hall.frame.project(x, z);
+      return u > 2 && u < 78 && v > 2 && v < 14.5;
+    });
+    assert.equal(inside.length, 0, `${hall.label} is not generated procedurally`);
+  }
+  const total = [...triangles.values()].reduce((sum, n) => sum + n, 0);
+  assert.ok(total < 1_600_000, `procedural buildings stay within budget (${total} triangles)`);
+});
+
+test('campus shots are uniquely named views the preview can frame', () => {
+  const { shots } = readJson('scripts/campus-shots.json');
+  const names = new Set();
+  for (const shot of shots) {
+    assert.match(shot.name, /^[a-z0-9-]+$/);
+    assert.ok(!names.has(shot.name), `${shot.name} is unique`);
+    names.add(shot.name);
+    const kinds = [shot.tour, shot.stop, shot.position && shot.focus, shot.at].filter(Boolean);
+    assert.equal(kinds.length, 1, `${shot.name} has exactly one kind of view`);
+    if (shot.at) assert.equal(canWalkCampus(...shot.at), true, `${shot.name} stands on walkable ground`);
+  }
 });

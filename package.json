@@ -12,6 +12,8 @@
     "preview": "vite preview",
     "test": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning --test tests/*.test.mjs",
     "simulate": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/simulate.ts",
+    "campus:models": "node scripts/build-campus-models.mjs",
+    "campus:shots": "node scripts/campus-shots.mjs",
     "tunnel": "cloudflared tunnel --url http://127.0.0.1:8787",
     "cf:dev": "npm run build && wrangler dev",
     "cf:deploy": "npm run build && wrangler deploy"
