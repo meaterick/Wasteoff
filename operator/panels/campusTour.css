@@ -1,0 +1,190 @@
+.campus-tour { display: grid; gap: 14px; min-width: 0; }
+.campus-tour-viewport {
+  position: relative;
+  height: clamp(430px, 70vh, 760px);
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 19px;
+  background: #b7d5e6;
+  border: 1px solid var(--border);
+}
+.campus-tour-viewport:fullscreen { height: 100%; border: 0; border-radius: 0; }
+.campus-tour-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.campus-tour-canvas:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
+.campus-tour-viewport[data-mode='aerial'] .campus-tour-canvas { cursor: grab; }
+.campus-tour-viewport[data-mode='aerial'] .campus-tour-canvas:active { cursor: grabbing; }
+.campus-tour-viewport[data-mode='ground'] .campus-tour-canvas { cursor: crosshair; }
+.campus-tour-tools { position: absolute; z-index: 2; left: 14px; top: 14px; display: flex; align-items: center; gap: 6px; }
+.campus-tour-modes {
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  background: #142631e8;
+  border: 1px solid #ffffff3d;
+  border-radius: 12px;
+}
+.campus-tour-modes button, .campus-tour-icon, .campus-tour-pad button {
+  display: inline-flex;
+  gap: 6px;
+  justify-content: center;
+  align-items: center;
+  min-height: 37px;
+  border: 0;
+  color: #f8faf9;
+  background: transparent;
+  font: inherit;
+  font-size: .78rem;
+  font-weight: 650;
+  padding: 0 10px;
+  border-radius: 8px;
+}
+.campus-tour-modes button:hover { background: #ffffff22; }
+.campus-tour-modes button[aria-pressed='true'] { background: #edf6f8; color: #193240; }
+.campus-tour-icon, .campus-tour-pad button {
+  min-width: 39px;
+  background: #142631e8;
+  border: 1px solid #ffffff3d;
+}
+.campus-tour-icon:hover, .campus-tour-pad button:hover, .campus-tour-pad button:active { background: #38505b; }
+.campus-tour-icon[aria-pressed='true'], .campus-tour-icon[aria-expanded='true'] { background: #edf6f8; color: #193240; }
+.campus-tour-icon:disabled { opacity: .45; cursor: default; }
+.campus-tour-pins { position: absolute; z-index: 1; inset: 0; pointer-events: none; }
+.campus-tour-pins button {
+  position: absolute;
+  translate: -50% -100%;
+  pointer-events: auto;
+  white-space: nowrap;
+  border: 1px solid #c6e4f274;
+  border-radius: 20px;
+  background: #162d39ed;
+  color: #f8faef;
+  font: inherit;
+  font-size: .73rem;
+  font-weight: 690;
+  line-height: 1.35;
+  padding: 4px 9px;
+  box-shadow: 0 1px 5px #20262155;
+}
+.campus-tour-pins button::after {
+  position: absolute;
+  content: '';
+  left: 50%;
+  top: 100%;
+  height: 6px;
+  width: 1px;
+  background: #f3f7e6c2;
+}
+.campus-tour-pins button:is(:hover, :focus-visible) { color: #08293c; background: #f0f8f9; z-index: 2; }
+.campus-tour-caption {
+  position: absolute;
+  left: 15px;
+  bottom: 15px;
+  display: grid;
+  gap: 3px;
+  max-width: calc(100% - 30px);
+  padding: 10px 14px;
+  border-radius: 11px;
+  background: #101f2bd9;
+  color: #f5f9fb;
+  pointer-events: none;
+}
+.campus-tour-caption strong { font-size: .98rem; font-weight: 750; }
+.campus-tour-caption span { font-size: .76rem; color: #d4e1e6; }
+.campus-tour-pad {
+  position: absolute;
+  right: 14px;
+  bottom: 15px;
+  display: grid;
+  grid-template-columns: repeat(3, 39px);
+  gap: 4px;
+}
+.campus-tour-pad button { touch-action: none; }
+.campus-tour-pad [data-direction='forward'] { grid-column: 2; }
+.campus-tour-pad [data-direction='left'] { grid-column: 1; }
+.campus-tour-stops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px 13px;
+}
+.campus-tour-stops h2 { display: flex; align-items: center; gap: 7px; font-size: .9rem; font-weight: 700; }
+.campus-tour-stops > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.campus-tour-stops button, .campus-tour-stops select {
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 7px 9px;
+  font: inherit;
+  font-size: .78rem;
+}
+.campus-tour-stops button:hover, .campus-tour-stops button[aria-pressed='true'] {
+  color: var(--on-primary-container);
+  background: var(--primary-container);
+  border-color: var(--primary-container);
+}
+.campus-tour-sources { color: var(--text-2); font-size: .75rem; }
+.campus-tour-sources a { text-decoration: underline; text-underline-offset: 2px; }
+.campus-tour-error { position: absolute; inset: 0; display: grid; place-items: center; background: var(--surface); color: var(--text); padding: 24px; }
+.campus-tour-loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: max-content;
+  max-width: calc(100% - 30px);
+  border-radius: 10px;
+  padding: 10px 15px;
+  background: #142631e8;
+  color: #f5f9fb;
+  font-size: .86rem;
+  pointer-events: none;
+}
+.campus-map {
+  position: absolute;
+  z-index: 1;
+  top: 14px;
+  right: 14px;
+  width: 132px;
+  overflow: hidden;
+  background: #1a2a36e8;
+  color: #f8faf9;
+  border: 1px solid #ffffff44;
+  border-radius: 11px;
+}
+.campus-map--overview { width: clamp(155px, 18%, 194px); }
+.campus-map-toggle {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  width: 100%;
+  min-height: 34px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  font-size: .72rem;
+  font-weight: 700;
+}
+.campus-map-toggle:hover, .campus-map-toggle:focus-visible { background: #ffffff18; }
+.campus-map canvas { display: block; width: 100%; height: 106px; }
+.campus-map--overview canvas { height: clamp(132px, 27vh, 205px); }
+.campus-map-credit { display: block; padding: 2px 7px 3px; color: #cee0e1; background: #192734; text-align: right; font-size: .61rem; }
+@media (max-width: 700px) {
+  .campus-tour-viewport { height: clamp(410px, 66vh, 620px); }
+  .campus-tour-tools { top: 8px; left: 8px; right: 8px; gap: 4px; flex-wrap: wrap; }
+  .campus-tour-modes { padding: 3px; }
+  .campus-tour-modes button { padding: 0 7px; white-space: nowrap; font-size: .72rem; }
+  .campus-tour-modes button svg { display: none; }
+  .campus-tour-icon { min-width: 34px; padding: 0 8px; }
+  .campus-tour-pins button { font-size: .67rem; padding: 3px 8px; }
+  .campus-map { top: 60px; right: 8px; width: 113px; }
+  .campus-map--overview { width: 156px; }
+  .campus-map--overview canvas { height: 155px; }
+  .campus-tour-caption { bottom: 8px; left: 8px; }
+  .campus-tour-viewport[data-mode='ground'] .campus-tour-caption { max-width: calc(100% - 141px); }
+  .campus-tour-pad { bottom: 8px; right: 8px; }
+}

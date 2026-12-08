@@ -78,8 +78,9 @@ export function syncSchedules(store: Store, now = Date.now()) {
           startExperiment(store, target.id, 'schedule');
           changed.push(target.id);
         }
-        if (now >= Date.parse(schedule.end_at) && loadExperiment(store, target.id).status === 'running') {
-          endExperiment(store, target.id, '예약한 종료 시각', 'schedule');
+        const endAt = Date.parse(schedule.end_at);
+        if (now >= endAt && loadExperiment(store, target.id).status === 'running') {
+          endExperiment(store, target.id, '예약한 종료 시각', 'schedule', endAt);
           changed.push(target.id);
         }
         if (schedule.last_error) store.run('UPDATE schedules SET last_error = NULL WHERE experiment_id = ?', schedule.experiment_id);

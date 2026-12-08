@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react';
 import { ArrowLeft, ReceiptText, X } from 'lucide-react';
-import { pointsText, rateText, won } from '../shared/pricing.ts';
+import { checkoutTotals, pointsText, rateText, won } from '../shared/pricing.ts';
 import labels from './assets/package-labels.webp';
 import { shortDate, type Lot, type Product, type Receipt } from './api';
 
@@ -44,16 +44,20 @@ export function Dialog({ title, detail, onClose, children, wide = false, back }:
   );
 }
 
-/** 할인과 적립은 같은 모양의 칩으로 표시해 두 정책의 시각적 강도를 맞춥니다. */
-export function incentiveText(lot: Pick<Lot, 'discountRate' | 'pointRate'>) {
-  if (lot.discountRate > 0) return `임박 할인 ${rateText(lot.discountRate)}`;
-  if (lot.pointRate > 0) return `임박 적립 ${rateText(lot.pointRate)}`;
-  return '';
+type IncentiveLot = Pick<Lot, 'discountRate' | 'pointRate' | 'unitPrice'>;
+
+export function incentiveText(lot: IncentiveLot) {
+  if (lot.discountRate > 0) return `할인 ${rateText(lot.discountRate)}`;
+  if (lot.pointRate <= 0) return '';
+  // 상품 1개를 포인트 사용 없이 결제할 때의 예상 적립입니다.
+  const { pointsEarnedRaw } = checkoutTotals([{ ...lot, listPrice: lot.unitPrice, quantity: 1 }], 0);
+  return `적립 ${rateText(lot.pointRate)} · 예상 +${pointsText(pointsEarnedRaw)}`;
 }
 
-export function IncentiveChip({ lot }: { lot: Pick<Lot, 'discountRate' | 'pointRate'> }) {
+/** 할인과 적립은 같은 모양의 칩으로 표시합니다. */
+export function IncentiveChip({ lot }: { lot: IncentiveLot }) {
   const text = incentiveText(lot);
-  return text ? <span className="chip chip--primary chip--small">{text}</span> : null;
+  return text ? <span className="chip chip--primary chip--small">임박 {text}</span> : null;
 }
 
 export function expiryText(lot: Pick<Lot, 'remainingDays' | 'expiryDate'>, long: boolean) {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Box, Camera, Menu, Play, ChevronRight, Coins, Crosshair, Hand, Keyboard, Maximize, Minimize, Mouse, ShoppingBasket, Store as StoreIcon, UserRound, Wallet,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Box, Camera, Menu, Play, Coins, Crosshair, Hand, Keyboard, Maximize, Minimize, Mouse, Plus, Settings2, ShoppingBasket, Store as StoreIcon, UserRound, Wallet,
 } from 'lucide-react';
 import type { Destination, Item } from './catalog';
 import type { Pose } from './market/layout';
@@ -10,6 +10,8 @@ import type { OtherShopper, Target } from './market/world';
 import { Minimap } from './Minimap';
 
 export type Hud = { budget: string; points: string; cartCount: number; cartTotal: string; countdown?: string };
+
+export type ShelfChoice = { price: string; expiry?: string; benefit?: string };
 
 export type Navigation = { destination: Destination; sequence: number };
 type Props = {
@@ -25,6 +27,8 @@ type Props = {
   carrying: boolean;
   clock: string;
   paused: boolean;
+  overlayOpen: boolean;
+  onShopShortcut: (sheet: 'cart' | 'go') => void;
   navigation?: Navigation;
   hud: Hud;
   /** 참가자 화면 전체를 3D 매장으로 쓰고, 정보는 위에 띄웁니다. */
@@ -34,9 +38,11 @@ type Props = {
   /** 오늘 아직 마트에 안 들어옴: 집에서 시작하고, 걸어서 마트 문을 지나면 onEnterStore */
   outside?: boolean;
   onEnterStore?: () => void;
+  onQuickEnter: () => void;
+  busy: boolean;
   /** 상품을 바로 집기와, 조준한 상품의 앞쪽·뒤쪽 설명(유통기한·가격) */
   onPick?: (sku: string, where: 'front' | 'back') => void;
-  describe?: (sku: string) => { front?: string; back?: string };
+  describe?: (sku: string) => { front?: ShelfChoice; back?: ShelfChoice };
 };
 const pad = [
   { id: 'forward', label: '앞으로 이동', Icon: ArrowUp },
@@ -45,7 +51,7 @@ const pad = [
   { id: 'right', label: '오른쪽으로 이동', Icon: ArrowRight },
 ] as const;
 
-export default function WalkStage({ items, tags, others, onPose, storeName, mode, onMode, onInspect, inventory, carrying, clock, paused, navigation, hud, immersive = false, menuExtra, outside = false, onEnterStore, onPick, describe }: Props) {
+export default function WalkStage({ items, tags, others, onPose, storeName, mode, onMode, onInspect, inventory, carrying, clock, paused, overlayOpen, onShopShortcut, navigation, hud, immersive = false, menuExtra, outside = false, onEnterStore, onQuickEnter, busy, onPick, describe }: Props) {
   const [menu, setMenu] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
@@ -179,31 +185,48 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
   useEffect(() => { world.current?.setTags(tags); }, [tags]);
   useEffect(() => { world.current?.setOthers(others); }, [others]);
   useEffect(() => { world.current?.setInventory(inventory, carrying, hud.cartCount); }, [inventory, carrying, hud.cartCount]);
-  useEffect(() => { world.current?.setPaused(paused || help); }, [paused, help]);
+  const overlay = paused || overlayOpen || menu || help;
+  useEffect(() => { world.current?.setPaused(overlay); }, [overlay]);
+  useEffect(() => {
+    if (outside || overlay) return;
+    function handleShortcut(event: KeyboardEvent) {
+      if (document.pointerLockElement !== canvas.current) return;
+      if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.code !== 'KeyB' && event.code !== 'KeyM') return;
+      event.preventDefault();
+      onShopShortcut(event.code === 'KeyB' ? 'cart' : 'go');
+    }
+    addEventListener('keydown', handleShortcut);
+    return () => removeEventListener('keydown', handleShortcut);
+  }, [outside, overlay, onShopShortcut]);
+  useEffect(() => {
+    if (overlayOpen) { setMenu(false); setHelp(false); }
+  }, [overlayOpen]);
   useEffect(() => {
     if (navigation) world.current?.go(navigation.destination);
   }, [navigation]);
 
   // 상품과 계산대만 안내합니다(진열대 전체는 집을 게 없어 표시하지 않음).
-  const targetName = aimLabel(aim, items);
+  const targetName = overlay || (gameMenu && !locked) || outside ? '' : aimLabel(aim, items);
+  const choices = aim?.type === 'item' && targetName ? describe?.(aim.sku) : undefined;
   function press(direction: Movement, held: boolean) {
     world.current?.move(direction, held);
   }
 
   return (
-    <div className={'walk-stage' + (fullscreen ? ' walk-stage--game' : '') + (immersive ? ' walk-stage--immersive' : '') + (touch.padSide === 'right' ? ' pad-right' : '')} ref={viewport} data-camera={mode}>
+    <div className={'walk-stage' + (fullscreen ? ' walk-stage--game' : '') + (immersive ? ' walk-stage--immersive' : '') + (touch.padSide === 'right' ? ' pad-right' : '') + (touchDevice ? ' touch-play' : '')} ref={viewport} data-camera={mode}>
       <canvas className="walk-canvas" tabIndex={failed ? -1 : 0} ref={canvas} hidden={failed}
-        aria-label="3D 매장. 매장을 선택한 뒤 WASD로 이동하고 E로 상호작용하세요." />
+        aria-label={touchDevice ? "3D 매장. 조이스틱으로 이동하고 화면을 밀어 둘러보세요." : "3D 매장. WASD로 이동하고 E로 상호작용하세요."} />
       {immersive && !failed && (!gameMenu || paused) && <div className="imm-menu-wrap">
         <button type="button" className="imm-icon" aria-label="메뉴" aria-expanded={menu} onClick={() => setMenu(!menu)}><Menu /></button>
-        {menu && <div className="imm-menu-pop" role="menu" onClick={() => setMenu(false)}>
-          <button type="button" role="menuitem" onClick={() => onMode(mode === 'first' ? 'third' : 'first')}>{mode === 'first' ? <UserRound size={16} /> : <Camera size={16} />} {mode === 'first' ? '3인칭으로 보기' : '1인칭으로 보기'}</button>
-          <button type="button" role="menuitem" onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize size={16} /> : <Maximize size={16} />} {fullscreen ? '전체 화면 끝내기' : '전체 화면'}</button>
+        {menu && <div className="imm-menu-pop" role="group" aria-label="매장 설정" onClick={() => setMenu(false)}>
+          <button type="button" onClick={() => onMode(mode === 'first' ? 'third' : 'first')}>{mode === 'first' ? <UserRound size={16} /> : <Camera size={16} />} {mode === 'first' ? '3인칭으로 보기' : '1인칭으로 보기'}</button>
+          <button type="button" onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize size={16} /> : <Maximize size={16} />} {fullscreen ? '전체 화면 끝내기' : '전체 화면'}</button>
           <label className="imm-menu-row" onClick={event => event.stopPropagation()}><Box size={16} /> 그래픽
             <select value={quality} onChange={event => setQuality(event.target.value as Quality)}>
               <option value="high">높음</option><option value="medium">보통</option><option value="low">낮음</option>
             </select></label>
-          <button type="button" role="menuitem" onClick={() => setHelp(true)}><Hand size={16} /> 조작법</button>
+          <button type="button" onClick={() => setHelp(true)}><Hand size={16} /> 조작법</button>
           {touchDevice && <div className="imm-touch" onClick={event => event.stopPropagation()}>
             <strong>터치 조작</strong>
             <label className="imm-menu-row">감도
@@ -236,11 +259,11 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
         <div className="scene-unavailable" role="status">
           <Box size={32} aria-hidden="true" />
           <strong>3D 화면을 열 수 없어요</strong>
-          <span>매장 안내에서 진열대를 열어 장보기를 계속할 수 있어요.</span>
+          <span>다시 불러오려면 페이지를 새로고침해 주세요.</span>
         </div>
       ) : (
         <>
-          <span className={'reticle' + (aim ? ' reticle--active' : '')} aria-hidden="true" />
+          <span className={'reticle' + (aim ? ' reticle--active' : '')} aria-hidden="true" hidden={overlay || (gameMenu && !locked)} />
           {!immersive && <div className="hud-map"><Minimap pose={readPose} size={fullscreen ? 184 : 132} /></div>}
           {fullscreen && !immersive && <>
             {!immersive && <div className="hud-top"><strong>{storeName}</strong><span>{clock}</span>{hud.countdown && <span className="hud-countdown">{hud.countdown}</span>}</div>}
@@ -252,18 +275,33 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
           </>}
           {!gameMenu && !locked && mode === 'first' && !help && !paused && <button type="button" className="play-hint" onClick={() => void world.current?.lock()}>
             <Mouse size={16} aria-hidden="true" /> 클릭해서 매장 둘러보기 <small>WASD 이동 · Shift 달리기 · E 집기 · Esc 해제</small></button>}
-          {!!targetName && (aim?.type === 'item' && describe ? (() => {
-            const info = describe(aim.sku);
-            return <div className="aim-pick" role="group" aria-label={`${targetName} 집기`}>
-              <strong>{targetName}</strong>
-              {info.front ? <button type="button" onClick={() => world.current?.interact('front')}><kbd>E</kbd> 앞쪽에서 집기 <small>{info.front}</small></button>
-                : <span className="aim-pick-empty">다 팔렸어요</span>}
-              {info.back && <button type="button" onClick={() => world.current?.interact('back')}><kbd>Q</kbd> 뒤쪽에서 집기 <small>{info.back}</small></button>}
-            </div>;
-          })() : <button className="aim-action" type="button" onClick={() => world.current?.interact()}>
-            <kbd>E</kbd> {targetName} <ChevronRight size={15} aria-hidden="true" />
-          </button>)}
-          {touchDevice ? <Joystick onMove={(x, y) => world.current?.setStick(x, y)} side={touch.padSide} />
+          {targetName && choices && <div className="aim-pick" role="group" aria-label={`${targetName} 담기`}>
+            <strong className="aim-product">{targetName}</strong>
+            {choices.front ? (
+              <div className="aim-options">
+                {(['front', 'back'] as const).map(side => {
+                  const choice = choices[side];
+                  if (!choice) return null;
+                  return (
+                    <button key={side} type="button" className="aim-option" disabled={busy} onClick={() => world.current?.interact(side)}>
+                      <span className="aim-option-title">{side === 'front' ? '앞쪽에서 담기' : '뒤쪽에서 담기'}
+                        {touchDevice ? <Plus size={15} aria-hidden="true" /> : <kbd aria-hidden="true">{side === 'front' ? 'E' : 'Q'}</kbd>}
+                      </span>
+                      <strong className="tabular">{choice.price}</strong>
+                      {(choice.expiry || choice.benefit) && <span className="aim-option-meta">
+                        {choice.expiry && <small>{choice.expiry}</small>}
+                        {choice.benefit && <span className="aim-benefit">{choice.benefit}</span>}
+                      </span>}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : <span className="aim-pick-empty">품절</span>}
+          </div>}
+          {targetName && aim?.type === 'area' && <button className="aim-action" type="button" onClick={() => world.current?.interact()}>
+            {!touchDevice && <kbd aria-hidden="true">E</kbd>} 계산대 열기 <ArrowRight size={15} aria-hidden="true" />
+          </button>}
+          {touchDevice ? (!overlay && <Joystick onMove={(x, y) => world.current?.setStick(x, y)} side={touch.padSide} />)
             : <div className="movement-pad" role="group" aria-label="매장 이동">
             {pad.map(({ id, label, Icon }) => (
               <button key={id} type="button" className={'move-' + id} aria-label={label}
@@ -297,34 +335,43 @@ export default function WalkStage({ items, tags, others, onPose, storeName, mode
               <button type="button" aria-expanded={help} onClick={() => setHelp(!help)}><Hand size={15} /> 조작</button>
             </div>
           </div>}
-          {gameMenu && !locked && !paused && !help && <div className="imm-pause" onClick={event => { if (event.target === event.currentTarget) resume(); }}>
-            <div className="imm-pause-card" role="dialog" aria-modal="true" aria-labelledby="pause-title">
-              <h2 id="pause-title">{started ? '일시정지' : outside ? '오늘의 장보기' : storeName}</h2>
-              <p className="imm-pause-sub">{started ? 'Esc로 메뉴를 열었어요. 계속하면 다시 마우스로 둘러봐요.'
-                : outside ? '집에서 출발해 길 건너 마트로 걸어가요. WASD 이동 · 마우스 시선 · Esc 메뉴' : 'WASD 이동 · 마우스 시선 · E 또는 클릭으로 집기 · Esc 메뉴'}</p>
-              <button type="button" className="imm-pause-primary" autoFocus onClick={resume}><Play size={18} /> {started ? '계속하기' : outside ? '집에서 출발하기' : '매장 둘러보기 시작'}</button>
+          {gameMenu && !locked && !overlay && <div className="imm-pause" onClick={event => { if (event.target === event.currentTarget) resume(); }}>
+            <div className="imm-pause-card" role="region" aria-labelledby="pause-title">
+              <h2 id="pause-title">{started ? '장보기 일시정지' : outside ? '오늘의 장보기' : storeName}</h2>
+              <p className="imm-pause-sub">{started ? '계속하면 다시 마우스로 둘러볼 수 있어요.'
+                : outside ? '집에서 출발해 길 건너 마트로 걸어가요. WASD 이동 · 마우스 시선 · Esc 메뉴' : 'WASD 이동 · 마우스 시선 · E/Q 담기 · B 장바구니 · M 이동 · Esc 메뉴'}</p>
+              <button type="button" className="imm-pause-primary" onClick={resume}><Play size={18} /> {started ? '계속하기' : outside ? '집에서 출발하기' : '매장 둘러보기 시작'}</button>
+              {outside && <button type="button" className="imm-pause-quick" disabled={busy} onClick={onQuickEnter}>마트로 바로 가기 <ArrowRight size={16} aria-hidden="true" /></button>}
               {lockError && <p className="imm-pause-note" role="status">브라우저가 잠시 막았어요. 1초 뒤 다시 눌러 주세요.</p>}
-              <div className="imm-pause-list">
-                <button type="button" onClick={() => onMode(mode === 'first' ? 'third' : 'first')}>{mode === 'first' ? <UserRound size={16} /> : <Camera size={16} />} {mode === 'first' ? '3인칭으로 보기' : '1인칭으로 보기'}</button>
-                <button type="button" onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize size={16} /> : <Maximize size={16} />} {fullscreen ? '전체 화면 끝내기' : '전체 화면'}</button>
-                <label className="imm-menu-row"><Box size={16} /> 그래픽
-                  <select value={quality} onChange={event => setQuality(event.target.value as Quality)}>
-                    <option value="high">높음</option><option value="medium">보통</option><option value="low">낮음</option>
-                  </select></label>
-                <label className="imm-menu-row"><Mouse size={16} /> 마우스 감도
-                  <input type="range" min={.4} max={2.5} step={.1} value={sensitivity} onChange={event => setSensitivity(Number(event.target.value))} aria-valuetext={`${sensitivity.toFixed(1)}배`} />
-                  <output className="tabular">{sensitivity.toFixed(1)}</output></label>
-                <button type="button" onClick={() => setHelp(true)}><Hand size={16} /> 조작법</button>
-                {menuExtra}
-              </div>
+              <details className="imm-pause-settings">
+                <summary><Settings2 size={17} aria-hidden="true" /> 설정 및 메뉴</summary>
+                <div className="imm-pause-list">
+                  <button type="button" onClick={() => onMode(mode === 'first' ? 'third' : 'first')}>{mode === 'first' ? <UserRound size={16} /> : <Camera size={16} />} {mode === 'first' ? '3인칭으로 보기' : '1인칭으로 보기'}</button>
+                  <button type="button" onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize size={16} /> : <Maximize size={16} />} {fullscreen ? '전체 화면 끝내기' : '전체 화면'}</button>
+                  <label className="imm-menu-row"><Box size={16} /> 그래픽
+                    <select value={quality} onChange={event => setQuality(event.target.value as Quality)}>
+                      <option value="high">높음</option><option value="medium">보통</option><option value="low">낮음</option>
+                    </select></label>
+                  <label className="imm-menu-row"><Mouse size={16} /> 마우스 감도
+                    <input type="range" min={.4} max={2.5} step={.1} value={sensitivity} onChange={event => setSensitivity(Number(event.target.value))} aria-valuetext={`${sensitivity.toFixed(1)}배`} />
+                    <output className="tabular">{sensitivity.toFixed(1)}</output></label>
+                  <button type="button" onClick={() => setHelp(true)}><Hand size={16} /> 조작법</button>
+                  {menuExtra}
+                </div>
+              </details>
             </div>
           </div>}
           {help && <div className="scene-help">
             <strong>매장 조작</strong>
-            <p><Mouse size={15} /> 마우스로 시선을 돌려요. Esc를 누르면 일시정지 메뉴(그래픽·감도·나가기 등)가 열려요.</p>
-            <p><Keyboard size={15} /> WASD 이동 · Shift 달리기 · Space 점프 · C 앉기 · E 또는 클릭으로 상품 집기 · V 시점 전환</p>
-            <p><Box size={15} /> 그래픽이 버벅이면 메뉴에서 그래픽 품질을 낮추세요.</p>
-            <p><Hand size={15} /> 터치 화면은 방향 버튼으로 걷고, 화면을 밀어 둘러봐요.</p>
+            {touchDevice ? <>
+              <p><Hand size={15} aria-hidden="true" /> 조이스틱으로 걷고, 다른 손가락으로 화면을 밀어 둘러봐요.</p>
+              <p><ShoppingBasket size={15} aria-hidden="true" /> 상품을 바라본 뒤 앞쪽 또는 뒤쪽에서 담기를 눌러요.</p>
+            </> : <>
+              <p><Mouse size={15} aria-hidden="true" /> 마우스로 둘러보고 WASD로 이동해요. Esc로 일시정지할 수 있어요.</p>
+              <p><Keyboard size={15} aria-hidden="true" /> E/Q 상품 담기 · B 장바구니 · M 매장 이동 · V 시점 전환</p>
+              <p><Keyboard size={15} aria-hidden="true" /> Shift 달리기 · Space 점프 · C 앉기</p>
+            </>}
+            <p><Box size={15} aria-hidden="true" /> 화면이 느리면 메뉴에서 그래픽 품질을 낮춰 보세요.</p>
             <button type="button" onClick={() => { if (gameMenu) resume(); else { setHelp(false); canvas.current?.focus({ preventScroll: true }); } }}>매장으로 돌아가기</button>
           </div>}
         </>
@@ -338,15 +385,15 @@ function Joystick({ onMove, side }: { onMove: (x: number, y: number) => void; si
   const base = useRef<HTMLDivElement>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0, active: false });
   const pointer = useRef<number>();
-  const RADIUS = 46;
   function update(event: React.PointerEvent) {
     const box = base.current!.getBoundingClientRect();
+    const radius = box.width * .34;
     let dx = event.clientX - (box.left + box.width / 2);
     let dy = event.clientY - (box.top + box.height / 2);
     const length = Math.hypot(dx, dy);
-    if (length > RADIUS) { dx = dx / length * RADIUS; dy = dy / length * RADIUS; }
+    if (length > radius) { dx = dx / length * radius; dy = dy / length * radius; }
     setKnob({ x: dx, y: dy, active: true });
-    onMove(dx / RADIUS, dy / RADIUS);
+    onMove(dx / radius, dy / radius);
   }
   function release() {
     pointer.current = undefined;

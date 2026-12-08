@@ -98,7 +98,7 @@ function BasicSettings({ detail, save }: { detail: Detail; save: Save }) {
     void save('PUT', '/config', {
       name: String(form.get('name')), startDate: String(form.get('startDate')), budget: Number(form.get('budget')),
       pointCap: Number(form.get('pointCap')) / 100, pointStep: Number(form.get('pointStep')) / 100,
-      pointBudget: Number(form.get('pointBudget')), cartHoldMinutes: Number(form.get('cartHoldMinutes')), stockBasisPerMart: Number(form.get('stockBasisPerMart')), mode: String(form.get('mode')), design: String(form.get('design')), ...(form.get('periods') ? { periods: Number(form.get('periods')) } : {}), dayMinutes: Number(form.get('dayMinutes')), objective: String(form.get('objective')), pointsUsableNow: form.get('pointsUsableNow') === 'now', discountCap: Number(form.get('discountCap')) / 100,
+      pointBudget: Number(form.get('pointBudget')), cartHoldMinutes: Number(form.get('cartHoldMinutes')), stockBasisPerMart: Number(form.get('stockBasisPerMart')), mode: String(form.get('mode')), design: String(form.get('design')), ...(form.get('periods') ? { periods: Number(form.get('periods')) } : {}), dayMinutes: Number(form.get('dayMinutes')), objective: String(form.get('objective')), pointsUsableNow: form.get('pointsUsableNow') === 'now', spreadExtraDemand: form.get('spreadExtraDemand') === 'department', discountCap: Number(form.get('discountCap')) / 100,
     }, '기본 설정을 저장했어요.');
   }
   return (
@@ -126,6 +126,10 @@ function BasicSettings({ detail, save }: { detail: Detail; save: Save }) {
             <option value="waste">폐기 최소(이익 유지): 할인·포인트 모두 계산</option>
             <option value="profit">이익 최대(예전): 할인표 · 포인트 이익 최대</option>
           </select><small>폐기 최소는 로트마다 혜택 없음보다 이익이 줄지 않는 비율 중 예상 폐기가 가장 적은 비율을 매일 골라요.</small></label>
+          <label className="field">신선식품 추가 구매 수요<select name="spreadExtraDemand" defaultValue={config.spreadExtraDemand ? 'department' : 'mission'}>
+            <option value="department">같은 코너의 신선식품에 나눔</option>
+            <option value="mission">미션에 포함된 상품에 비례</option>
+          </select><small>코너에 나누면 미션에 없는 상품도 폐기 위험에 따라 혜택을 받을 수 있어요.</small></label>
           <label className="field">적립 포인트 사용 시점<select name="pointsUsableNow" defaultValue={config.pointsUsableNow ? 'now' : 'next-day'}>
             <option value="now">바로 다음 결제부터(실제 포인트 앱처럼)</option>
             <option value="next-day">다음 날부터(예전)</option>

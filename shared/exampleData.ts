@@ -53,6 +53,8 @@ export type ExperimentConfig = {
   objective?: 'profit' | 'waste';
   /** 폐기 최소 기준에서 할인율 상한(후보 간격은 pointStep과 같음) */
   discountCap?: number;
+  /** 코너별 추가 구매 수요를 신선식품에 나눠, 미션에 없는 상품도 수요를 추정합니다. */
+  spreadExtraDemand?: boolean;
   /** 적립 포인트를 바로 다음 결제부터 쓸 수 있음(true) / 다음 날부터(false·없음). 결과 보고 때 함께 밝힐 조건입니다. */
   pointsUsableNow?: boolean;
   response: ResponseParams;
@@ -292,6 +294,7 @@ export const exampleConfig: ExperimentConfig = {
   dayMinutes: 5,
   objective: 'waste',
   discountCap: 0.5,
+  spreadExtraDemand: true,
   pointsUsableNow: true,
   response: initialResponse,
   responseSource: 'initial',

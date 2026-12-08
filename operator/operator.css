@@ -26,6 +26,7 @@
 .page-head { display: grid; gap: 2px; padding-top: 4px; }
 .page-head h1 { font-size: 1.375rem; font-weight: 700; line-height: 1.3; }
 .page-head p { color: var(--text-2); }
+.page-head-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 
 /* ---------- 실험 진행 ---------- */
 .lifecycle { padding: 14px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }

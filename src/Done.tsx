@@ -1,8 +1,9 @@
 // 실험을 마친 화면: 인사와 함께 내 일주일 장보기를 돌아봅니다(장 본 날, 산 상품, 쓴 돈, 임박 상품, 받은 혜택).
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarCheck, Coins, Leaf, Share2, ShoppingBasket, Sparkles, Wallet } from 'lucide-react';
+import { CalendarCheck, Coins, Leaf, Share2, ShoppingBasket, Wallet } from 'lucide-react';
 import { pointsText, won } from '../shared/pricing.ts';
 import { api, type ParticipantState, type Receipt } from './api';
+import { ParticipantFrame } from './ParticipantFrame';
 
 export function Done({ state, onLeave }: { state: ParticipantState; onLeave: () => void }) {
   const [receipts, setReceipts] = useState<Receipt[]>();
@@ -27,6 +28,7 @@ export function Done({ state, onLeave }: { state: ParticipantState; onLeave: () 
     };
   }, [receipts]);
 
+  const stopReason = state.solo?.stopReason;
   const days = state.experiment.daysPerPeriod * (state.experiment.periods ?? 1);
   const budget = state.budget.total * (state.experiment.periods ?? 1);
   const link = `${location.origin}/?e=${state.experiment.id}`;
@@ -35,16 +37,17 @@ export function Done({ state, onLeave }: { state: ParticipantState; onLeave: () 
     const data = { title: '3D 가상 마트 장보기 실험', text: '가상 예산으로 일주일 장을 보는 짧은 실험이에요. 같이 해 볼래요?', url: link };
     try {
       if (navigator.share) await navigator.share(data);
-      else { await navigator.clipboard?.writeText(link); setShared(true); }
+      else if (navigator.clipboard) { await navigator.clipboard.writeText(link); setShared(true); }
     } catch { /* 공유 취소 */ }
   }
 
   return (
-    <main className="done" id="main">
+    <ParticipantFrame coverTitle={<>나의 장보기<br />기록</>} coverDetail={stopReason === 'experiment_ended' ? '장보기 실험 종료' : '장보기 실험 완료'}>
       <section className="done-card" aria-labelledby="done-title">
-        <span className="done-badge" aria-hidden="true"><Sparkles /></span>
         <h1 id="done-title">수고하셨습니다</h1>
-        <p className="done-lead">{(state.experiment.periods ?? 1) > 1 ? '두 주' : '일주일'} 장보기를 모두 마쳤어요. 참여해 주셔서 고맙습니다.</p>
+        <p className="done-lead">{stopReason
+          ? stopReason === 'inactivity' ? '30분 동안 활동이 없어 장보기 참여를 완료 처리했어요. 그동안의 기록은 저장됐어요.' : '실험 기간이 끝났어요. 그동안의 장보기 기록은 저장됐어요.'
+          : `${(state.experiment.periods ?? 1) > 1 ? '두 주' : '일주일'} 장보기를 모두 마쳤어요. 참여해 주셔서 고맙습니다.`}</p>
 
         {receipts === undefined ? <p className="loading" role="status">내 장보기를 정리하는 중…</p> : (
           <>
@@ -54,7 +57,7 @@ export function Done({ state, onLeave }: { state: ParticipantState; onLeave: () 
               <div style={{ animationDelay: '.19s' }}><Wallet aria-hidden="true" /><small>쓴 돈</small><b className="tabular">{won(summary.spent)}</b>
                 <i className="done-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, Math.round(summary.spent / Math.max(1, budget) * 100))}%` }} /></i>
                 <em>예산 {won(budget)} 중</em></div>
-              <div className="done-highlight" style={{ animationDelay: '.26s' }}><Leaf aria-hidden="true" /><small>버려질 뻔한 임박 상품</small><b className="tabular">{summary.nearExpiry}<span>개 구함</span></b></div>
+              <div className="done-highlight" style={{ animationDelay: '.26s' }}><Leaf aria-hidden="true" /><small>구매한 임박 상품</small><b className="tabular">{summary.nearExpiry}<span>개</span></b></div>
             </div>
 
             {(summary.saved > 0 || summary.earned > 0) && <p className="done-benefit">
@@ -78,7 +81,6 @@ export function Done({ state, onLeave }: { state: ParticipantState; onLeave: () 
           <button type="button" className="btn btn-text" onClick={onLeave}>나가기</button>
         </div>
       </section>
-      <a className="thanks-operator" href="/operator">운영자</a>
-    </main>
+    </ParticipantFrame>
   );
 }

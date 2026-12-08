@@ -20,7 +20,7 @@ export type ProductRow = {
 };
 export type LotPlan = { id: number; product_id: number; arrival_day: number; quantity: number; expiry_day: number };
 export type MissionRow = { id: number; template: string; product_id: number; quantity: number; use_day: number };
-export type ParticipantRow = { id: number; code: string; mart_id: number | null; mart_code: string | null; template: string | null; google_email?: string | null };
+export type ParticipantRow = { id: number; code: string; mart_id: number | null; group_mart_id?: number | null; mart_code: string | null; test?: number; template: string | null; google_email?: string | null };
 export type Calibration = { id: number; sourceExperimentId: number; createdAt: string; params: Partial<ResponseParams>; diagnostics: Record<string, unknown> };
 
 export type Detail = {
@@ -34,8 +34,8 @@ export type Detail = {
   missions: MissionRow[];
   participants: ParticipantRow[];
   schedule: { startAt: string; endAt: string; nextAt: string | null; minutesPerDay: number | null; error: string | null } | null;
-  soloCounts: { joined: number; running: number; intermission: number; completed: number } | null;
-  funnel?: { visited: number; joined: number; started: number; finished: number; post: number };
+  soloCounts: { joined: number; running: number; intermission: number; completed: number; stopped?: number } | null;
+  funnel?: { visited: number; joined: number; started: number; finished: number; stopped?: number; post: number };
   surveyInfo?: { title: string; description: string; contact: string; minutes: number; reward: string };
   locked: boolean;
   active: boolean;
@@ -43,8 +43,8 @@ export type Detail = {
 };
 
 export type DashboardLot = { id: number; productId: number; sku: string; status: string; arrivalDay: number; expiryDay: number; received: number; onHand: number; available: number; discountRate: number; pointRate: number };
-export type SoloProgress = { participant_id: number; code: string; test?: number; email: string | null; group_code: string | null; sequence: string | null; status: 'running' | 'intermission' | 'completed' | null; period: number | null; day: number | null; speed: number | null; started_at: string | null; finished_at: string | null; orders: number; spent: number; waste: number };
-export type Funnel = { visited: number; joined: number; started: number; finished: number; post: number };
+export type SoloProgress = { participant_id: number; code: string; test?: number; email: string | null; group_code: string | null; sequence: string | null; status: 'running' | 'intermission' | 'completed' | null; stop_reason?: 'inactivity' | 'experiment_ended' | null; forced_at?: string | null; simulated_days: number | null; period: number | null; day: number | null; speed: number | null; started_at: string | null; finished_at: string | null; orders: number; spent: number; waste: number };
+export type Funnel = { visited: number; joined: number; started: number; finished: number; stopped?: number; post: number };
 export type Dashboard = {
   progress?: SoloProgress[] | null;
   funnel?: Funnel | null;

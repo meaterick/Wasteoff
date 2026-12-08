@@ -109,17 +109,23 @@ function SoloDashboard({ data, query, onQuery }: { data: Dashboard; query: strin
               <small>{index ? `${Math.round(value / (flow[all[index - 1][0]] || 1) * 100)}% 남음` : ''}</small></div>;
           })}
         </div>
+        {!!flow.stopped && <p className="muted">중도 종료 {flow.stopped}명 · 종료 전 기록은 집계에 포함돼요.</p>}
       </Card>}
       <div className="mart-grid">
         {data.marts.map(mart => {
-          const members = (data.progress ?? []).filter(row => row.group_code === mart.group_code);
+          const members = (data.progress ?? []).filter(row => row.group_code === mart.group_code && !row.test);
+          const completed = members.filter(row => row.status === 'completed' && row.stop_reason !== 'experiment_ended').length;
+          const automatic = members.filter(row => row.stop_reason === 'inactivity' && !row.forced_at).length;
+          const forced = members.filter(row => row.forced_at).length;
+          const stopped = members.filter(row => row.stop_reason === 'experiment_ended').length;
+          const breakdown = [automatic && `자동 완료 ${automatic}명`, forced && `강제 완료 ${forced}명`, stopped && `중도 종료 ${stopped}명`].filter(Boolean).join(' · ');
           return (
             <Card key={mart.id} title={`그룹 ${mart.group_code}`} icon={Store} sub={sequenceLabel(mart.sequence, periodsOf(data.config))}>
               <div className="tile-grid">
                 <StatTile label="참가자" value={`${members.length}명`} />
-                <StatTile label="완료" value={`${members.filter(row => row.status === 'completed').length}명`} progress={members.length ? members.filter(row => row.status === 'completed').length / members.length : 0} />
+                <StatTile label="완료" value={`${completed}명`} progress={members.length ? completed / members.length : 0} sub={breakdown || undefined} />
                 <StatTile label="결제" value={`${members.reduce((sum, row) => sum + row.orders, 0)}건`} sub={won(members.reduce((sum, row) => sum + row.spent, 0))} />
-                <StatTile label="폐기" value={`${members.reduce((sum, row) => sum + row.waste, 0)}개`} sub="가상 구매자 몫 포함" />
+                <StatTile label="폐기" value={`${members.reduce((sum, row) => sum + row.waste, 0)}개`} sub="가상 구매 및 완료 시뮬레이션 반영" />
               </div>
             </Card>
           );
@@ -132,18 +138,21 @@ function SoloDashboard({ data, query, onQuery }: { data: Dashboard; query: strin
             <thead><tr><th scope="col">코드</th><th scope="col">계정</th><th scope="col">그룹</th><th scope="col">진행</th><th scope="col" className="num">속도</th><th scope="col" className="num">결제</th><th scope="col" className="num">폐기</th></tr></thead>
             <tbody>
               {rows.map(row => {
-                const done = row.period ? (row.period - 1) * data.config.daysPerPeriod + (row.status === 'intermission' || row.status === 'completed' ? data.config.daysPerPeriod : (row.day ?? 1) - 1) : 0;
+                const periodDone = row.status === 'intermission' || (row.status === 'completed' && !row.stop_reason);
+                const done = row.period ? (row.period - 1) * data.config.daysPerPeriod + (periodDone ? data.config.daysPerPeriod : (row.day ?? 1) - 1) : 0;
+                const label = row.forced_at ? '강제 완료' : row.stop_reason === 'inactivity' ? '자동 완료' : row.stop_reason ? '기간 종료' : row.status ? stateLabel[row.status] : '';
                 return (
                   <tr key={row.participant_id}>
                     <th scope="row" className="tabular">{row.code}{row.test ? <span className="chip chip--warning chip--small" style={{ marginLeft: 6 }}>테스트</span> : null}</th>
                     <td className="muted">{row.email ?? '—'}</td>
                     <td>{row.group_code ?? <span className="muted">시작 전</span>}</td>
                     <td>{row.status
-                      ? <span className="progress-cell"><span>{row.status === 'running' ? `${row.period}기간 ${row.day}일차` : stateLabel[row.status]}</span><span className="progress" aria-hidden="true"><span style={{ width: `${Math.round(done / total * 100)}%` }} /></span></span>
+                      ? <span className="progress-cell"><span>{row.status === 'running' ? `${row.period}기간 ${row.day}일차` : label}</span><span className="progress" aria-hidden="true"><span style={{ width: `${Math.round(done / total * 100)}%` }} /></span></span>
                       : <span className="muted">시작 전</span>}</td>
                     <td className="num">{row.speed ? `${row.speed}×` : '—'}</td>
                     <td className="num">{row.orders}건 <small>{won(row.spent)}</small></td>
-                    <td className="num">{row.waste}개</td>
+                    <td className="num">{row.waste}개{row.stop_reason === 'inactivity' && !row.test &&
+                      <small>{row.simulated_days == null ? '통계 계산 중' : `시뮬레이션 ${row.simulated_days}일`}</small>}</td>
                   </tr>
                 );
               })}

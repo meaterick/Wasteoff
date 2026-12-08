@@ -1,0 +1,132 @@
+import * as THREE from 'three';
+import { campusBounds, campusBuildings, campusHeight, horizonBounds } from './campusLayout';
+
+export type Keep = <T extends { dispose(): void }>(resource: T) => T;
+
+const groundSize = [campusBounds.right - campusBounds.left, campusBounds.front - campusBounds.back] as const;
+const horizonSize = [horizonBounds.right - horizonBounds.left, horizonBounds.front - horizonBounds.back] as const;
+
+function shadeAtBuildingBases() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1024;
+  const ctx = canvas.getContext('2d')!;
+  const u = canvas.width / groundSize[0];
+  const v = canvas.height / groundSize[1];
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.lineJoin = ctx.lineCap = 'round';
+  for (const building of campusBuildings) {
+    ctx.beginPath();
+    for (const [i, [x, z]] of building.outline.entries()) {
+      const px = (x - campusBounds.left) * u;
+      const py = (campusBounds.front - z) * v;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.lineWidth = 9.5;
+    ctx.strokeStyle = '#a9a9a9';
+    ctx.filter = 'blur(5px)';
+    ctx.stroke();
+    ctx.strokeStyle = '#929292';
+    ctx.lineWidth = 2.5;
+    ctx.filter = 'blur(1.4px)';
+    ctx.stroke();
+  }
+  return new THREE.CanvasTexture(canvas);
+}
+
+export function addCampusTerrain(
+  district: THREE.Group,
+  loader: THREE.TextureLoader,
+  keep: Keep,
+  redraw: () => void,
+  onForestMask: (image: HTMLImageElement, canopy: THREE.Texture) => void,
+) {
+  function load(file: string, repeat = false, color = true, onLoad?: (texture: THREE.Texture) => void) {
+    const texture = keep(loader.load(`/textures/campus/${file}.webp`, asset => {
+      onLoad?.(asset);
+      redraw();
+    }, undefined, redraw));
+    texture.anisotropy = 8;
+    if (color) texture.colorSpace = THREE.SRGBColorSpace;
+    if (repeat) texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    return texture;
+  }
+
+  const satellite = load('terrain-jukjeon');
+  const canopy = load('woodland-canopy', true);
+  const forest = load('forest-cover', false, false, texture => onForestMask(texture.image as HTMLImageElement, canopy));
+  const grass = load('lawn-grass', true);
+  const contact = keep(shadeAtBuildingBases());
+  const geographicValues = new THREE.Vector4(horizonBounds.left, horizonBounds.back, ...horizonSize);
+  const campusValues = new THREE.Vector4(campusBounds.left, campusBounds.back, ...groundSize);
+
+  const terrain = keep(new THREE.MeshStandardMaterial({ color: '#809169', map: grass, roughness: 1, envMapIntensity: .12 }));
+  terrain.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, {
+      campusSatellite: { value: satellite },
+      campusForest: { value: forest },
+      campusCanopy: { value: canopy },
+      campusContact: { value: contact },
+      campusGeography: { value: geographicValues },
+      campusRegion: { value: campusValues },
+    });
+    shader.vertexShader = 'varying vec3 districtPosition;\nvarying vec3 worldTerrainPosition;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\ndistrictPosition = position;\nworldTerrainPosition = (modelMatrix * vec4(position, 1.0)).xyz;');
+    shader.fragmentShader = `uniform sampler2D campusSatellite;
+      uniform sampler2D campusForest;
+      uniform sampler2D campusCanopy;
+      uniform sampler2D campusContact;
+      uniform vec4 campusGeography;
+      uniform vec4 campusRegion;
+      varying vec3 districtPosition;
+      varying vec3 worldTerrainPosition;
+    ` + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      vec2 q = districtPosition.xz;
+      vec2 geoUV = (q - campusGeography.xy) / campusGeography.zw;
+      vec3 aerial = texture2D(campusSatellite, geoUV).rgb;
+      float density = texture2D(campusForest, geoUV).r;
+      vec2 siteUV = (q - campusRegion.xy) / campusRegion.zw;
+      float inside = step(0.0, siteUV.x) * step(siteUV.x, 1.0) * step(0.0, siteUV.y) * step(siteUV.y, 1.0);
+      float range = distance(cameraPosition, worldTerrainPosition);
+      float woodland = smoothstep(.55, .83, density);
+      vec3 foliage = texture2D(campusCanopy, q / 154.0).rgb;
+      foliage *= .74 + .29 * sin(q.x * .017 + cos(q.y * .011)) * sin(q.y * .016 - sin(q.x * .027));
+      vec3 garden = diffuseColor.rgb * (.93 + .06 * sin(q.x * .152) * cos(q.y * .12));
+      float satelliteMix = mix(.67, 1.0, smoothstep(130.0, 900.0, range));
+      float mapWeight = mix(satelliteMix, .08 + .19 * smoothstep(220.0, 790.0, range), inside);
+      vec3 groundColor = mix(garden, aerial * .77, mapWeight);
+      vec3 woodlandColor = mix(foliage, aerial * .51, .26);
+      float shade = mix(1.0, texture2D(campusContact, clamp(siteUV, 0.0, 1.0)).r, inside);
+      diffuseColor.rgb = mix(groundColor, woodlandColor, woodland) * shade;
+    `);
+  };
+
+  function patch(left: number, right: number, back: number, front: number, spacing: number, drop: number) {
+    const width = right - left;
+    const length = front - back;
+    const mesh = keep(new THREE.PlaneGeometry(width, length, Math.ceil(width / spacing), Math.ceil(length / spacing)));
+    mesh.rotateX(-Math.PI / 2);
+    mesh.translate((right + left) / 2, 0, (back + front) / 2);
+    const positions = mesh.attributes.position;
+    const uv = mesh.attributes.uv;
+    for (let i = 0; i < positions.count; i++) {
+      const x = positions.getX(i), z = positions.getZ(i);
+      positions.setY(i, campusHeight(x, z) - drop);
+      uv.setXY(i, x / 3.4, z / 3.4);
+    }
+    mesh.computeVertexNormals();
+    const earth = new THREE.Mesh(mesh, terrain);
+    earth.receiveShadow = true;
+    district.add(earth);
+  }
+  const { left, right, back, front } = campusBounds;
+  const rim = 3;
+  patch(left - rim, right + rim, back - rim, front + rim, 5.4, .37);
+  patch(horizonBounds.left, left, horizonBounds.back, horizonBounds.front, 34, .58);
+  patch(right, horizonBounds.right, horizonBounds.back, horizonBounds.front, 34, .58);
+  patch(left, right, horizonBounds.back, back, 34, .58);
+  patch(left, right, front, horizonBounds.front, 34, .58);
+}

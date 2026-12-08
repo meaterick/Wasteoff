@@ -9,7 +9,10 @@ import {
   addParticipants, advanceDay, assignParticipants, createExampleExperiment, endExperiment, experimentDetail, removeParticipant, replaceDiscountRules,
   replaceLotPlans, replaceMissions, scaleStock, startExperiment, startNextPeriod, updateConfig, updateProduct, updateSurveyInfo,
 } from './experiment.ts';
-import { clockAction, soloProgress, tickClock } from './solo.ts';
+import {
+  expireInactiveShops, forceCompleteInactiveShop, nextInactivityAt, clockAction,
+  hasPendingCompletionSimulations, simulatePendingCompletions, soloProgress, tickClock,
+} from './solo.ts';
 import { funnel, saveSurvey, surveyInfo } from './survey.ts';
 import { cleanAnswers } from '../shared/survey.ts';
 import { clearSchedule, nextScheduleAt, setSchedule, syncSchedules } from './schedule.ts';
@@ -113,7 +116,8 @@ export function createCore(options: CoreOptions) {
   function tick() {
     tickedAt = Date.now();
     try {
-      for (const id of syncSchedules(store)) broadcastAll(id);
+      const changed = new Set([...syncSchedules(store), ...expireInactiveShops(store), ...simulatePendingCompletions(store)]);
+      for (const id of changed) broadcastAll(id);
     } catch (error) {
       log('일정 진행 실패: ' + String(error));
     }
@@ -549,6 +553,8 @@ export function createCore(options: CoreOptions) {
   mutate('PUT /api/operator/experiments/:id/missions', (id, request) => replaceMissions(store, id, request.body.missions as never, 'operator'));
   mutate('DELETE /api/operator/experiments/:id/participants/:participantId', (id, request) =>
     removeParticipant(store, id, numberParam(request.params.participantId), 'operator'));
+  mutate('POST /api/operator/experiments/:id/participants/:participantId/force-complete', (id, request) =>
+    forceCompleteInactiveShop(store, id, numberParam(request.params.participantId), 'operator'));
   mutate('POST /api/operator/experiments/:id/assign', id => ({ assignment: assignParticipants(store, id, 'operator') }));
   mutate('POST /api/operator/experiments/:id/start', id => ({ settingsHash: startExperiment(store, id, 'operator') }));
   mutate('POST /api/operator/experiments/:id/advance', id => advanceDay(store, id, 'operator'));
@@ -710,7 +716,11 @@ export function createCore(options: CoreOptions) {
     store,
     tick,
     /** 다음 일정 시각(ms). Cloudflare Durable Object 알람에 씁니다. */
-    nextWakeup: () => nextScheduleAt(store),
+    nextWakeup: () => {
+      const next = Math.min(nextScheduleAt(store) ?? Infinity, nextInactivityAt(store) ?? Infinity,
+        hasPendingCompletionSimulations(store) ? Date.now() + 1000 : Infinity);
+      return Number.isFinite(next) ? next : undefined;
+    },
     close() {
       for (const timer of timers) clearInterval(timer);
       for (const pending of pendingStock.values()) clearTimeout(pending);

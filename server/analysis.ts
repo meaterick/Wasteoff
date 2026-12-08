@@ -45,6 +45,13 @@ export type CellMetrics = {
   endingSoonUnits: number;
   profitExcludingRemaining: number;
   profitFullRedemption: number;
+  virtualUnits: number;
+  virtualSales: number;
+  virtualCogs: number;
+  virtualPointValue: number;
+  profitWithVirtualSales: number;
+  projectedDays: number;
+  projectedWasteUnits: number;
   revisitBase: number;
   revisitReturned: number;
   revisitRate: number | null;
@@ -81,6 +88,7 @@ const sumKeys = [
   'pointsNotIssued', 'pointsRemaining', 'regularSales', 'incentiveSales', 'incentiveUnits', 'perishableReceived', 'perishableSold', 'wasteUnits',
   'wasteCost', 'disposalFees', 'cogsSold', 'receivedCost', 'endingUnits', 'endingCost', 'endingSoonUnits', 'profitExcludingRemaining',
   'profitFullRedemption', 'revisitBase', 'revisitReturned',
+  'virtualUnits', 'virtualSales', 'virtualCogs', 'virtualPointValue', 'profitWithVirtualSales', 'projectedDays', 'projectedWasteUnits',
 ] as const;
 
 type SumKey = (typeof sumKeys)[number];
@@ -171,9 +179,19 @@ function cellMetrics(store: Store, experiment: ExperimentRow, mart: MartRow, per
      FROM order_lines l JOIN orders o ON o.id = l.order_id JOIN products p ON p.id = l.product_id WHERE ${MART_SCOPE} AND o.period = ?`, mart.id, mart.id, period,
   )!;
   const waste = store.get<Record<string, number>>(
-    `SELECT COALESCE(SUM(quantity), 0) AS units, COALESCE(SUM(quantity * unit_cost), 0) AS cost, COALESCE(SUM(quantity * disposal_cost), 0) AS fees
-     FROM waste WHERE ${MART_SCOPE} AND period = ?`, mart.id, mart.id, period,
+    `SELECT COALESCE(SUM(quantity), 0) AS units, COALESCE(SUM(quantity * unit_cost), 0) AS cost, COALESCE(SUM(quantity * disposal_cost), 0) AS fees,
+            COALESCE(SUM(CASE WHEN EXISTS (SELECT 1 FROM events e WHERE e.mart_id = w.mart_id AND e.period = w.period AND e.day = w.day
+              AND e.type = 'day_closed' AND e.actor = 'system:simulation') THEN quantity ELSE 0 END), 0) AS projected
+     FROM waste w WHERE ${MART_SCOPE} AND period = ?`, mart.id, mart.id, period,
   )!;
+  const virtual = store.get<Record<string, number>>(
+    `SELECT COALESCE(SUM(b.quantity), 0) AS units, COALESCE(SUM(b.quantity * b.unit_price), 0) AS sales,
+            COALESCE(SUM(b.quantity * p.cost), 0) AS cogs, COALESCE(SUM(b.quantity * b.unit_price * b.point_rate), 0) AS points
+     FROM bot_sales b JOIN products p ON p.id = b.product_id WHERE ${MART_SCOPE} AND b.period = ?`, mart.id, mart.id, period,
+  )!;
+  const projectedDays = store.get<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM events WHERE ${MART_SCOPE} AND period = ? AND type = 'day_closed' AND actor = 'system:simulation'`, mart.id, mart.id, period,
+  )!.n;
   const received = store.get<Record<string, number>>(
     `SELECT COALESCE(SUM(CASE WHEN p.perishable = 1 THEN l.received ELSE 0 END), 0) AS perishable, COALESCE(SUM(l.received * p.cost), 0) AS cost
      FROM lots l JOIN products p ON p.id = l.product_id WHERE ${MART_SCOPE} AND l.period = ? AND l.status != 'scheduled'`, mart.id, mart.id, period,
@@ -211,6 +229,9 @@ function cellMetrics(store: Store, experiment: ExperimentRow, mart: MartRow, per
     wasteUnits: waste.units, wasteRate: received.perishable ? waste.units / received.perishable : 0, wasteCost: waste.cost, disposalFees: waste.fees,
     cogsSold: lines.cogs, receivedCost: received.cost, endingUnits: ending.units, endingCost: ending.cost, endingSoonUnits: ending.soon,
     profitExcludingRemaining, profitFullRedemption: profitExcludingRemaining - remaining,
+    virtualUnits: virtual.units, virtualSales: virtual.sales, virtualCogs: virtual.cogs, virtualPointValue: virtual.points,
+    profitWithVirtualSales: profitExcludingRemaining + virtual.sales - virtual.cogs,
+    projectedDays, projectedWasteUnits: waste.projected,
     revisitBase: visitRevisit.base, revisitReturned: visitRevisit.returned,
     revisitRate: visitRevisit.base ? visitRevisit.returned / visitRevisit.base : null,
     purchaseRevisitRate: purchaseRevisit.base ? purchaseRevisit.returned / purchaseRevisit.base : null,
@@ -382,6 +403,9 @@ function limitations(experiment: ExperimentRow, marts: MartRow[], cells: CellMet
   notes.push('가상 예산과 압축된 가상 7일이라 실제 지출·소비 속도와 다를 수 있습니다. 남은 예산이나 포인트가 실제 보상으로 이어지지 않습니다.');
   notes.push('포인트 기간은 로트별로 계산한 적립률을, 할인 기간은 고정 할인표를 씁니다. 차이에는 "포인트냐 할인이냐"와 "선택적 적용이냐 일괄 적용이냐"가 함께 들어 있습니다.');
   if (cells.some(cell => !cell.complete)) notes.push('아직 끝나지 않은 기간이 있어 일부 값은 진행 중 집계입니다.');
+  if (cells.some(cell => cell.projectedDays > 0)) {
+    notes.push('자동·강제 완료로 이어서 계산한 날짜의 입고·폐기·기말 재고와 폐기비가 합계에 포함돼요. 미접속 이후의 미션 수요는 가상 판매로 계산하고, 참가자 주문·방문·포인트 지급에는 실제 기록만 집계해요.');
+  }
   if (experiment.kind === 'pilot') notes.push('예비 실험 결과입니다. 본 실험 결과와 섞어 해석하지 마세요.');
   return notes;
 }
@@ -421,6 +445,7 @@ export function analyze(store: Store, experimentId: number) {
       revisit: '재방문율 = 가상일 t에 입장한 참가자 중 t+1일에도 입장한 비율(1~6일 → 2~7일). 구매 기준은 입장 대신 결제 1회 이상.',
       regular: '일반 상품 매출 = 할인·적립이 붙지 않은 판매 줄의 매출.',
       mission: '미션 달성도 = 사용일 이전에, 사용일까지 유통기한이 남은 상품으로 채운 미션 수량 ÷ 전체 미션 수량.',
+      virtualSales: '가상 판매 포함 손익 = 최종 손익(잔여 포인트 제외) + 가상 판매액 − 가상 판매 원가. 가상 적립액은 판매가에 적립률을 곱한 명목 금액입니다.',
     },
     cells,
     byPolicy,
@@ -473,11 +498,12 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
     }
     case 'survey': {
       // 참가자 한 명당 한 줄: 그룹·혜택, 진행, 사전·사후 설문, 조작 확인·주의 문항 통과 여부, 완료 코드(테스트 참가자 제외)
-      const people = store.all<{ id: number; experiment_id: number; code: string; created_at: string; group_code: string | null; sequence: string | null; status: string | null; period: number | null; day: number | null; started_at: string | null; finished_at: string | null; orders: number; spent: number }>(
-        `SELECT p.id, p.experiment_id, p.code, p.created_at, m.group_code, m.sequence, c.status, c.period, c.day, c.started_at, c.finished_at,
+      const people = store.all<{ id: number; experiment_id: number; code: string; created_at: string; group_code: string | null; sequence: string | null; status: string | null; stop_reason: string | null; forced_at: string | null; period: number | null; day: number | null; started_at: string | null; finished_at: string | null; orders: number; spent: number }>(
+        `SELECT p.id, p.experiment_id, p.code, p.created_at, m.group_code, m.sequence, c.status, s.reason AS stop_reason, f.completed_at AS forced_at, c.period, c.day, c.started_at, c.finished_at,
                 (SELECT COUNT(*) FROM orders o WHERE o.participant_id = p.id) AS orders,
                 (SELECT COALESCE(SUM(cash_paid), 0) FROM orders o WHERE o.participant_id = p.id) AS spent
          FROM participants p LEFT JOIN marts m ON m.id = p.mart_id LEFT JOIN participant_clocks c ON c.participant_id = p.id
+         LEFT JOIN participant_stops s ON s.participant_id = p.id LEFT JOIN participant_forced_completions f ON f.participant_id = p.id
          WHERE p.experiment_id = ? AND p.id NOT IN (SELECT participant_id FROM test_participants) ORDER BY p.code`, experimentId,
       );
       const responses = new Map<string, Record<string, string | number>>();
@@ -486,6 +512,9 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
       )) responses.set(`${row.participant_id}:${row.stage}`, { ...JSON.parse(row.answers), at: row.created_at });
       // 사전 설문은 이제 묻지 않습니다. 예전에 받은 응답이 있을 때만 열을 붙입니다.
       const hasPre = [...responses.keys()].some(key => key.endsWith(':pre'));
+      const simulations = new Map(store.all<{ participant_id: number; first_period: number; first_day: number; days: number }>(
+        `SELECT sim.* FROM participant_completion_simulations sim JOIN participants p ON p.id = sim.participant_id WHERE p.experiment_id = ?`, experimentId,
+      ).map(row => [row.participant_id, row]));
       return toCsv(people.map(person => {
         const sequence = person.sequence ? designSequence(config.design, person.sequence) : null;
         const policy = sequence ? policyFor(sequence, 1) : null;
@@ -495,7 +524,7 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
         const row: Record<string, unknown> = {
           participant: person.code, group: person.group_code, sequence, first_policy: policy, joined_at: person.created_at,
           started_at: person.started_at, finished_at: person.finished_at, progress: person.status ? `${person.status} ${person.period}-${person.day}` : 'not_started',
-          orders: person.orders, spent: person.spent,
+          stop_reason: person.stop_reason, forced_completed_at: person.forced_at, orders: person.orders, spent: person.spent,
           manipulation_ok: post.manipulation === undefined ? '' : post.manipulation === expected ? 1 : 0,
           attention_ok: post.attention === undefined ? '' : post.attention === 3 ? 1 : 0,
           completion_code: post.at ? completionCode(person) : '',
@@ -504,6 +533,11 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
         for (const question of postQuestions) row['post_' + question.id] = post[question.id] ?? '';
         if (hasPre) row.pre_at = pre.at ?? '';
         row.post_at = post.at ?? '';
+        row.auto_completed_at = person.stop_reason === 'inactivity' && !person.forced_at ? person.finished_at : null;
+        const simulation = simulations.get(person.id);
+        row.simulated_from_period = simulation?.first_period ?? null;
+        row.simulated_from_day = simulation?.first_day ?? null;
+        row.simulated_days = simulation?.days ?? null;
         return row;
       }));
     }
@@ -511,7 +545,12 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
       return toCsv(analyze(store, experimentId).participants);
     case 'daily': {
       const rows = store.all<Record<string, number>>(
-        `SELECT d.mart_id, d.period, d.day,
+        `WITH days AS (
+          SELECT l.mart_id, l.period, l.day FROM lot_days l JOIN marts m ON m.id = l.mart_id WHERE m.experiment_id = ?
+          UNION
+          SELECT mart_id, period, day FROM events WHERE experiment_id = ? AND type = 'day_closed' AND actor = 'system:simulation'
+         )
+         SELECT d.mart_id, d.period, d.day,
           (SELECT COUNT(*) FROM visits v WHERE v.mart_id = d.mart_id AND v.period = d.period AND v.day = d.day) AS visits,
           (SELECT COUNT(*) FROM orders o WHERE o.mart_id = d.mart_id AND o.period = d.period AND o.day = d.day) AS orders,
           (SELECT COALESCE(SUM(net_total), 0) FROM orders o WHERE o.mart_id = d.mart_id AND o.period = d.period AND o.day = d.day) AS net_sales,
@@ -519,9 +558,14 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
           (SELECT COALESCE(SUM(points_earned), 0) FROM orders o WHERE o.mart_id = d.mart_id AND o.period = d.period AND o.day = d.day) AS points_issued,
           (SELECT COALESCE(SUM(points_used), 0) FROM orders o WHERE o.mart_id = d.mart_id AND o.period = d.period AND o.day = d.day) AS points_used,
           (SELECT COALESCE(SUM(quantity), 0) FROM waste w WHERE w.mart_id = d.mart_id AND w.period = d.period AND w.day = d.day) AS waste_units,
-          SUM(CASE WHEN d.discount_rate > 0 OR d.point_rate > 0 THEN 1 ELSE 0 END) AS incentive_lots
-         FROM lot_days d JOIN marts m ON m.id = d.mart_id WHERE m.experiment_id = ? AND m.id NOT IN (SELECT mart_id FROM personal_marts WHERE participant_id IN (SELECT participant_id FROM test_participants)) GROUP BY d.mart_id, d.period, d.day ORDER BY d.mart_id, d.period, d.day`,
-        experimentId,
+          (SELECT COUNT(*) FROM lot_days l WHERE l.mart_id = d.mart_id AND l.period = d.period AND l.day = d.day AND (l.discount_rate > 0 OR l.point_rate > 0)) AS incentive_lots,
+          (SELECT COALESCE(SUM(quantity), 0) FROM bot_sales b WHERE b.mart_id = d.mart_id AND b.period = d.period AND b.day = d.day) AS virtual_units,
+          (SELECT COALESCE(SUM(quantity * unit_price), 0) FROM bot_sales b WHERE b.mart_id = d.mart_id AND b.period = d.period AND b.day = d.day) AS virtual_sales,
+          (SELECT COALESCE(SUM(quantity * unit_price * point_rate), 0) FROM bot_sales b WHERE b.mart_id = d.mart_id AND b.period = d.period AND b.day = d.day) AS virtual_point_value,
+          EXISTS (SELECT 1 FROM events e WHERE e.mart_id = d.mart_id AND e.period = d.period AND e.day = d.day AND e.type = 'day_closed' AND e.actor = 'system:simulation') AS simulated
+         FROM days d WHERE d.mart_id NOT IN (SELECT mart_id FROM personal_marts WHERE participant_id IN (SELECT participant_id FROM test_participants))
+         ORDER BY d.mart_id, d.period, d.day`,
+        experimentId, experimentId,
       );
       return toCsv(rows.map(row => ({
         mart: martCode.get(row.mart_id), period: row.period, day: row.day,
@@ -529,13 +573,18 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
         policy: policyFor(marts.find(mart => mart.id === row.mart_id)!.sequence, row.period),
         visits: row.visits, orders: row.orders, net_sales: row.net_sales, discount_cost: row.discount_cost,
         points_issued: row.points_issued, points_used: row.points_used, waste_units: row.waste_units, incentive_lots: row.incentive_lots,
+        virtual_units: row.virtual_units, virtual_sales: row.virtual_sales, virtual_point_value: row.virtual_point_value, simulated: row.simulated,
       })));
     }
     case 'lots': {
       const rows = store.all<Record<string, number | string>>(
         `SELECT l.*, (SELECT COALESCE(SUM(quantity), 0) FROM order_lines x WHERE x.lot_id = l.id) AS sold,
           (SELECT COALESCE(SUM(quantity), 0) FROM order_lines x WHERE x.lot_id = l.id AND (x.discount_rate > 0 OR x.point_rate > 0)) AS sold_with_incentive,
-          (SELECT COALESCE(SUM(quantity), 0) FROM waste w WHERE w.lot_id = l.id) AS wasted
+          (SELECT COALESCE(SUM(quantity), 0) FROM waste w WHERE w.lot_id = l.id) AS wasted,
+          (SELECT COALESCE(SUM(quantity), 0) FROM bot_sales b WHERE b.lot_id = l.id) AS virtual_sold,
+          (SELECT COALESCE(SUM(w.quantity), 0) FROM waste w WHERE w.lot_id = l.id
+            AND EXISTS (SELECT 1 FROM events e WHERE e.mart_id = w.mart_id AND e.period = w.period AND e.day = w.day
+              AND e.type = 'day_closed' AND e.actor = 'system:simulation')) AS simulated_waste
          FROM lots l JOIN marts m ON m.id = l.mart_id WHERE m.experiment_id = ? AND m.id NOT IN (SELECT mart_id FROM personal_marts WHERE participant_id IN (SELECT participant_id FROM test_participants)) ORDER BY l.mart_id, l.period, l.product_id, l.expiry_day`, experimentId,
       );
       return toCsv(rows.map(row => {
@@ -544,6 +593,7 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
           mart: martCode.get(Number(row.mart_id)), period: row.period, lot: row.id, sku: product.sku, name: product.name, perishable: product.perishable,
           arrival_day: row.arrival_day, expiry_day: row.expiry_day, status: row.status, received: row.received,
           sold: row.sold, sold_with_incentive: row.sold_with_incentive, wasted: row.wasted, ending_on_hand: row.status === 'expired' ? 0 : row.on_hand,
+          virtual_sold: row.virtual_sold, simulated_waste: row.simulated_waste,
         };
       }));
     }
@@ -558,8 +608,11 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
       return toCsv(rows.map(row => ({ ...row, mart_id: undefined, mart: martCode.get(Number(row.mart_id)) })));
     }
     case 'point_plans': {
-      const plans = store.all<{ mart_id: number; period: number; day: number; detail: string; remaining_budget: number; expected_issued: number }>(
-        'SELECT p.* FROM point_plans p JOIN marts m ON m.id = p.mart_id WHERE m.experiment_id = ? AND m.id NOT IN (SELECT mart_id FROM personal_marts WHERE participant_id IN (SELECT participant_id FROM test_participants)) ORDER BY p.mart_id, p.period, p.day', experimentId,
+      const plans = store.all<{ mart_id: number; period: number; day: number; detail: string; remaining_budget: number; expected_issued: number; simulated: number }>(
+        `SELECT p.*, EXISTS (SELECT 1 FROM events e WHERE e.mart_id = p.mart_id AND e.period = p.period AND e.day = p.day
+          AND e.type = 'point_plan' AND e.actor = 'system:simulation') AS simulated
+         FROM point_plans p JOIN marts m ON m.id = p.mart_id WHERE m.experiment_id = ? AND m.id NOT IN (SELECT mart_id FROM personal_marts WHERE participant_id IN (SELECT participant_id FROM test_participants))
+         ORDER BY p.mart_id, p.period, p.day`, experimentId,
       );
       const rows: Record<string, unknown>[] = [];
       for (const plan of plans) {
@@ -569,6 +622,7 @@ export function exportCsv(store: Store, experimentId: number, name: ExportName) 
             mart: martCode.get(plan.mart_id), period: plan.period, day: plan.day, source: detail.source, remaining_budget: plan.remaining_budget,
             lot: lot.lotId, sku: lot.sku, Q: lot.quantity, T: lot.remainingDays, d: lot.baseDailySales, expected_waste: lot.expectedWaste,
             at_risk: lot.atRisk, chosen_rate: lot.chosenRate, best_rate: lot.bestRate, budget_limited: lot.budgetLimited, reason: lot.reason,
+            simulated: plan.simulated,
           };
           if (!lot.candidates.length) rows.push(base);
           for (const candidate of lot.candidates) {
