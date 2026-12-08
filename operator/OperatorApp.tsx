@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Activity, BarChart3, BookOpen, Calculator, CalendarClock, Check, ChevronDown, Clock, ExternalLink, FlaskConical, Leaf, ListTree, LogOut, Menu,
-  MonitorPlay, Play, Plus, Settings2, SkipForward, Square, Users, type LucideIcon,
+  Map, MonitorPlay, Play, Plus, Settings2, SkipForward, Square, Users, type LucideIcon,
 } from 'lucide-react';
 import { periodsOf } from '../shared/exampleData.ts';
 import { designName, policyFor, sequenceLabel } from '../shared/pricing.ts';
@@ -19,12 +19,15 @@ import { SourcesPanel } from './panels/Sources';
 import type { Detail, ExperimentSummary } from './types';
 import { Banner, Modal, policyLabel, statusLabel } from './ui';
 
-type Tab = 'dashboard' | 'participants' | 'plans' | 'settings' | 'results' | 'logs' | 'sources' | 'calibration';
+const CampusTourPanel = lazy(() => import('./panels/CampusTour'));
+
+type Tab = 'dashboard' | 'participants' | 'plans' | 'settings' | 'results' | 'logs' | 'sources' | 'calibration' | 'campus';
 const sections: { label: string; items: { id: Tab; label: string; Icon: LucideIcon; description: string }[] }[] = [
   {
     label: '운영',
     items: [
       { id: 'dashboard', label: '현황', Icon: Activity, description: '마트별 방문, 결제, 재고를 실시간으로 봅니다.' },
+      { id: 'campus', label: '죽전캠퍼스 체험', Icon: Map, description: '단국대학교 죽전캠퍼스를 항공 시점과 지상에서 둘러봅니다.' },
       { id: 'participants', label: '참가자·그룹', Icon: Users, description: '링크로 참여한 참가자와 그룹 배정입니다.' },
       { id: 'plans', label: '포인트 추천 근거', Icon: Calculator, description: '가상일마다 계산한 로트별 적립률과 근거입니다.' },
     ],
@@ -403,7 +406,7 @@ export default function OperatorApp() {
   const [experiments, setExperiments] = useState<ExperimentSummary[]>([]);
   const [selected, setSelected] = useState<number>();
   const [detail, setDetail] = useState<Detail>();
-  const [tab, setTab] = useState<Tab>('dashboard');
+  const [tab, setTab] = useState<Tab>(() => location.hash === '#campus' ? 'campus' : 'dashboard');
   const [navOpen, setNavOpen] = useState(false);
   const [picking, setPicking] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -413,6 +416,13 @@ export default function OperatorApp() {
   const [notice, setNotice] = useState('');
   const [tick, setTick] = useState(0);
   const timer = useRef<number>();
+  function navigateTab(next: Tab) {
+    setTab(next);
+    setNavOpen(false);
+    if (next === 'campus' || location.hash === '#campus') {
+      history.replaceState(null, '', location.pathname + location.search + (next === 'campus' ? '#campus' : ''));
+    }
+  }
 
   const notify = useCallback((message: string) => {
     setNotice(message);
@@ -501,7 +511,7 @@ export default function OperatorApp() {
                 {section.items.map(({ id, label, Icon }) => (
                   <li key={id}>
                     <button type="button" className={'sidenav-item' + (tab === id ? ' is-active' : '')} aria-current={tab === id ? 'page' : undefined}
-                      onClick={() => { setTab(id); setNavOpen(false); }}>
+                      onClick={() => navigateTab(id)}>
                       <Icon aria-hidden="true" />{label}
                     </button>
                   </li>
@@ -513,15 +523,20 @@ export default function OperatorApp() {
         {navOpen && <button type="button" className="sidenav-scrim" aria-label="메뉴 닫기" onClick={() => setNavOpen(false)} />}
 
         <main className="console-main" id="main">
-          {detail && <Lifecycle detail={detail} onConfirm={next => { setReason(''); setConfirm(next); }}
+          {detail && tab !== 'campus' && <Lifecycle detail={detail} onConfirm={next => { setReason(''); setConfirm(next); }}
             onSchedule={() => setScheduling(true)}
             onActivate={() => void act(() => api('POST', `/api/operator/experiments/${detail.experiment.id}/activate`, { listed: !detail.active }),
               detail.active ? '참가자 목록에서 내렸어요. 이미 참여한 사람은 계속 볼 수 있어요.' : '참가자 목록에 공개했어요.')} />}
-          <div className="page-head">
-            <h1>{current.label}</h1>
-            <p>{current.description}</p>
+          <div className="page-head-row">
+            <div className="page-head">
+              <h1>{current.label}</h1>
+              <p>{current.description}</p>
+            </div>
+            {tab === 'dashboard' && <button className="btn btn-outline" type="button" onClick={() => navigateTab('campus')}>
+              <Map size={17} aria-hidden="true" /> 죽전캠퍼스 체험
+            </button>}
           </div>
-          {!detail && tab !== 'sources' && <p className="loading" role="status">{experiments.length ? '불러오는 중…' : '실험이 없어요. 앱 바의 실험 선택에서 새 실험을 만들어 주세요.'}</p>}
+          {!detail && tab !== 'sources' && tab !== 'campus' && <p className="loading" role="status">{experiments.length ? '불러오는 중…' : '실험이 없어요. 앱 바의 실험 선택에서 새 실험을 만들어 주세요.'}</p>}
           {detail && selected && <>
             {tab === 'dashboard' && <DashboardPanel id={selected} tick={tick} />}
             {tab === 'settings' && <SettingsPanel detail={detail} onSaved={message => { notify(message); setTick(value => value + 1); }} onError={notify} />}
@@ -532,6 +547,7 @@ export default function OperatorApp() {
             {tab === 'calibration' && <CalibrationPanel experiments={experiments} detail={detail} onError={notify} onChanged={message => { notify(message); setTick(value => value + 1); }} />}
           </>}
           {tab === 'sources' && <SourcesPanel />}
+          {tab === 'campus' && <Suspense fallback={<p className="loading" role="status">캠퍼스를 불러오는 중…</p>}><CampusTourPanel /></Suspense>}
           
         </main>
       </div>
