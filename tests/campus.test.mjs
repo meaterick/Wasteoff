@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  campusBounds, campusBuildings, campusHeight, campusRoutes, canWalkCampus, dellsam, dellsamDeck, dellsamLength, dellsamSections, dorm, gate,
+  bear, campusBounds, campusBuildings, campusHeight, campusRoutes, canWalkCampus, dellsam, dellsamDeck, dellsamLength, dellsamSections, dorm, gate,
   historyBase, historyForecourt, horizonBounds, pointInPolygon,
   hyedangBase, hyedangForecourt, hyedangPodium, hyedangStairs,
   libraryBase, libraryForecourt, libraryPorch, librarySteps,
-  surveyElevation, tower, waterfallPool,
+  onPeacePlaza, peaceColumns, peaceCourts, peaceGardens, peacePlaza, peaceWall, surveyElevation, tower, waterfallPool,
 } from '../src/market/campusLayout.ts';
 import { canStand, homePose, room, walk } from '../src/market/layout.ts';
 
@@ -102,6 +103,44 @@ test('both library entry flights meet the modeled third-floor threshold', () => 
   assert.ok(Math.abs(entrance - libraryBase) < .002);
   assert.equal(canWalkCampus(...at(libraryPorch.inner + .4)), true);
   assert.equal(canWalkCampus(...at(.3)), false);
+});
+
+test('Peace Plaza connects the road frontage and monument while blocking the surveyed solid features', () => {
+  const route = [[10.8,-9.95],[18,-11.1],[37,-12.3],[50,-14.4],[62,-14.3],[78,-13.2],[93,-11.1],[106,-10.55]];
+  for (let i = 1; i < route.length; i++) {
+    const [[ax, az], [bx, bz]] = [route[i - 1], route[i]];
+    for (let t = 0; t <= 1; t += .025) {
+      const at = peacePlaza.point(ax + (bx - ax) * t, az + (bz - az) * t);
+      assert.equal(onPeacePlaza(...at), true);
+      assert.equal(canWalkCampus(...at), true);
+    }
+  }
+  for (const [u, v] of [[61,-18],[61,-22],[54.8,-34.5],[67,-36.5],[60.8,-53.9]]) {
+    assert.equal(canWalkCampus(...peacePlaza.point(u, v)), true);
+  }
+  const centre = peaceWall[Math.floor(peaceWall.length / 2)];
+  assert.equal(canWalkCampus((centre.inner[0] + centre.outer[0]) / 2, (centre.inner[1] + centre.outer[1]) / 2), false);
+  assert.equal(canWalkCampus(bear.x, bear.z), false);
+  for (const at of peaceColumns) assert.equal(canWalkCampus(...at), false);
+  for (const garden of peaceGardens) {
+    const [u, v] = garden.plants[0];
+    assert.equal(canWalkCampus(...peacePlaza.point(u, v)), false);
+  }
+  for (const court of peaceCourts) {
+    const heights = court.outline.map(p => campusHeight(...p));
+    assert.ok(Math.max(...heights) - Math.min(...heights) < .002);
+    assert.equal(canWalkCampus(court.x, court.z), true);
+  }
+});
+
+test('the packed Peace Plaza monument retains the named parts and a standard plaque texture', () => {
+  const glb = readFileSync(new URL('../public/models/campus/peace-monument.glb', import.meta.url));
+  const model = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12)));
+  for (const name of ['PeaceBear', 'PeaceColumn']) {
+    assert.ok(model.nodes.some(node => node.name === name && node.children.length > 0));
+  }
+  assert.equal(model.textures.length, 1);
+  assert.equal(model.images[model.textures[0].source]?.mimeType, 'image/png');
 });
 
 test('Hyedang forecourt connects to both modeled flights and keeps the railings solid', () => {
