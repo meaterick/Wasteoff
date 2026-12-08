@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { campusBuildings, campusHeight, type MapPoint } from './campusLayout';
+import { campusBuildings, campusHeight, pointInPolygon, type MapPoint } from './campusLayout';
 
 type Building = typeof campusBuildings[number];
 export type Vector = [number, number, number];
-export type CampusPart = 'box' | 'tree' | 'rock' | 'column' | 'octagon' | 'cone' | 'pyramid' | 'disc';
+export type CampusPart = 'box' | 'tree' | 'rock' | 'column' | 'octagon' | 'cone' | 'pyramid' | 'disc' |
+  'barrel-roof' | 'vehicle-body' | 'vehicle-cabin' | 'wheel';
 export type CampusScene = {
   part: (shape: CampusPart, at: Vector, size: Vector, color: string, rotation?: number) => void;
   shell: (outline: MapPoint[], base: number, roof: number, cladding: string, roofColor: string, modeledFront?: boolean) => void;
@@ -13,27 +14,35 @@ export type CampusScene = {
 
 type Profile = {
   wall: string; foundation: string; roof: string; trim: string; glass: string;
-  bay: number; lowerFloors?: number; rows?: 'ribbon' | 'vertical';
+  bay: number; lowerFloors?: number; rows?: 'ribbon' | 'vertical' | 'studios';
 };
 
 const profiles: Record<Building['style'], Profile> = {
   administration: { wall: '#d7d0bf', foundation: '#c6c0ae', roof: '#7d786a', trim: '#f2ecdc', glass: '#456b68', bay: 2.36 },
-  library: { wall: '#d0d2c9', foundation: '#a9b0a4', roof: '#747d76', trim: '#c0c5bf', glass: '#3f666b', bay: 2.85, lowerFloors: 2 },
-  union: { wall: '#a8674c', foundation: '#cec6b4', roof: '#6f6258', trim: '#d9d1bf', glass: '#57756e', bay: 3.05, lowerFloors: 2, rows: 'vertical' },
+  library: { wall: 'library-stone', foundation: '#aeb6b4', roof: 'pale-rooftop', trim: '#c7ceca', glass: 'glazing-green', bay: 2.85, lowerFloors: 2 },
+  union: { wall: 'hyedang', foundation: '#ccc4b0', roof: 'pale-rooftop', trim: '#d9d1bf', glass: 'glazing-green', bay: 3.05, lowerFloors: 2, rows: 'vertical' },
   humanities: { wall: '#b49373', foundation: '#c9bfad', roof: '#72736c', trim: '#d0c1aa', glass: '#52736c', bay: 3.15 },
-  arts: { wall: '#a98268', foundation: '#b7ac9a', roof: '#696561', trim: '#d4c9b6', glass: '#617170', bay: 3.8, rows: 'vertical' },
-  sports: { wall: '#a8a9a4', foundation: '#92928a', roof: '#555f61', trim: '#c3c3b7', glass: '#557076', bay: 4.7, rows: 'ribbon' },
-  brick: { wall: '#a67b59', foundation: '#bdb3a0', roof: '#746d5e', trim: '#c8b8a1', glass: '#54726a', bay: 2.88 },
+  arts: { wall: '#ba9678', foundation: '#b9ac9a', roof: 'pale-rooftop', trim: '#d4c9b6', glass: 'glazing-green', bay: 3.8, rows: 'vertical' },
+  sports: { wall: '#acb3b4', foundation: '#929b9d', roof: '#555f61', trim: '#c0cbcc', glass: 'glazing-blue', bay: 4.7, rows: 'ribbon' },
+  brick: { wall: 'campus-brick', foundation: '#bdb3a0', roof: 'pale-rooftop', trim: '#c8b8a1', glass: 'glazing-green', bay: 2.88 },
   stone: { wall: '#bdb7a5', foundation: '#a5a293', roof: '#777b72', trim: '#ccc6b7', glass: '#5b7874', bay: 3.05 },
-  glass: { wall: '#9aaba9', foundation: '#7e8d89', roof: '#5c6664', trim: '#c2c8bc', glass: '#527b82', bay: 2.60, rows: 'ribbon' },
+  glass: { wall: '#a4b1ae', foundation: '#869391', roof: 'pale-rooftop', trim: '#c2c8bc', glass: 'glazing-blue', bay: 2.60, rows: 'ribbon' },
   apartment: { wall: '#d2cabb', foundation: '#b4ada0', roof: '#676864', trim: '#b5aa99', glass: '#537478', bay: 3.1 },
   retail: { wall: '#aeb2a8', foundation: '#898f84', roof: '#575f5b', trim: '#bbc5be', glass: '#47746c', bay: 3.45, lowerFloors: 1, rows: 'ribbon' },
+  engineering: { wall: 'warm-brick', foundation: '#b6a690', roof: 'pale-rooftop', trim: '#cdbda5', glass: 'glazing-green', bay: 3.12, lowerFloors: 1, rows: 'studios' },
+  social: { wall: 'campus-brick', foundation: '#b8aa98', roof: 'pale-rooftop', trim: '#d1c3b2', glass: 'glazing-green', bay: 3.33, rows: 'studios' },
+  parking: { wall: '#6c716b', foundation: '#999a90', roof: 'pale-rooftop', trim: '#babbaf', glass: '#46504c', bay: 4.8 },
+  dormitory: { wall: 'warm-brick', foundation: '#c1b7a3', roof: 'pale-rooftop', trim: '#ddd4b9', glass: 'glazing-green', bay: 2.75 },
+  grandstand: { wall: '#858e85', foundation: '#888a80', roof: '#929a90', trim: '#c5cabf', glass: '#47615e', bay: 3.95 },
 };
 
 type Edge = { a: MapPoint; b: MapPoint; length: number; x: number; z: number; nx: number; nz: number; yaw: number; tx: number; tz: number };
 // Identifiable frontage on the surveyed outline, matched against the public campus photographs.
 const facadeAnchors: Record<number, MapPoint> = {
   455430338: [72, -203], 455430339: [161, -303], 455428875: [243, -404], 825154288: [284, -213],
+  455430335: [32, -298], 455430336: [69, -339], 455430337: [111, -378], 455430334: [7, -262],
+  825154286: [285, -115], 825154287: [279, -157], 824829170: [285, -306],
+  757042592: [126, -971], 1182250400: [112, -880],
 };
 const storefronts: Record<number, string> = {
   837267884: '단대성지프라자', 837267885: '단대프라자 1차', 837492900: '단대프라자 2차', 837492898: '단대프라자 3차', 280575890: '단대로데오타워',
@@ -62,8 +71,40 @@ function edges(ring: MapPoint[]): Edge[] {
 const move = (face: Edge, along: number, outward: number, y: number): Vector =>
   [face.x + face.tx * along + face.nx * outward, y, face.z + face.tz * along + face.nz * outward];
 
+function roofDeck(scene: CampusScene, building: Building, face: Edge, cap: number) {
+  const { length, yaw } = face;
+  const width = Math.min(30, length * .52);
+  const depth = Math.min(10.3, width * .63);
+  if (width < 5.4) return;
+  const wings = building.style === 'library' || building.style === 'dormitory' || building.style === 'union';
+  const inset = [depth * .67, depth + 1, depth + 5, depth + 12].find(candidate =>
+    [-1, 1].every(a => [-1, 1].every(b => {
+      const [x, , z] = move(face, a * width / 2, -candidate + b * depth / 2, cap);
+      return pointInPolygon(x, z, building.outline);
+    })));
+  if (inset === undefined) return;
+  const box = (u: number, v: number, y: number, size: Vector, color: string) =>
+    scene.part('box', move(face, u, v - inset, y), size, color, yaw);
+  const lift = wings ? (building.style === 'library' ? 3.65 : 2.75) : 1.18 + building.id % 5 * .22;
+  box(0, 0, cap + lift / 2, [width, lift, depth], wings ? profiles[building.style].wall : '#ada99b');
+  box(0, 0, cap + lift + .07, [width + .22, .18, depth + .20], 'pale-rooftop');
+  if (wings) {
+    const n = Math.max(2, Math.floor(width / 2.5));
+    for (let i = 0; i < n; i++) {
+      const u = width * ((i + .5) / n - .5);
+      box(u, depth / 2 + .064, cap + lift * .55, [1.31, lift * .62, .14], 'glazing-green');
+    }
+  }
+  for (const u of [-.31, .31]) {
+    box(width * u, -.18, cap + lift + .36, [1.38, .51, 2.2], '#767e79');
+    box(width * u, -.18, cap + lift + .62, [1.48, .11, 2.28], '#c9c9ba');
+    box(width * u, 1.47, cap + lift + .28, [1.46, .28, .48], '#aaa89d');
+  }
+}
+
 export function modelCampusBuildings(scene: CampusScene) {
   for (const building of campusBuildings) {
+    if (building.style === 'grandstand') continue;
     const ring = orderedRing(building.outline);
     const profile = profiles[building.style];
     const sides = edges(ring);
@@ -77,8 +118,7 @@ export function modelCampusBuildings(scene: CampusScene) {
     const floorH = h / floors;
     const cap = y + h;
     const administration = building.style === 'administration';
-    const cladding = administration ? 'beomjeong-granite' :
-      building.style === 'union' ? 'hyedang' : building.style === 'brick' ? 'campus-brick' : profile.wall;
+    const cladding = administration ? 'beomjeong-granite' : profile.wall;
     const box = (at: Vector, size: Vector, color: string, yaw = main.yaw) => scene.part('box', at, size, color, yaw);
     scene.shell(ring, y, cap, cladding, profile.roof, administration);
 
@@ -88,11 +128,24 @@ export function modelCampusBuildings(scene: CampusScene) {
       const isMain = face === main;
       const bays = Math.max(1, Math.round(face.length / profile.bay));
       const spacing = face.length / (bays + .28);
+      if (building.style === 'parking') {
+        for (let floor = 0; floor < floors; floor++) {
+          const deck = y + floorH * (floor + 1);
+          box(move(face, 0, .17, deck - .19), [face.length, .42, .74], '#b8b9ad', face.yaw);
+          box(move(face, 0, .11, deck - floorH * .56), [face.length - .3, floorH * .53, .22], '#424845', face.yaw);
+          for (let index = 0; index < bays; index++) {
+            const along = (index - (bays - 1) / 2) * spacing;
+            box(move(face, along, .37, deck - floorH * .52), [.39, floorH * .79, .38], profile.trim, face.yaw);
+          }
+        }
+        continue;
+      }
       const portion = isMain ? 3.8 : 0;
       const plinth = (profile.lowerFloors ?? 0) * floorH;
       if (plinth) box(move(face, 0, .025, y + plinth / 2), [face.length, plinth, .11], profile.foundation, face.yaw);
       box(move(face, 0, .10, y + .14), [face.length + .04, .25, .20], profile.foundation, face.yaw);
-      box(move(face, 0, .105, cap + .035), [face.length + .12, .28, .19], profile.trim, face.yaw);
+      box(move(face, 0, .11, cap + .25), [face.length + .12, .74, .23], profile.trim, face.yaw);
+      box(move(face, 0, .13, cap + .67), [face.length + .16, .135, .30], '#ddd9cb', face.yaw);
       for (let floor = 0; floor < floors; floor++) {
         const level = y + floorH * (floor + .56);
         if (profile.rows === 'ribbon' || building.style === 'library' && floor === 1) {
@@ -103,16 +156,21 @@ export function modelCampusBuildings(scene: CampusScene) {
           }
           continue;
         }
+        if (profile.rows === 'studios' && floor > 0) {
+          box(move(face, 0, .24, level - floorH * .39), [face.length + .09, .27, .58], profile.trim, face.yaw);
+          box(move(face, 0, .20, level + floorH * .34), [face.length, .12, .35], '#b4a08d', face.yaw);
+        }
         for (let b = 0; b < bays; b++) {
           const along = (b - (bays - 1) / 2) * spacing;
           if (floor === 0 && Math.abs(along) < portion) continue;
           const tall = profile.rows === 'vertical' || (building.style === 'library' && floor > 1);
-          const width = spacing * (tall ? .47 : .58);
+          const width = spacing * (tall ? .47 : profile.rows === 'studios' ? .73 : .58);
           const height = floorH * (tall ? .65 : .48);
-          const pale = b % 8 === 2 && floor % 4 === 1;
-          box(move(face, along, .115, level), [width + .16, height + .17, .21], '#454e4a', face.yaw);
-          box(move(face, along, .225, level), [width, height, .065], pale ? '#7c9087' : profile.glass, face.yaw);
-          box(move(face, along, .232, level - height * .15), [width, .052, .072], '#a0a8a0', face.yaw);
+          const pale = (b * 17 + floor * 13 + building.id) % 21 < 3;
+          box(move(face, along, .103, level), [width + .20, height + .18, .19], '#4f514a', face.yaw);
+          box(move(face, along, .198, level), [width, height, .062], pale ? 'glazing-shaded' : profile.glass, face.yaw);
+          box(move(face, along, .239, level - height * .15), [width, .053, .077], '#87938c', face.yaw);
+          if (profile.rows === 'studios') box(move(face, along, .241, level), [.062, height, .078], '#737f77', face.yaw);
           box(move(face, along, .25, level - height / 2 - .07), [width + .22, .115, .31], profile.trim, face.yaw);
         }
         if (building.style === 'apartment' || building.style === 'union' && floor < 2) {
@@ -121,12 +179,15 @@ export function modelCampusBuildings(scene: CampusScene) {
       }
     }
 
+    if (!administration && building.style !== 'sports' && building.style !== 'parking' && building.style !== 'apartment') {
+      roofDeck(scene, building, main, cap);
+    }
     if (administration) {
       scene.beomjeong([main.x, y, main.z], main.yaw);
       scene.sign('단국대학교', move(main, 0, -4.30, y + 3.98), 5.8, .43, main.yaw, '#234864');
     } else if (building.style === 'library') {
       box(move(main, 0, .28, y + 1.65), [6.9, 3.3, .36], '#303f3e');
-      box(move(main, 0, .38, y + 5.65), [13.9, 3.9, .29], '#497c7b');
+      box(move(main, 0, .38, y + 5.65), [13.9, 3.9, .29], 'glazing-blue');
       for (const along of [-6.3, -4.18, -2.09, 0, 2.09, 4.18, 6.3]) {
         box(move(main, along, .58, y + 5.62), [.11, 4.02, .17], '#365b5a');
       }
@@ -141,6 +202,27 @@ export function modelCampusBuildings(scene: CampusScene) {
         box(move(main, 0, .55, y + floorH * level), [main.length * .65, .23, .45], '#cdc5b1');
       }
       for (let j = -5; j <= 5; j++) box(move(main, j * 2, .56, y + h * .48), [.15, h * .78, .17], '#cecbb7');
+    } else if (building.style === 'engineering' || building.style === 'social' || building.style === 'dormitory') {
+      const ends = [main.length * -.35, main.length * .33];
+      for (const [i, along] of ends.entries()) {
+        const width = Math.min(4.9, main.length * .11);
+        box(move(main, along, .46, y + h * .50), [width + .56, h, 1.02], i ? profile.trim : '#b8ab94');
+        box(move(main, along, 1.00, y + h * .51), [width * .70, h * .89, .14], 'glazing-green');
+        for (let j = 1; j < floors; j++) {
+          box(move(main, along, 1.09, y + floorH * j), [width * .72, .15, .13], '#778b83');
+        }
+      }
+      box(move(main, 0, .44, y + 1.45), [8.15, 2.98, .69], 'glazing-dark');
+      box(move(main, 0, 1.47, y + 3.09), [10.6, .34, 2.73], profile.trim);
+    } else if (building.style === 'sports') {
+      const long = sides.reduce((best, face) => face.length > best.length ? face : best);
+      const maxDepth = Math.max(...ring.map(([x, z]) => -((x - long.x) * long.nx + (z - long.z) * long.nz)));
+      const mid = move(long, 0, -maxDepth / 2, cap - .04);
+      scene.part('barrel-roof', mid, [long.length + .65, 7.05, maxDepth + .38], 'standing-seam', long.yaw);
+      for (const edge of [-1, 1]) {
+        box(move(long, 0, -maxDepth / 2 + edge * maxDepth / 2, cap + .09), [long.length + .8, .24, .46],
+          '#96a29e', long.yaw);
+      }
     } else if (building.style === 'union') {
       box(move(main, 0, .27, y + 2.28), [8.9, 4.20, .39], '#425958');
       for (const along of [-4.9, -2.45, 2.45, 4.9]) box(move(main, along, .56, y + 2.52), [.42, 5.08, .50], '#d8cdb9');

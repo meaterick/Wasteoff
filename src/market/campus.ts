@@ -3,13 +3,14 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { modelCampusBuildings, orderedRing, triangulate, type CampusPart, type Vector } from './campusArchitecture';
 import { plantCampusTrees, type CampusPlant } from './campusTrees';
+import { addCampusTerrain, type Keep } from './campusTerrain';
+import { modelCampusGrounds } from './campusGrounds';
+import { addForestCanopy } from './campusForest';
 import {
   administrationFountain as fountain, bear, campusAreas, campusBounds, campusHeight, campusMarkers, campusOutline, campusRoutes, gate,
-  horizonBounds, outdoorColliders, park, plaza, pointInPolygon, stadiumArea, tower, waterfallPool, distanceToSegment, extents, type MapPoint,
+  intersectsFootprint, outdoorColliders, park, plaza, pointInPolygon, stadiumArea, tower, waterfallPool, distanceToSegment, extents, type MapPoint,
 } from './campusLayout';
 import { canvasMap } from './textures';
-
-type Keep = <T extends { dispose(): void }>(resource: T) => T;
 
 const forestry = ['#526a39', '#52634d', '#49704d', '#66774a', '#64794d', '#6e8053'];
 const asphalt = '#626967';
@@ -20,21 +21,56 @@ const gateBlue = '#29537a';
 const facadeMaterials: Record<string, { color: string; roughness?: number; envMapIntensity?: number }> = {
   hyedang: { color: '#b87c5b' },
   'campus-brick': { color: '#c68965' },
+  'warm-brick': { color: '#b99177' },
+  'library-stone': { color: '#e9ece8' },
+  'pale-rooftop': { color: '#d0c7b5', roughness: .93 },
+  'standing-seam': { color: '#bbc6c6', roughness: .47, envMapIntensity: .36 },
+  'glazing-blue': { color: '#344f57', roughness: .27, envMapIntensity: .67 },
+  'glazing-green': { color: '#384b43', roughness: .32, envMapIntensity: .55 },
+  'glazing-dark': { color: '#263535', roughness: .28, envMapIntensity: .50 },
+  'glazing-shaded': { color: '#6f8278', roughness: .52, envMapIntensity: .30 },
   tower: { color: '#c6bdad' },
   'beomjeong-granite': { color: '#ffffff' },
   'plaza-granite': { color: '#ffffff' },
   'gate-pavers': { color: '#ffffff' },
   'fountain-water': { color: '#304e4b', roughness: .19, envMapIntensity: .55 },
 };
+const campusAvenues = new Set([829478720, 1158568774, 280575868, 280575866, 280575867, 280575870, 280575872, 280575873, 280575874, 782814513]);
+const roadWidth = (line: typeof campusRoutes[number]) => line.id === 1158568774 ? 15 :
+  line.id === 280575866 ? 10.9 : line.id === 280575868 ? 8.8 : line.width;
 const streetRoutes = new Set(['secondary', 'tertiary', 'residential', 'service', 'primary', 'living_street', 'unclassified']);
 const surveyedAreas = campusAreas.map(area => ({ ...area, ...extents(area.outline) }));
 const woods = surveyedAreas.filter(area => area.kind === 'wood');
 const inBounds = (x: number, z: number, shape: ReturnType<typeof extents>) =>
   x > shape.left && x < shape.right && z > shape.back && z < shape.front;
 
-export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, isActive: () => boolean) {
+function loft(rows: number[][][]) {
+  const vertices = rows.flat(2);
+  const uv = rows.flatMap((row, i) => row.flatMap((_, j) => [j / (row.length - 1), i / (rows.length - 1)]));
+  const indices: number[] = [];
+  const width = rows[0].length;
+  for (let i = 1; i < rows.length; i++) {
+    for (let j = 1; j < width; j++) {
+      const a = (i - 1) * width + j - 1, b = a + width;
+      indices.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+  }
+  for (let i = 1; i < width - 1; i++) {
+    const end = (rows.length - 1) * width;
+    indices.push(0, i + 1, i, end, end + i, end + i + 1);
+  }
+  const result = new THREE.BufferGeometry();
+  result.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  result.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  result.setIndex(indices);
+  result.computeVertexNormals();
+  return result;
+}
+
+export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, isActive: () => boolean, assets: THREE.LoadingManager) {
   const district = new THREE.Group();
   district.name = 'Jukjeon Campus — surveyed map';
+  district.scale.z = -1; // Survey north is positive. World north faces negative Z.
   scene.add(district);
   const materials = new Map<string, THREE.MeshStandardMaterial>();
   const material = (color: string) => {
@@ -50,10 +86,12 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     return mat;
   };
 
-  const loader = new THREE.TextureLoader();
+  const loader = new THREE.TextureLoader(assets);
   for (const [key, file, normal] of [
     ['hyedang', 'campus/hyedang-brick', false], ['tower', 'campus/tower-granite', false],
     ['campus-brick', 'campus/hyedang-brick', false],
+    ['warm-brick', 'campus/hyedang-brick', false], ['library-stone', 'campus/beomjeong-granite', false],
+    ['pale-rooftop', 'concrete_tiles_nor_gl', true],
     ['beomjeong-granite', 'campus/beomjeong-granite', false], ['plaza-granite', 'campus/plaza-granite', false],
     ['gate-pavers', 'campus/gate-pavers', false], [asphalt, 'campus/gate-asphalt', false],
     ['fountain-water', 'asphalt_02_nor_gl', true],
@@ -78,6 +116,17 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     tex.anisotropy = 4;
   }
 
+  const seams = keep(canvasMap(256, 64, ctx => {
+    ctx.fillStyle = '#d3d9d6';
+    ctx.fillRect(0, 0, 256, 64);
+    for (let x = 0; x < 256; x += 8) {
+      ctx.fillStyle = '#8a9694';
+      ctx.fillRect(x, 0, 1, 64);
+      ctx.fillStyle = '#eaf0ed';
+      ctx.fillRect(x + 1, 0, 1, 64);
+    }
+  }));
+  material('standing-seam').map = seams;
   const shapes: Record<CampusPart, THREE.BufferGeometry> = {
     box: keep(new THREE.BoxGeometry(1, 1, 1)),
     tree: keep(new THREE.SphereGeometry(1, 10, 7)),
@@ -87,6 +136,18 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     cone: keep(new THREE.ConeGeometry(1, 1, 8)),
     pyramid: keep(new THREE.ConeGeometry(1, 1, 4)),
     disc: keep(new THREE.CylinderGeometry(1, 1, 1, 24).rotateX(Math.PI / 2)),
+    wheel: keep(new THREE.CylinderGeometry(.5, .5, 1, 11).rotateX(Math.PI / 2)),
+    'barrel-roof': keep(loft([-.5, .5].map(x => Array.from({ length: 25 }, (_, i) => {
+      const angle = i / 24 * Math.PI;
+      return [x, Math.sin(angle), -.5 * Math.cos(angle)];
+    })).map(row => [...row, row[0]]))),
+    'vehicle-body': keep(loft([
+      [-.5, .0, .42], [-.43, .30, .49], [-.27, .45, .50], [.17, .50, .50], [.48, .29, .47], [.50, .06, .43],
+    ].map(([x, h, side]) => [[x, -.35, -side], [x, h * .63, -side], [x, h, -side * .78], [x, h, side * .78], [x, h * .63, side], [x, -.35, side], [x, -.35, -side]]))),
+    'vehicle-cabin': keep(loft([
+      [-.50, -.46, .50], [-.28, .40, .41], [-.08, .50, .42], [.25, .44, .41], [.50, -.46, .44],
+    ].map(([x, h, side]) => [[x, -.48, -side], [x, h * .78, -side], [x, h, -side * .86], [x, h, side * .86],
+      [x, h * .78, side], [x, -.48, side], [x, -.48, -side]]))),
   };
   const clusters = new Map<string, { shape: CampusPart; finish: string; casts: boolean; instances: { matrix: THREE.Matrix4; color: string }[] }>();
   const transform = new THREE.Object3D();
@@ -124,6 +185,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     })));
     panel.position.set(...at);
     panel.rotation.y = yaw;
+    panel.scale.x = -1;
     district.add(panel);
   }
 
@@ -160,91 +222,12 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
       uv.push(0, footA / 2, 0, cap / 2, length, footB / 2, length, cap / 2);
     }
     addMesh(vertices, triangles, facade, uv, true);
-    addMesh(ring.flatMap(([x, z]) => [x, cap, z]), triangulate(ring).flatMap(([a, b, c]) => [c, b, a]), top, undefined, true);
+    addMesh(ring.flatMap(([x, z]) => [x, cap, z]), triangulate(ring).flatMap(([a, b, c]) => [c, b, a]),
+      top, ring.flatMap(([x, z]) => [x / 5.6, z / 5.6]), true);
   }
 
   const dx = campusBounds.right - campusBounds.left;
   const dz = campusBounds.front - campusBounds.back;
-  const ground = keep(new THREE.PlaneGeometry(dx + 8, dz + 8, Math.ceil(dx / 6), Math.ceil(dz / 6)));
-  ground.rotateX(-Math.PI / 2);
-  ground.translate((campusBounds.left + campusBounds.right) / 2, -.37, (campusBounds.front + campusBounds.back) / 2);
-  const vertices = ground.attributes.position;
-  const uv = ground.attributes.uv;
-  const tint = new THREE.Color();
-  const cols: number[] = [];
-  for (let i = 0; i < vertices.count; i++) {
-    const x = vertices.getX(i);
-    const z = vertices.getZ(i);
-    vertices.setY(i, campusHeight(x, z) - .37);
-    uv.setXY(i, x / 3.2, z / 3.2);
-    const wooded = woods.some(area => inBounds(x, z, area) && pointInPolygon(x, z, area.outline));
-    const inside = pointInPolygon(x, z, campusOutline);
-    const variation = Math.sin(x * .052) * Math.cos(z * .061) * .045 + Math.sin(x * .73 - z * .69) * .016;
-    tint.set(wooded ? '#61774b' : inside ? '#7b975b' : '#768761').offsetHSL(variation * .17, variation * .5, variation);
-    cols.push(tint.r, tint.g, tint.b);
-  }
-  ground.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-  ground.computeVertexNormals();
-  const grain = keep(loader.load('/textures/campus/lawn-grass.webp', texture => {
-    if (!isActive()) return;
-    texture.colorSpace = THREE.SRGBColorSpace;
-    groundMesh.material.needsUpdate = true;
-    redraw();
-  }, undefined, redraw));
-  grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
-  grain.anisotropy = 8;
-  const groundMesh = new THREE.Mesh(ground, keep(new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, roughness: 1, envMapIntensity: .14 })));
-  groundMesh.receiveShadow = true;
-  district.add(groundMesh);
-
-  // The immediate campus uses the dense grid. The surrounding hills continue on the wider survey tile.
-  const geo = horizonBounds;
-  const terrainPhoto = keep(loader.load('/textures/campus/terrain-jukjeon.webp', texture => {
-    if (!isActive()) return;
-    texture.colorSpace = THREE.SRGBColorSpace;
-    const body = groundMesh.material;
-    body.onBeforeCompile = shader => {
-      shader.uniforms.terrainPhoto = { value: texture };
-      shader.vertexShader = 'varying vec3 tourWorldPosition;\n' + shader.vertexShader.replace('#include <begin_vertex>',
-        '#include <begin_vertex>\n tourWorldPosition = (modelMatrix * vec4(position, 1.0)).xyz;');
-      shader.fragmentShader = 'uniform sampler2D terrainPhoto;\n varying vec3 tourWorldPosition;\n' + shader.fragmentShader.replace('#include <color_fragment>',
-        `#include <color_fragment>
-          vec2 geoUv = (tourWorldPosition.xz - vec2(${geo.left}.0, ${geo.back}.0)) / vec2(${geo.right - geo.left}.0, ${geo.front - geo.back}.0);
-          vec3 aerial = texture2D(terrainPhoto, clamp(geoUv, 0.0, 1.0)).rgb;
-          float aerialMix = mix(0.13, 0.89, smoothstep(78.0, 530.0, distance(cameraPosition, tourWorldPosition)));
-          diffuseColor.rgb = mix(diffuseColor.rgb, aerial, aerialMix);`);
-    };
-    body.needsUpdate = true;
-    backdropMaterial.color.set('#ffffff');
-    backdropMaterial.map = texture;
-    backdropMaterial.needsUpdate = true;
-    redraw();
-  }, undefined, redraw));
-  terrainPhoto.anisotropy = 8;
-  const backdropMaterial = keep(new THREE.MeshStandardMaterial({ color: '#637b57', roughness: 1, envMapIntensity: .20 }));
-  const fringe: [number, number, number, number][] = [
-    [geo.left, campusBounds.left, geo.back, geo.front],
-    [campusBounds.right, geo.right, geo.back, geo.front],
-    [campusBounds.left, campusBounds.right, geo.back, campusBounds.back],
-    [campusBounds.left, campusBounds.right, campusBounds.front, geo.front],
-  ];
-  for (const [left, right, back, front] of fringe) {
-    const width = right - left;
-    const length = front - back;
-    const mesh = keep(new THREE.PlaneGeometry(width, length, Math.ceil(width / 32), Math.ceil(length / 32)));
-    mesh.rotateX(-Math.PI / 2);
-    mesh.translate((right + left) / 2, -.52, (front + back) / 2);
-    const vertices = mesh.attributes.position;
-    for (let i = 0; i < vertices.count; i++) {
-      const x = vertices.getX(i), z = vertices.getZ(i);
-      vertices.setY(i, campusHeight(x, z) - .52);
-      mesh.attributes.uv.setXY(i, (x - geo.left) / (geo.right - geo.left), (z - geo.back) / (geo.front - geo.back));
-    }
-    mesh.computeVertexNormals();
-    const patch = new THREE.Mesh(mesh, backdropMaterial);
-    patch.receiveShadow = true;
-    district.add(patch);
-  }
 
   function sampled(points: MapPoint[], spacing: number) {
     const output: MapPoint[] = [];
@@ -301,21 +284,23 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
       }
       indices.push(i, i + 1, i + 2);
     }
-    for (const [a, b, c] of triangulate(outline)) tile(outline[a], outline[b], outline[c], 4);
+    const bounds = extents(outline);
+    const subdivisions = Math.max(0, Math.min(4, Math.ceil(Math.log2(Math.max(bounds.width, bounds.depth) / 5))));
+    for (const [a, b, c] of triangulate(outline)) tile(outline[a], outline[b], outline[c], subdivisions);
     addMesh(vertices, indices, color, uv);
   }
   for (const area of surveyedAreas) {
-    if (area.kind === 'paved') cover(area.outline, -.086, area.id === 837268905 ? 'plaza-granite' : brick);
-    if (area.kind === 'water') cover(area.outline, -.12, '#497d81');
-    if (area.kind === 'pitch') cover(area.outline, -.09, area.id === stadiumArea.id ? '#945751' : area.use === 'tennis' ? '#627d83' : '#63836a');
+    if (area.kind === 'paved') cover(area.outline, -.086, area.id === 837268905 ? 'gate-pavers' : brick);
+    if (area.kind === 'water') cover(area.outline, -.12, 'fountain-water');
+    if (area.kind === 'pitch' && area.id !== stadiumArea.id && area.use !== 'tennis') cover(area.outline, -.09, '#63836a');
   }
 
   for (const line of campusRoutes) {
     if (line.points.length < 2) continue;
     const road = streetRoutes.has(line.kind);
     const street = road && line.width > 6;
-    const entry = [829478720, 1158568774, 280575868, 280575866].includes(line.id);
-    const displayWidth = line.id === 1158568774 ? 15 : line.id === 280575868 ? 8.8 : line.width;
+    const entry = campusAvenues.has(line.id);
+    const displayWidth = roadWidth(line);
     if (street) ribbon(line.points, line.width + 2.45, -.215, '#9e9c91');
     ribbon(line.points, displayWidth, road ? -.13 : -.046,
       road ? asphalt : line.kind === 'path' ? '#a5a292' : pavement);
@@ -325,7 +310,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
         ribbon(line.points, 2.38, -.125, 'gate-pavers', side * (displayWidth / 2 + 1.49));
         ribbon(line.points, .31, -.07, 'plaza-granite', side * (displayWidth / 2 + .13));
       }
-      if (line.id !== 1158568774) {
+      if (displayWidth >= 8 && line.id !== 1158568774) {
         for (const side of [-1, 1]) ribbon(line.points, .106, -.1, '#d6b261', side * .19);
       }
     }
@@ -360,7 +345,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     }
   }
 
-  const models = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const models = new GLTFLoader(assets).setMeshoptDecoder(MeshoptDecoder);
   function loadCampusModel(file: string, add: (asset: THREE.Group) => void) {
     models.load(`/models/${file}.glb`, ({ scene: asset }) => {
       const resources = new Set<{ dispose(): void }>();
@@ -617,24 +602,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
   part('cone', [shelter.x, deck + 5.24, shelter.z], [2.47, 1.44, 2.47], '#42494a', Math.PI / 8);
   sign('폭포공원', [park.x, campusHeight(park.x, park.z) + 1.44, park.z], 2.98, .47);
 
-  const centre = extents(stadiumArea.outline);
-  const tangent = new THREE.Vector2(1, .93).normalize();
-  const sportPoint = (along: number, across: number): MapPoint =>
-    [centre.x + along * tangent.x - across * tangent.y, centre.z + along * tangent.y + across * tangent.x];
-  const pitch = [sportPoint(-50, -27), sportPoint(50, -27), sportPoint(50, 27), sportPoint(-50, 27)];
-  cover(pitch, -.044, '#577e58');
-  const line = (points: MapPoint[]) => ribbon(points, .14, -.02, '#e9eadd');
-  line([...pitch, pitch[0]]);
-  line([sportPoint(0, -27), sportPoint(0, 27)]);
-  const ring = circle(0, 0, 9.15, 40).map(([a, b]) => sportPoint(a, b));
-  line([...ring, ring[0]]);
-  for (const end of [-1, 1]) {
-    line([sportPoint(end * 50, -17), sportPoint(end * 34, -17), sportPoint(end * 34, 17), sportPoint(end * 50, 17)]);
-    const a = sportPoint(end * 50, -3.66), b = sportPoint(end * 50, 3.66);
-    const [centerX, centerZ] = sportPoint(end * 50, 0);
-    for (const [x, z] of [a, b]) part('column', [x, campusHeight(x, z) + 1.12, z], [.058, 2.43, .058], paint);
-    box(centerX, campusHeight(centerX, centerZ) + 2.32, centerZ, .12, .11, 7.32, paint, -Math.atan2(tangent.y, tangent.x));
-  }
+  modelCampusGrounds({ part, cover, ribbon });
 
   function busShelter(x: number, z: number, label: string) {
     const y = campusHeight(x, z);
@@ -660,7 +628,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
 
   // Build a spatial shortlist for vegetation so it stays off the imported paths and footprints.
   const sections = campusRoutes.flatMap(route => route.points.slice(1).map((b, i) => ({
-    a: route.points[i], b, width: route.width / 2 + 2.6,
+    a: route.points[i], b, width: roadWidth(route) / 2 + 2.6,
   })));
   const sectionBins = new Map<string, typeof sections>();
   const grid = 28;
@@ -722,17 +690,43 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
       part('tree', [x + .91 * scale, y + height * .78, z - .57], [1.06 * scale, 1.39 * scale, 1.22 * scale], color, variant * .7);
     }
   }
-  const noTrees = surveyedAreas.filter(area => ['pitch', 'paved', 'water'].includes(area.kind));
+  const noTrees = surveyedAreas.filter(area => ['pitch', 'paved', 'water', 'parking'].includes(area.kind));
+  const blocksPlant = (x: number, z: number, clearance: number) =>
+    outdoorColliders.some(shape => intersectsFootprint(x, z, clearance, shape)) ||
+    noTrees.some(area => inBounds(x, z, area) && pointInPolygon(x, z, area.outline));
+  function nearRoute(x: number, z: number, clearance = 0) {
+    const bin = sectionBins.get(`${Math.floor(x / grid)},${Math.floor(z / grid)}`);
+    return bin?.some(s => distanceToSegment(x, z, s.a, s.b) < s.width + clearance) ?? false;
+  }
+
+  // Plant the formal road avenues in addition to the irregular woodland.
+  const flowerAvenues = new Set([280575866, 280575867, 280575873]);
+  for (const route of campusRoutes.filter(line => campusAvenues.has(line.id))) {
+    const points = sampled(route.points, flowerAvenues.has(route.id) ? 8.9 : 11.7);
+    for (const side of [-1, 1]) {
+      let previous: MapPoint | undefined;
+      for (let i = 1; i < points.length - 1; i++) {
+        const [x, z] = points[i];
+        const [ax, az] = points[i - 1], [bx, bz] = points[i + 1];
+        const distance = Math.hypot(bx - ax, bz - az) || 1;
+        const offset = (roadWidth(route) / 2 + 3.5) * side;
+        const px = x - (bz - az) / distance * offset;
+        const pz = z + (bx - ax) / distance * offset;
+        if (previous && Math.hypot(px - previous[0], pz - previous[1]) < 7.5) continue;
+        if (Math.hypot(px - tower.x, pz - tower.z) < 15 || nearRoute(px, pz) || blocksPlant(px, pz, 1.8)) continue;
+        const style = flowerAvenues.has(route.id) && (i + side) % 4 !== 0 ? 'cherry' : 'broadleaf';
+        plants.push({ x: px, z: pz, style, scale: .77 + rand() * .26, variant: i + (side === 1 ? 13 : 1) });
+        previous = [px, pz];
+      }
+    }
+  }
   for (let i = 0; i < 4300; i++) {
     const x = campusBounds.left + rand() * dx, z = campusBounds.back + rand() * dz;
     const inWood = woods.some(area => inBounds(x, z, area) && pointInPolygon(x, z, area.outline));
     if (!inWood && rand() < .74) continue;
     if (Math.hypot(x - tower.x, z - tower.z) < 12 ||
       Math.hypot(x - fountain.x, z - fountain.z) < fountain.radius + 3 || Math.hypot(x - plaza.x, z - plaza.z) < 33) continue;
-    const bin = sectionBins.get(`${Math.floor(x / grid)},${Math.floor(z / grid)}`);
-    if (bin?.some(s => distanceToSegment(x, z, s.a, s.b) < s.width)) continue;
-    if (outdoorColliders.some(shape => Math.abs(x - shape.x) < shape.width / 2 + 4 && Math.abs(z - shape.z) < shape.depth / 2 + 4)) continue;
-    if (noTrees.some(area => inBounds(x, z, area) && pointInPolygon(x, z, area.outline))) continue;
+    if (nearRoute(x, z) || blocksPlant(x, z, 3.0) || plants.some(plant => Math.hypot(x - plant.x, z - plant.z) < 4.8)) continue;
     tree(x, z, .61 + rand() * .76, inWood ? i % 6 !== 5 : i % 6 === 2, i);
   }
   plantCampusTrees(district, plants, loader, keep, redraw, isActive);
@@ -762,56 +756,11 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     district.add(mesh);
   }
 
-  // NIR/visible vegetation cover controls the larger mixed crowns outside the detailed paths.
-  keep(loader.load('/textures/campus/forest-cover.webp', texture => {
+  addCampusTerrain(district, loader, keep, redraw, (image, canopy) => {
     if (!isActive()) return;
-    const mask = texture.image as HTMLImageElement;
-    const sample = document.createElement('canvas');
-    sample.width = mask.width;
-    sample.height = mask.height;
-    const context = sample.getContext('2d', { willReadFrequently: true });
-    if (!context) return;
-    context.drawImage(mask, 0, 0);
-    const density = context.getImageData(0, 0, mask.width, mask.height).data;
-    const crowns = new Map<string, { matrix: THREE.Matrix4; color: THREE.Color }[]>();
-    const shade = new THREE.Color();
-    const placement = new THREE.Object3D();
-    for (let z = -2350; z <= 1480; z += 22) {
-      for (let x = -1510; x <= 1930; x += 22) {
-        const px = x + (rand() - .5) * 17;
-        const pz = z + (rand() - .5) * 17;
-        const col = Math.floor((px - geo.left) / (geo.right - geo.left) * mask.width);
-        const row = Math.floor((geo.front - pz) / (geo.front - geo.back) * mask.height);
-        const cover = density[(row * mask.width + col) * 4] / 255;
-        if (cover < .73 || rand() > .13 + cover * .83) continue;
-        const near = px > campusBounds.left && px < campusBounds.right && pz > campusBounds.back && pz < campusBounds.front;
-        if (near && !woods.some(area => inBounds(px, pz, area) && pointInPolygon(px, pz, area.outline))) continue;
-        const bin = sectionBins.get(`${Math.floor(px / grid)},${Math.floor(pz / grid)}`);
-        if (bin?.some(section => distanceToSegment(px, pz, section.a, section.b) < section.width + 8)) continue;
-        const radius = 6.6 + rand() * 6.3;
-        const altitude = campusHeight(px, pz);
-        placement.position.set(px, altitude + 2.7 + rand() * 2.8, pz);
-        placement.scale.set(radius, radius * .50, radius * (1.04 + rand() * .26));
-        placement.rotation.y = rand() * Math.PI;
-        placement.updateMatrix();
-        shade.set(forestry[Math.floor(rand() * forestry.length)]).offsetHSL((rand() - .5) * .026, .063, (rand() - .5) * .14);
-        const key = `${Math.floor(px / 240)},${Math.floor(pz / 240)}`;
-        const bank = crowns.get(key) ?? [];
-        bank.push({ matrix: placement.matrix.clone(), color: shade.clone() });
-        crowns.set(key, bank);
-      }
-    }
-    const canopy = keep(new THREE.SphereGeometry(1, 8, 4, 0, Math.PI * 2, 0, Math.PI * .84));
-    for (const instances of crowns.values()) {
-      const trees = keep(new THREE.InstancedMesh(canopy, material('#ffffff'), instances.length));
-      instances.forEach(({ matrix, color }, i) => {
-        trees.setMatrixAt(i, matrix);
-        trees.setColorAt(i, color);
-      });
-      trees.computeBoundingSphere();
-      trees.receiveShadow = true;
-      district.add(trees);
-    }
-    redraw();
-  }, undefined, redraw));
+    addForestCanopy(district, image, canopy, keep, (x, z) => {
+      if (pointInPolygon(x, z, campusOutline) && !woods.some(area => inBounds(x, z, area) && pointInPolygon(x, z, area.outline))) return false;
+      return !nearRoute(x, z, 3.0) && !blocksPlant(x, z, 2.4);
+    }, redraw);
+  });
 }

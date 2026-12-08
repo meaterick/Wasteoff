@@ -100,6 +100,7 @@ def extract(osm_path, facilities_path, tile_path):
             buildings.append(shape)
         if closed and not props.get('building'):
             kind = ('campus' if props.get('amenity') == 'university' else
+                    'parking' if props.get('amenity') == 'parking' else
                     'water' if natural == 'water' else 'wood' if natural == 'wood' else
                     'park' if leisure == 'park' else 'pitch' if leisure == 'pitch' else
                     'paved' if highway == 'pedestrian' and (props.get('area') == 'yes' or props.get('place') == 'square')

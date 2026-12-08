@@ -1,6 +1,6 @@
 # 죽전캠퍼스 지도 자료
 
-- 건물 외곽선, 도로·계단, 공원과 운동장 윤곽, 정류장·조형물 좌표는 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)의 [2026-12-07 지도 추출 범위](https://www.openstreetmap.org/export#map=16/37.3202/127.1285)에서 가져왔습니다. OpenStreetMap 원자료와 정리한 지도 데이터의 해당 부분에는 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)이 적용됩니다. 게임은 데이터를 묶어서 배포하며 실행 중 지도 서비스를 호출하지 않습니다.
+- 건물 외곽선, 도로·계단, 공원과 운동장, 노외 주차장 윤곽, 정류장·조형물 좌표는 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)의 [2026-12-07 지도 추출 범위](https://www.openstreetmap.org/export#map=16/37.3202/127.1285)에서 가져왔습니다. OpenStreetMap 원자료와 정리한 지도 데이터의 해당 부분에는 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)이 적용됩니다. 게임은 데이터를 묶어서 배포하며 실행 중 지도 서비스를 호출하지 않습니다.
 - 시설명과 안내 지도 위치는 [단국대학교 공식 캠퍼스맵](https://www.dankook.ac.kr/web/kor/campusmap)의 죽전 시설 목록으로 대조했습니다. 시설 안내 표지와 건물 윤곽의 중심은 실제 데이터에서도 서로 다를 수 있습니다.
 - 고도는 [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)의 [N37E127 높이 타일](https://s3.amazonaws.com/elevation-tiles-prod/skadi/N37/N37E127.hgt.gz)에서 읽었습니다. 한국에 해당하는 SRTM 계열 입력은 약 30m 간격입니다. 게임의 10m 격자는 이를 보간한 값이며 원 자료의 해상도가 높아지는 것은 아닙니다. 캠퍼스 체험의 지형은 실험 지도와 별개이며, 오르막과 주변 산지는 같은 고도 자료로 연결합니다.
 - 항공 시점의 지표는 [Copernicus Sentinel-2](https://sentinels.copernicus.eu/web/sentinel/missions/sentinel-2) 자료를 사용합니다. 2025년 6월 22일 장면 `S2A_52SCG_20250622_0_L2A`를 잘라 재투영하고 색을 조정했습니다. 같은 장면의 가시광 적색과 근적외선으로 식생 밀도를 계산해 숲을 배치했습니다. Contains modified Copernicus Sentinel data 2025. [공개 장면 메타데이터](https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/S2A_52SCG_20250622_0_L2A)
@@ -10,6 +10,8 @@
 - 범정관의 전면 회랑, 양 끝의 돌출부와 팔각 지붕, 쌍계단과 분수는 HanKooKin의 [범정관 정면](https://commons.wikimedia.org/wiki/File:2_dankook_0.jpg)과 [광장에서 본 범정관](https://commons.wikimedia.org/wiki/File:0_DankookU_2.jpg)을 대조해 모델링했습니다. 화강석 타일에는 두 번째 사진에서 채취한 석재 표면을 사용했습니다. 두 원본은 Wikimedia Commons에서 퍼블릭 도메인으로 표시됩니다.
 - 폴리헤이븐의 [Pine Tree 01](https://polyhaven.com/a/pine_tree_01)과 [Tree Small 02](https://polyhaven.com/a/tree_small_02)에서 나무껍질과 잎의 색상·투명도 이미지를 추출했습니다. 정문의 소나무와 관목용 가지와 줄기 메시는 별도로 제작했습니다. [Grass Ground](https://polyhaven.com/a/grass_ground)와 [Grey Roof Tiles 02](https://polyhaven.com/a/grey_roof_tiles_02)는 잔디와 범정관 지붕에 사용했습니다. 네 자료 모두 [CC0](https://creativecommons.org/publicdomain/zero/1.0/)입니다.
 - 산책로 가로등에는 폴리헤이븐의 [Street Lamp 01](https://polyhaven.com/a/street_lamp_01) CC0 모델을 사용했습니다.
+- 전체 전경은 죽전캠퍼스 안내도의 시설 배치와 정문 쪽에서 내려다본 시점을 바탕으로 잡았습니다. 운동장 타원과 주차장 경계는 지도 윤곽을 따릅니다. 트랙 차선과 관중석, 옥상 설비, 주차 구획과 차량은 입체로 구성했습니다.
+- 산지의 수관 질감과 봄철 가로수의 꽃은 [paint-campus-canopy.py](../scripts/paint-campus-canopy.py)로 생성합니다. 산지 수관을 배치하는 범위에는 Sentinel-2에서 계산한 식생 밀도를 사용합니다.
 - 건물의 등록 높이가 있으면 그 값을, 등록 층수만 있으면 용도별 층고로 환산한 값을 씁니다. 두 값이 빠진 건물의 높이와 사진의 사각지대에 있는 입면, 조경, 시설물 치수는 추정했습니다.
 
 지도 데이터는 [campusSurvey.json](../src/market/campusSurvey.json)에 있습니다. 추출에 쓴 OSM 경계 상자는 `127.1225,37.3145,127.1345,37.3258`입니다. 학교 공식 지도에서 죽전 시설 목록을 받아 `python scripts/import-jukjeon.py map.osm facilities.json N37E127.hgt.gz src/market/campusSurvey.json`으로 다시 생성할 수 있습니다.
