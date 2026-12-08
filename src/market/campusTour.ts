@@ -1,39 +1,40 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildCampus } from './campus';
-import { campusHeight, canWalkCampus, type MapPoint } from './campusLayout';
+import { campusHeight, canWalkCampus } from './campusLayout';
+import { campusPlaces as tourStops } from './campusPlaces';
+export { campusPlaces as tourStops } from './campusPlaces';
 
 export type TourMode = 'aerial' | 'ground';
 export type TourDirection = 'forward' | 'back' | 'left' | 'right';
 export type CampusPose = { x: number; z: number; yaw: number };
 
-type Stop = { name: string; view: MapPoint; look: MapPoint; aerial?: [number, number, number] };
-export const tourStops: Stop[] = [
-  { name: '정문 · 상징탑', view: [-19, -25], look: [22.5, -68.8] },
-  { name: '범정관', view: [36.2, -175.3], look: [69, -204], aerial: [6, 60, -133] },
-  { name: '퇴계기념중앙도서관', view: [168, -299], look: [160, -302] },
-  { name: '혜당관', view: [250, -420], look: [242, -405] },
-  { name: '평화의광장 · 곰상', view: [257, -437], look: [291.4, -420.9] },
-  { name: '폭포공원', view: [456, -312], look: [441, -288] },
-  { name: '대운동장', view: [653, -284], look: [651, -330] },
-  { name: '행복기숙사', view: [111, -949], look: [113, -986] },
-];
-const defaultTarget = new THREE.Vector3(165, 113, -322);
-const defaultCamera = new THREE.Vector3(-226, 391, 506);
-const entranceTarget = new THREE.Vector3(55, 18, -167);
-const entranceCamera = new THREE.Vector3(22, 58, 30);
+export type TourMarker = { index: number; x: number; y: number };
+export const campusOverview = -1;
 export const entranceView = -2;
-const campusOverview = -1;
+export const centralView = -3;
+
+const wideTarget = new THREE.Vector3(190, 61, 419);
+const wideCamera = new THREE.Vector3(-154, 500, -377);
+const centralTarget = new THREE.Vector3(156, 58, 291);
+const centralCamera = new THREE.Vector3(-112, 212, -206);
+const entranceTarget = new THREE.Vector3(48, 21, 162);
+const entranceCamera = new THREE.Vector3(-8, 66, -27);
 const keys: Record<string, TourDirection> = {
   KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back',
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
 };
 
-export function mountCampusTour(canvas: HTMLCanvasElement, viewport: HTMLElement) {
+export function mountCampusTour(
+  canvas: HTMLCanvasElement,
+  viewport: HTMLElement,
+  mark: (markers: TourMarker[]) => void,
+  firstFrame: () => void,
+) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(1.6, window.devicePixelRatio || 1));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.02;
+  renderer.toneMappingExposure = 1.01;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -42,11 +43,12 @@ export function mountCampusTour(canvas: HTMLCanvasElement, viewport: HTMLElement
   const keep = <T extends { dispose(): void }>(resource: T) => { resources.add(resource); return resource; };
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#9cc5dd');
-  scene.fog = new THREE.FogExp2('#c4d9e2', .00047);
-  const ambient = new THREE.HemisphereLight('#e5effb', '#a6a18b', 1.42);
+  const haze = new THREE.Color('#b8cedc');
+  scene.fog = new THREE.FogExp2(haze, .00047);
+  const ambient = new THREE.HemisphereLight('#e6f0ff', '#9da18c', 1.29);
   scene.add(ambient);
-  const sun = new THREE.DirectionalLight('#fff1d9', 2.38);
-  const shadowSize = navigator.hardwareConcurrency >= 6 && !matchMedia('(pointer: coarse)').matches ? 2048 : 1024;
+  const sun = new THREE.DirectionalLight('#fff0d4', 2.53);
+  const shadowSize = navigator.hardwareConcurrency >= 6 && !matchMedia('(pointer: coarse)').matches ? 3072 : 1536;
   sun.castShadow = true;
   sun.shadow.mapSize.set(shadowSize, shadowSize);
   sun.shadow.bias = -.00016;
@@ -54,9 +56,9 @@ export function mountCampusTour(canvas: HTMLCanvasElement, viewport: HTMLElement
   scene.add(sun, sun.target);
 
   const camera = new THREE.PerspectiveCamera(49, 1, 1.1, 8500);
-  camera.position.copy(entranceCamera);
+  camera.position.copy(wideCamera);
   const orbit = new OrbitControls(camera, canvas);
-  orbit.target.copy(entranceTarget);
+  orbit.target.copy(wideTarget);
   orbit.enableDamping = true;
   orbit.dampingFactor = .15;
   orbit.minDistance = 50;
@@ -67,7 +69,10 @@ export function mountCampusTour(canvas: HTMLCanvasElement, viewport: HTMLElement
   orbit.update();
 
   let mode: TourMode = 'aerial';
-  let stopIndex = entranceView;
+  let stopIndex = campusOverview;
+  let labels = false;
+  let ready = false;
+  let painted = false;
   let dirty = true;
   let disposed = false;
   const moveKeys = new Set<string>();
@@ -78,24 +83,52 @@ export function mountCampusTour(canvas: HTMLCanvasElement, viewport: HTMLElement
   let last = 0;
   let shadowKey = '';
   const direction = new THREE.Vector3();
-  const sky = keep(new THREE.TextureLoader().load('/textures/campus/summer-clouds.webp', texture => {
+  const projected = new THREE.Vector3();
+  const assets = new THREE.LoadingManager();
+  assets.onLoad = () => { ready = true; dirty = true; };
+  const sky = keep(new THREE.TextureLoader(assets).load('/textures/campus/summer-clouds.webp', texture => {
     if (disposed) return;
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.mapping = THREE.EquirectangularReflectionMapping;
-    scene.background = texture;
-    scene.backgroundRotation.set(-.19, -.7, 0);
-    scene.backgroundIntensity = 1.12;
     scene.environment = texture;
     scene.environmentIntensity = .72;
-    scene.environmentRotation.copy(scene.backgroundRotation);
+    scene.environmentRotation.y = 2.18;
     dirty = true;
   }));
   sky.anisotropy = 4;
+  const skydome = new THREE.Mesh(keep(new THREE.SphereGeometry(6900, 24, 16)), keep(new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: { skyPhoto: { value: sky }, horizon: { value: haze } },
+    vertexShader: `
+      varying vec3 skyRay;
+      void main() {
+        skyRay = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform sampler2D skyPhoto;
+      uniform vec3 horizon;
+      varying vec3 skyRay;
+      void main() {
+        vec3 ray = normalize(skyRay);
+        float bearing = atan(ray.z, ray.x) / 6.2831853 + .153;
+        float elevation = asin(clamp(ray.y, -.999, .999));
+        vec2 skyUV = vec2(fract(bearing), .5 + max(0.0, elevation + .09) / 3.1415926);
+        vec3 clouds = texture2D(skyPhoto, skyUV).rgb * 1.12;
+        gl_FragColor = vec4(mix(horizon, clouds, smoothstep(-.05, .21, ray.y)), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  })));
+  skydome.frustumCulled = false;
+  skydome.renderOrder = -1;
+  scene.add(skydome);
   buildCampus(scene, keep, () => {
     if (disposed) return;
     dirty = true;
     renderer.shadowMap.needsUpdate = true;
-  }, () => !disposed);
+  }, () => !disposed, assets);
 
   function resize() {
     const { clientWidth: width, clientHeight: height } = viewport;
@@ -107,8 +140,9 @@ export function mountCampusTour(canvas: HTMLCanvasElement, viewport: HTMLElement
   }
 
   function setProjection() {
-    camera.fov = mode === 'ground' ? 65 : stopIndex === entranceView
-      ? THREE.MathUtils.clamp(38 * (1.37 / camera.aspect) ** .5, 38, 60) : 49;
+    const nominal = stopIndex === campusOverview ? 40 : stopIndex === centralView ? 42 : stopIndex === entranceView ? 39 : 46;
+    const fit = THREE.MathUtils.clamp(nominal * (1.25 / camera.aspect) ** .67, nominal, 74);
+    camera.fov = mode === 'ground' ? 65 : fit;
     camera.near = mode === 'aerial' ? 1.1 : .16;
     camera.updateProjectionMatrix();
   }
@@ -120,7 +154,7 @@ export function mountCampusTour(canvas: HTMLCanvasElement, viewport: HTMLElement
     const { view: [x, z], look: [lx, lz] } = tourStops[Math.max(0, index)];
     ground.x = x;
     ground.z = z;
-    ground.yaw = Math.atan2(lx - x, z - lz);
+    ground.yaw = Math.atan2(lx - x, lz - z);
     ground.pitch = .055;
   }
 
@@ -139,13 +173,17 @@ export function mountCampusTour(canvas: HTMLCanvasElement, viewport: HTMLElement
       orbit.target.copy(entranceTarget);
       camera.position.copy(entranceCamera);
     } else if (index === campusOverview) {
-      orbit.target.copy(defaultTarget);
-      camera.position.copy(defaultCamera);
+      orbit.target.copy(wideTarget);
+      camera.position.copy(wideCamera);
+    } else if (index === centralView) {
+      orbit.target.copy(centralTarget);
+      camera.position.copy(centralCamera);
     } else {
       const { look: [x, z], aerial } = tourStops[index];
       const y = campusHeight(x, z);
-      orbit.target.set(x, y + 11, z);
-      camera.position.set(...(aerial ?? [x - 95, y + 123, z + 175]));
+      orbit.target.set(x, y + 11, -z);
+      const [cx, cy, cz] = aerial ?? [x - 85, y + 94, z + 139];
+      camera.position.set(cx, cy, -cz);
     }
     if (orbit.enabled) orbit.update();
     dirty = true;
@@ -159,7 +197,7 @@ export function mountCampusTour(canvas: HTMLCanvasElement, viewport: HTMLElement
     const speed = moveKeys.has('ShiftLeft') || moveKeys.has('ShiftRight') ? 7.2 : 3.9;
     const distance = Math.min(.14, dt) * speed / Math.hypot(forward, lateral);
     const dx = (Math.sin(ground.yaw) * forward + Math.cos(ground.yaw) * lateral) * distance;
-    const dz = (-Math.cos(ground.yaw) * forward + Math.sin(ground.yaw) * lateral) * distance;
+    const dz = (Math.cos(ground.yaw) * forward - Math.sin(ground.yaw) * lateral) * distance;
     const parts = Math.max(1, Math.ceil(Math.hypot(dx, dz) / .19));
     for (let i = 0; i < parts; i++) {
       if (canWalkCampus(ground.x + dx / parts, ground.z)) ground.x += dx / parts;
@@ -173,18 +211,19 @@ export function mountCampusTour(canvas: HTMLCanvasElement, viewport: HTMLElement
     const aerial = mode === 'aerial';
     const wide = aerial && stopIndex === campusOverview;
     const entrance = aerial && stopIndex === entranceView;
-    const sector = wide ? 600 : entrance ? 54 : aerial ? 150 : 35;
+    const central = aerial && stopIndex === centralView;
+    const sector = wide ? 185 : central ? 110 : entrance ? 54 : aerial ? 115 : 35;
     const x = Math.round(focus.x / sector) * sector;
-    const z = Math.round(focus.z / sector) * sector;
+    const z = Math.round((aerial ? -focus.z : focus.z) / sector) * sector;
     const key = `${mode}/${stopIndex}/${x}/${z}`;
     if (key === shadowKey) return;
     shadowKey = key;
     const base = campusHeight(x, z);
-    const extent = wide ? 690 : entrance ? 127 : aerial ? 177 : 54;
-    sun.position.set(x - extent * 1.04, base + extent * 1.33, z + extent * .47);
-    sun.target.position.set(x, base, z);
+    const extent = wide ? 689 : central ? 420 : entrance ? 134 : aerial ? 149 : 54;
+    sun.position.set(x + extent * .64, base + extent * 1.34, -z - extent * .79);
+    sun.target.position.set(x, base, -z);
     Object.assign(sun.shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent, near: 1, far: extent * 4.2 });
-    sun.shadow.normalBias = wide ? 1.15 : entrance ? .24 : .14;
+    sun.shadow.normalBias = wide ? .68 : central ? .40 : entrance ? .18 : .12;
     sun.shadow.camera.updateProjectionMatrix();
     renderer.shadowMap.needsUpdate = true;
     dirty = true;
@@ -195,20 +234,35 @@ export function mountCampusTour(canvas: HTMLCanvasElement, viewport: HTMLElement
     frameId = requestAnimationFrame(frame);
     const dt = (time - (last || time)) / 1000;
     last = time;
-    if (!viewport.clientWidth || document.hidden) return;
+    if (!ready || !viewport.clientWidth || document.hidden) return;
     if (mode === 'aerial') {
       if (orbit.update()) dirty = true;
     } else {
       if (moveOnFoot(dt)) dirty = true;
       const height = campusHeight(ground.x, ground.z) + 1.7;
-      camera.position.set(ground.x, height, ground.z);
+      camera.position.set(ground.x, height, -ground.z);
       const cosine = Math.cos(ground.pitch);
-      camera.lookAt(ground.x + Math.sin(ground.yaw) * cosine, height + Math.sin(ground.pitch), ground.z - Math.cos(ground.yaw) * cosine);
+      camera.lookAt(ground.x + Math.sin(ground.yaw) * cosine, height + Math.sin(ground.pitch), -ground.z - Math.cos(ground.yaw) * cosine);
     }
     lightForView();
     if (!dirty) return;
     dirty = false;
+    skydome.position.copy(camera.position);
     renderer.render(scene, camera);
+    if (!painted) {
+      painted = true;
+      firstFrame();
+    }
+    if (labels && mode === 'aerial') {
+      const width = viewport.clientWidth, height = viewport.clientHeight;
+      mark(tourStops.flatMap(({ marker: [x, y, z] }, index) => {
+        projected.set(x, y, -z).project(camera);
+        if (projected.z < -1 || projected.z > 1 || Math.abs(projected.x) > .97 || Math.abs(projected.y) > .95) return [];
+        return [{ index, x: (projected.x + 1) * width / 2, y: (1 - projected.y) * height / 2 }];
+      }));
+    } else {
+      mark([]);
+    }
   }
   frameId = requestAnimationFrame(frame);
 
@@ -247,12 +301,13 @@ export function mountCampusTour(canvas: HTMLCanvasElement, viewport: HTMLElement
 
   return {
     setView,
+    setLabels(visible: boolean) { labels = visible; dirty = true; },
     focus() { canvas.focus({ preventScroll: true }); },
     move(id: TourDirection, pressed: boolean) { if (pressed) pads.add(id); else pads.delete(id); },
     pose(): CampusPose {
       if (mode === 'ground') return ground;
       camera.getWorldDirection(direction);
-      return { x: orbit.target.x, z: orbit.target.z, yaw: Math.atan2(direction.x, -direction.z) };
+      return { x: orbit.target.x, z: -orbit.target.z, yaw: Math.atan2(direction.x, -direction.z) };
     },
     dispose() {
       disposed = true;

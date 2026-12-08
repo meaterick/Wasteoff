@@ -82,16 +82,19 @@ export function intersectsFootprint(x: number, z: number, radius: number, shape:
   return ring.some((end, i) => distanceToSegment(x, z, ring[(i + ring.length - 1) % ring.length], end) < radius);
 }
 
-type BuildingStyle = 'administration' | 'library' | 'union' | 'humanities' | 'arts' | 'sports' | 'brick' | 'stone' | 'glass' | 'apartment' | 'retail';
+type BuildingStyle = 'administration' | 'library' | 'union' | 'humanities' | 'arts' | 'sports' | 'brick' | 'stone' |
+  'glass' | 'apartment' | 'retail' | 'engineering' | 'social' | 'parking' | 'dormitory' | 'grandstand';
 const styles: Record<number, BuildingStyle> = {
   455430338: 'administration', 455430339: 'library', 455428875: 'union', 825154288: 'humanities',
   455428873: 'arts', 757042595: 'arts', 824829166: 'arts', 280575856: 'sports',
-  455430340: 'glass', 455430341: 'brick', 825154286: 'brick', 825154287: 'stone',
-  455430335: 'brick', 455430336: 'brick', 455430337: 'brick', 455430334: 'brick',
-  824829171: 'glass', 824829170: 'humanities', 757042592: 'brick',
+  455430340: 'glass', 455430341: 'brick', 825154286: 'brick', 825154287: 'humanities',
+  455430335: 'engineering', 455430336: 'engineering', 455430337: 'engineering', 455430334: 'social',
+  824829171: 'glass', 824829170: 'humanities', 757042592: 'dormitory', 1182250400: 'dormitory', 757042593: 'dormitory',
+  280575862: 'parking', 824829164: 'grandstand', 757042594: 'arts', 824829165: 'stone', 757042596: 'stone',
+  1306714112: 'glass', 280575863: 'glass', 455428201: 'stone',
 };
 const fallbackFloors: Record<number, number> = {
-  280575856: 4, 455428873: 3, 280575862: 3, 824829166: 4, 757042594: 3,
+  280575856: 3, 455428873: 3, 280575862: 3, 824829166: 4, 757042594: 3, 1306714112: 3,
   837267885: 4, 837267884: 4, 837492898: 5, 837492899: 4, 837492900: 4, 280575890: 5,
 };
 export const campusBuildings = survey.buildings.map(building => {
@@ -142,9 +145,21 @@ const waterTerraces = campusAreas.filter(area => area.kind === 'water').map(area
   level: Math.min(...area.outline.map(([x, z]) => surveyElevation(x, z))) + .8,
 }));
 const fountainGrade = surveyElevation(administrationFountain.x, administrationFountain.z);
+const stadium = extents(stadiumArea.outline);
+const trackGrade = surveyElevation(stadium.x, stadium.z);
 
 export function campusHeight(x: number, z: number) {
   let altitude = surveyElevation(x, z);
+  // Level the surveyed athletics oval, blending into the existing embankment.
+  if (x > stadium.left - 12 && x < stadium.right + 12 && z > stadium.back - 12 && z < stadium.front + 12) {
+    if (pointInPolygon(x, z, stadiumArea.outline)) altitude = trackGrade;
+    else {
+      const distance = Math.min(...stadiumArea.outline.map((b, i, ring) =>
+        distanceToSegment(x, z, ring[(i + ring.length - 1) % ring.length], b)));
+      const fringe = Math.min(1, distance / 12);
+      altitude = trackGrade + (altitude - trackGrade) * fringe * fringe * (3 - 2 * fringe);
+    }
+  }
   const pool = administrationFountain;
   const poolDistance = Math.hypot(x - pool.x, z - pool.z);
   if (poolDistance < pool.radius + 7) {

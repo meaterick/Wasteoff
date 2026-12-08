@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { campusHeight } from './campusLayout';
 
 type Keep = <T extends { dispose(): void }>(resource: T) => T;
-export type CampusPlant = { x: number; z: number; scale: number; style: 'pine' | 'broadleaf' | 'shrub'; variant: number };
+export type CampusPlant = { x: number; z: number; scale: number; style: 'pine' | 'broadleaf' | 'shrub' | 'cherry'; variant: number };
 
 const woodUp = new THREE.Vector3(0, 1, 0);
 const pineSilhouette = [
@@ -35,7 +35,9 @@ function branchingMesh(style: CampusPlant['style'], variant: number) {
     const radius = (pine ? .208 : .174) * (1 - (i - 1) / trunk.length);
     tube(trunk[i - 1], trunk[i], radius, i === 5 ? .012 : radius - .024, 8);
   }
-  for (let i = 0; i < 17; i++) {
+  const branchCount = pine ? 16 : shrub ? 9 : 12;
+  const twigCount = pine ? 4 : 3;
+  for (let i = 0; i < branchCount; i++) {
     const tier = shrub ? 1 + i % 4 : 2 + i % 4;
     const a = trunk[tier].clone().lerp(trunk[tier - 1], random() * .66);
     const angle = i * 2.399 + variant * .9;
@@ -47,16 +49,16 @@ function branchingMesh(style: CampusPlant['style'], variant: number) {
     elbow.y -= pine ? .19 : .06;
     tube(a, elbow, .081 * length, .029 * length, 5);
     tube(elbow, tip, .030 * length, .008, 5);
-    for (let sprig = 0; sprig < 4; sprig++) {
-      const stem = elbow.clone().lerp(tip, sprig / 5);
+    for (let sprig = 0; sprig < twigCount; sprig++) {
+      const stem = elbow.clone().lerp(tip, sprig / (twigCount + 1));
       const twigAngle = angle + (sprig % 2 === 0 ? .86 : -.86);
       const twig = stem.clone().add(new THREE.Vector3(Math.cos(twigAngle) * .60, .15 + random() * .30, Math.sin(twigAngle) * .60));
       tube(stem, twig, .017, .004, 4);
-      for (let spray = 0; spray < (pine ? 10 : 8); spray++) {
+      for (let spray = 0; spray < (pine ? 8 : 6); spray++) {
         const spread = random() * Math.PI * 2;
         const r = Math.sqrt(random()) * (pine ? .82 : .87);
-        const w = pine ? .54 + random() * .42 : .55 + random() * .49;
-        const h = pine ? 1.0 + random() * .54 : .91 + random() * .64;
+        const w = pine ? .59 + random() * .44 : .78 + random() * .55;
+        const h = pine ? 1.0 + random() * .58 : 1.06 + random() * .70;
         const card = new THREE.PlaneGeometry(w, h);
         card.rotateZ((random() - .5) * 1.63);
         card.rotateX((random() - .5) * 2.15);
@@ -84,6 +86,7 @@ export function plantCampusTrees(
   const bark = keep(new THREE.MeshStandardMaterial({ roughness: .92, color: '#ab967f' }));
   const pine = keep(new THREE.MeshStandardMaterial({ roughness: .94, side: THREE.DoubleSide, alphaTest: .30 }));
   const broadleaf = keep(new THREE.MeshStandardMaterial({ roughness: .88, side: THREE.DoubleSide, alphaTest: .31 }));
+  const cherry = keep(new THREE.MeshStandardMaterial({ roughness: .81, side: THREE.DoubleSide, alphaTest: .34 }));
   const map = (name: string, material: THREE.MeshStandardMaterial) => {
     const texture = keep(loader.load(`/textures/campus/${name}.webp`, loaded => {
       if (!isActive()) return;
@@ -97,6 +100,7 @@ export function plantCampusTrees(
   map('pine-bark', bark);
   map('pine-needles', pine);
   map('broadleaf', broadleaf);
+  map('spring-cherry', cherry);
 
   const colors = ['#d0ce8a', '#a9c196', '#d8dfb2', '#8da16f', '#f0e5af'];
   const groups = new Map<string, CampusPlant[]>();
@@ -120,7 +124,7 @@ export function plantCampusTrees(
       geometry.set(key, model);
     }
     const trunk = keep(new THREE.InstancedMesh(model.bark, bark, entries.length));
-    const leaves = keep(new THREE.InstancedMesh(model.foliage, style === 'pine' ? pine : broadleaf, entries.length));
+    const leaves = keep(new THREE.InstancedMesh(model.foliage, style === 'pine' ? pine : style === 'cherry' ? cherry : broadleaf, entries.length));
     entries.forEach(({ x, z, scale, variant }, i) => {
       place.position.set(x, campusHeight(x, z) - .19, z);
       place.rotation.y = variant * 1.31;
@@ -129,7 +133,7 @@ export function plantCampusTrees(
       place.updateMatrix();
       trunk.setMatrixAt(i, place.matrix);
       leaves.setMatrixAt(i, place.matrix);
-      leaves.setColorAt(i, tint.set(colors[variant % colors.length]));
+      leaves.setColorAt(i, tint.set(style === 'cherry' ? '#f0d3dc' : colors[variant % colors.length]));
     });
     trunk.castShadow = trunk.receiveShadow = true;
     leaves.castShadow = leaves.receiveShadow = true;

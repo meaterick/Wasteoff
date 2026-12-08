@@ -89,7 +89,7 @@ export function CampusMap({ pose, overview, onToggle }: { pose: () => CampusPose
 
       ctx.save();
       ctx.translate(mx(p.x), mz(p.z));
-      ctx.rotate(Math.PI - p.yaw);
+      ctx.rotate(p.yaw);
       ctx.beginPath();
       ctx.moveTo(0, -8);
       ctx.lineTo(5.1, 5);
