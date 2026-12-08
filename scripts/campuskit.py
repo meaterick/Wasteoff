@@ -197,7 +197,8 @@ class Model:
         if hasattr(mat, 'use_nodes') and not mat.node_tree:
             mat.use_nodes = True
         tree = mat.node_tree
-        shader = tree.nodes.get('Principled BSDF')
+        # By type: node names are translated when Blender's interface language is not English.
+        shader = next(node for node in tree.nodes if node.type == 'BSDF_PRINCIPLED')
         rgba = (*linear(color), 1)
         shader.inputs['Base Color'].default_value = rgba
         shader.inputs['Roughness'].default_value = roughness
@@ -238,9 +239,10 @@ class Model:
         # The reflection reverses the winding, so the point order is reversed as well.
         self.surfaces[self.current][material].append([Vector((u, -v, h)) for u, v, h in reversed(points)])
 
-    def occluder(self, *points):
-        """A face that darkens the contact shadows of every node but is not exported, such as the ground."""
-        self.occluders.append([Vector((u, -v, h)) for u, v, h in reversed(points)])
+    def occluder(self, *points, group=None):
+        """A face that darkens the contact shadows of every node (or only of `group`) but is not exported,
+        such as the ground."""
+        self.occluders.append((group, [Vector((u, -v, h)) for u, v, h in reversed(points)]))
 
     def solid(self, material, outline, low, high, top=True, bottom=False, sides=True):
         """Extrude a counter-clockwise outline [(u, v), ...] from `low` to `high`."""
@@ -335,9 +337,12 @@ class Model:
             return a.lerp(b, s).lerp(d.lerp(c, s), t)
         return [[at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)] for i in range(nu) for j in range(nv)]
 
-    def export(self, path, shadows=True, ray_length=2.6, rays=12, strength=.55, image_quality=86, cell=2.5):
+    def export(self, path, shadows=True, ray_length=2.6, rays=12, strength=.55, image_quality=86, cell=2.5,
+               bottom_origins=False):
         """Write the GLB. Contact shadows are baked per face corner into COLOR_0 (multiplied by the runtime).
-        Quads longer than `cell` metres are subdivided first so the shading does not smear across big faces."""
+        Quads longer than `cell` metres are subdivided first so the shading does not smear across big faces.
+        `bottom_origins` puts the origin of every mesh object at the bottom centre of its bounding box (the node
+        origins stay where the script drew them)."""
         if shadows and cell:
             for by_material in self.surfaces.values():
                 for key, faces in by_material.items():
@@ -353,7 +358,8 @@ class Model:
             empty = bpy.data.objects.new(group, None)
             bpy.context.collection.objects.link(empty)
             vertices, polygons = [], []
-            for faces in [*by_material.values(), self.occluders]:
+            occluders = [points for owner, points in self.occluders if owner in (None, group)]
+            for faces in [*by_material.values(), occluders]:
                 for points in faces:
                     polygons.append(tuple(range(len(vertices), len(vertices) + len(points))))
                     vertices.extend(points)
@@ -397,6 +403,13 @@ class Model:
                 obj = bpy.data.objects.new(f'{group} {key}', mesh)
                 bpy.context.collection.objects.link(obj)
                 obj.parent = empty
+                if bottom_origins:
+                    low = Vector([min(v.co[i] for v in mesh.vertices) for i in range(3)])
+                    high = Vector([max(v.co[i] for v in mesh.vertices) for i in range(3)])
+                    origin = Vector(((low.x + high.x) / 2, (low.y + high.y) / 2, low.z))
+                    for vertex in mesh.vertices:
+                        vertex.co -= origin
+                    obj.location = origin
         bpy.ops.export_scene.gltf(filepath=str(path), export_format='GLB', export_image_format='JPEG',
                                   export_image_quality=image_quality, export_vertex_color='ACTIVE')
         triangles = sum(sum(len(p) - 2 for p in faces) for by_material in self.surfaces.values() for faces in by_material.values())

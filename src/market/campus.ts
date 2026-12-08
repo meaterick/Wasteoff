@@ -11,8 +11,9 @@ import { modelPeacePlaza, plantPeacePlaza } from './campusPeacePlaza';
 import { campusSurface } from './campusSurface';
 import {
   administrationFountain as fountain, bear, campusAreas, campusBenches, campusBounds, campusHeight, campusMarkers, campusOutline, campusRoutes, gate,
-  dellsam, dellsamApproachId, dellsamDeck, dellsamRouteId, onDellsamDeck, engineeringHalls, historyForecourt, hyedangCourt, hyedangForecourt,
-  intersectsFootprint, onPeacePlaza, outdoorColliders, park, peaceColumns, peaceCourts, peacePlaza, pointInPolygon, stadiumArea, tower, waterfallPool, distanceToSegment, extents, type MapPoint,
+  dellsam, dellsamApproachId, dellsamDeck, dellsamRouteId, onDellsamDeck, eastHalls, engineeringHalls, historyForecourt, hyedangCourt, hyedangForecourt,
+  intersectsFootprint, modelledRoutes, onPeacePlaza, outdoorColliders, park, peaceColumns, peaceCourts, peacePlaza, pointInPolygon, stadiumArea, tower,
+  waterfallPool, distanceToSegment, extents, type MapPoint,
 } from './campusLayout';
 import { campusModels } from './campusModels';
 import engineeringSite from './engineeringSite.json' with { type: 'json' };
@@ -393,7 +394,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
       cover([[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => hall.frame.point(u, v)), -.07, 'sidewalk-pavers', true);
     }
   }
-  const routes = campusRoutes.filter(line => line.id !== dellsamRouteId);
+  const routes = campusRoutes.filter(line => line.id !== dellsamRouteId && !modelledRoutes.has(line.id));
   for (const line of routes) {
     let course = line.points;
     if (line.id === dellsamApproachId) {
@@ -532,6 +533,11 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     sign(hall.label, [ex, hall.datum + 4.05, ez], 3.3, .62, Math.atan2(ux, uz), '#2f3836');
     const [jx, jz] = hall.frame.point(jointU, jointV - 2.0);
     sign(hall.label, [jx, hall.datum + 3.75, jz], 2.6, .44, Math.atan2(uz, -ux), '#2f3836');
+  }
+  for (const hall of eastHalls) {
+    // Name plates over the turret doors on the parking road, above their canopies.
+    const { at: [x, z], out: [dx, dz], level } = hall.entrances.turret;
+    sign(hall.label, [x + dx * .1, hall.datum + level + 3.8, z + dz * .1], 2.4, .5, Math.atan2(dx, dz), '#2f3836');
   }
 
   // The actual approach has an open intersection and a freestanding split granite tower.

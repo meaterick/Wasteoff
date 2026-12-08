@@ -5,8 +5,8 @@
 // the whole file, or one named node of it, at a survey point (x, height above the map datum, z) with a yaw;
 // `replaces` lists the OSM building ids that campusArchitecture.ts then leaves out of the procedural massing.
 import {
-  concertHallId, engineeringHalls, historyBase, historyForecourt, historyHallId, hyedangBase, hyedangForecourt, hyedangHallId,
-  libraryBase, libraryForecourt, libraryId,
+  concertHallId, eastHallFoot, eastHalls, engineeringHalls, historyBase, historyForecourt, historyHallId, hyedangBase,
+  hyedangForecourt, hyedangHallId, libraryBase, libraryForecourt, libraryId,
 } from './campusLayout.ts';
 
 export type ModelPlacement = { name: string; node?: string; at: [x: number, y: number, z: number]; yaw: number };
@@ -32,6 +32,13 @@ export const campusModels: CampusModel[] = [
       at(hall.frame, hall.datum, `${hall.label} classroom bar`, 'EngineeringBar'),
       at(hall.frame, hall.headDatum, `${hall.label} head block`, 'EngineeringHead'),
     ]),
+  },
+  {
+    // 인문관·상경관·사범관: one node per hall, drawn in survey metres from the bottom centre at the foot of its walls.
+    file: 'campus/east-halls', replaces: eastHalls.map(hall => hall.id),
+    placements: eastHalls.map(hall => ({
+      name: `${hall.label} (${hall.node})`, node: hall.node, at: [hall.origin[0], hall.datum + eastHallFoot, hall.origin[1]], yaw: 0,
+    })),
   },
 ];
 

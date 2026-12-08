@@ -3,6 +3,7 @@ import hyedangSite from './hyedangSite.json' with { type: 'json' };
 import librarySite from './librarySite.json' with { type: 'json' };
 import peaceSite from './peacePlazaSite.json' with { type: 'json' };
 import engineeringSite from './engineeringSite.json' with { type: 'json' };
+import eastHallsSite from './eastHallsSite.json' with { type: 'json' };
 import { dellsamApproachId, dellsamRouteId, gradeDellsam, surveyDellsam } from './dellsamSurvey.ts';
 export { dellsamApproachId, dellsamRouteId, dellsamMiddle } from './dellsamSurvey.ts';
 
@@ -78,6 +79,42 @@ const engineeringBar = engineeringPlan.bar as PlanRect;
 const engineeringHead = engineeringPlan.head as PlanRect;
 const rectDistance = (u: number, v: number, [u0, u1, v0, v1]: PlanRect) =>
   Math.hypot(Math.max(u0 - u, 0, u - u1), Math.max(v0 - v, 0, v - v1));
+// 인문관·상경관·사범관 (eastHallsSite.json) are square to the survey axes. Each hall's union outline replaces its OSM
+// footprint, and the hillside is graded only where the hall meets it: round pads at the doors, pads on its lawns,
+// courts and plaza (a rect or an outline, levels above the hall datum; a level [west, east] ramps along x, as on a
+// flight of steps) and caps that keep the ground under its low roofs.
+type Grade = { level: (x: number) => number; distance: (x: number, z: number) => number };
+type Pad = { rect?: number[]; outline?: number[][]; level: number | number[] };
+const { storeys: eastStoreys, grading: eastGrading } = eastHallsSite;
+export const eastHallHeight = eastStoreys.ground + eastStoreys.upper * (eastStoreys.count - 1) + eastStoreys.parapet;
+export const eastHallFoot = eastStoreys.foot;
+const outlineDistance = (x: number, z: number, outline: MapPoint[]) => {
+  if (pointInPolygon(x, z, outline)) return 0;
+  let nearest = Infinity;
+  for (let i = 0; i < outline.length; i++) nearest = Math.min(nearest, distanceToSegment(x, z, outline[i], outline[(i + 1) % outline.length]));
+  return nearest;
+};
+const padGrade = ({ rect, outline, level }: Pad): Grade => {
+  const { left, right } = extents((outline ?? [[rect![0], rect![2]], [rect![1], rect![3]]]) as MapPoint[]);
+  return {
+    level: typeof level === 'number' ? () => level
+      : x => level[0] + (level[1] - level[0]) * Math.min(1, Math.max(0, (x - left) / (right - left))),
+    distance: outline ? (x, z) => outlineDistance(x, z, outline as MapPoint[]) : (x, z) => rectDistance(x, z, rect as PlanRect),
+  };
+};
+export const eastHalls = eastHallsSite.halls.map(hall => {
+  const outline = hall.outline as MapPoint[];
+  const { reach, radius } = eastGrading.door;
+  const doors = Object.values(hall.entrances).map(({ at, out, level }): Grade => {
+    const x = at[0] + out[0] * reach, z = at[1] + out[1] * reach;
+    return { level: () => level, distance: (px, pz) => Math.max(0, Math.hypot(px - x, pz - z) - radius) };
+  });
+  const pads = (hall.pads as Pad[]).map(padGrade), caps = (hall.caps as Pad[]).map(padGrade);
+  return { ...hall, outline, pads: [...doors, ...pads], caps, ...extents(outline) };
+});
+// OSM ways that a model draws itself, such as the steps up to 인문관's plaza: the procedural paths leave them out.
+export const modelledRoutes = new Set<number>(eastHallsSite.halls.flatMap(hall => hall.plaza?.routes ?? []));
+const smooth = (t: number) => t * t * (3 - 2 * t);
 export const peaceOutline = peaceSite.paving.outline.map(([u, v]) => peacePlaza.point(u, v));
 const peaceBounds = extents(peaceOutline);
 export const peaceGardens = peaceSite.gardens.map(({ outline, height, plants }) => {
@@ -201,10 +238,13 @@ const fallbackFloors: Record<number, number> = {
   280575856: 3, 455428873: 3, 280575862: 3, 824829166: 4, 757042594: 3, 1306714112: 3,
   837267885: 4, 837267884: 4, 837492898: 5, 837492899: 4, 837492900: 4, 280575890: 5,
 };
-const remeasured = new Map(engineeringHalls.map(hall => [hall.id, hall.outline]));
+const remeasured = new Map<number, { outline: MapPoint[]; height: number }>([
+  ...engineeringHalls.map(hall => [hall.id, { outline: hall.outline, height: engineeringHeight }] as const),
+  ...eastHalls.map(hall => [hall.id, { outline: hall.outline, height: eastHallHeight }] as const),
+]);
 export const campusBuildings = survey.buildings.map(surveyed => {
-  const outline = remeasured.get(surveyed.id);
-  const building = outline ? { ...surveyed, outline, height: engineeringHeight } : surveyed;
+  const measured = remeasured.get(surveyed.id);
+  const building = measured ? { ...surveyed, ...measured } : surveyed;
   const isApartment = building.use === 'apartments' || building.use === 'residential' || /동$/.test(building.label ?? '') && (building.levels ?? 0) > 7;
   const style = styles[building.id] ?? (isApartment ? 'apartment' : building.use === 'commercial' ? 'retail' :
     building.use === 'university' ? 'brick' : 'stone');
@@ -366,6 +406,33 @@ export function campusHeight(x: number, z: number) {
     const goal = altitude > floor ? floor : Math.min(floor, altitude + 2);
     const t = Math.max(0, Math.min(1, 1 - (Math.min(bar, head) - 2.5) / 7));
     altitude += (goal - altitude) * t * t * (3 - 2 * t);
+  }
+  for (const hall of eastHalls) {
+    if (x < hall.left - 12 || x > hall.right + 12 || z < hall.back - 12 || z > hall.front + 12) continue;
+    // A pad cuts fully and fills at most `fill` metres, then blends back over `blend`; between pads the nearer
+    // one's level wins. scripts/model-east-halls.py grades the same way to leave out the windows underground.
+    let weight = 0, sum = 0, reach = 0;
+    for (const pad of hall.pads) {
+      const distance = pad.distance(x, z);
+      if (distance >= eastGrading.blend) continue;
+      const near = smooth(1 - distance / eastGrading.blend);
+      const share = near / Math.max(distance, .05) ** 2;
+      weight += share;
+      sum += share * pad.level(x);
+      reach = Math.max(reach, near);
+    }
+    if (!weight) continue;
+    const floor = hall.datum + sum / weight + survey.elevation.originAltitude - .12;
+    const goal = altitude > floor ? floor : Math.min(floor, altitude + eastGrading.fill);
+    altitude += (goal - altitude) * reach;
+  }
+  for (const hall of eastHalls) {
+    if (x < hall.left - 4 || x > hall.right + 4 || z < hall.back - 4 || z > hall.front + 4) continue;
+    for (const cap of hall.caps) {
+      const distance = cap.distance(x, z);
+      const limit = hall.datum + cap.level(x) + survey.elevation.originAltitude;
+      if (distance < eastGrading.capBlend && altitude > limit) altitude += (limit - altitude) * smooth(1 - distance / eastGrading.capBlend);
+    }
   }
   if (nearDellsam(x, z)) {
     const [along, across] = dellsam.project(x, z);

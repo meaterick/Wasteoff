@@ -3,6 +3,7 @@
   "gltfpack": ["-cc", "-vp", "16", "-vt", "15"],
   "models": [
     { "name": "engineering", "script": "scripts/model-engineering.py", "output": "public/models/campus/engineering.glb", "pack": true, "keepNames": true, "nodes": ["EngineeringBar", "EngineeringHead"] },
+    { "name": "east-halls", "script": "scripts/model-east-halls.py", "output": "public/models/campus/east-halls.glb", "pack": true, "keepNames": true, "nodes": ["Inmun", "Sanggyeong", "Sabeom"] },
     { "name": "library", "script": "scripts/model-library.py", "output": "public/models/campus/library.glb", "pack": true },
     { "name": "hyedang", "script": "scripts/model-hyedang.py", "output": "public/models/campus/hyedang.glb", "pack": true },
     { "name": "peace-monument", "script": "scripts/model-peace-monument.py", "output": "public/models/campus/peace-monument.glb", "pack": true, "keepNames": true, "nodes": ["PeaceBear", "PeaceColumn"] },

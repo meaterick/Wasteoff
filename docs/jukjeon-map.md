@@ -5,7 +5,7 @@
 - 고도는 [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)의 [N37E127 높이 타일](https://s3.amazonaws.com/elevation-tiles-prod/skadi/N37/N37E127.hgt.gz)에서 읽었습니다. 한국에 해당하는 SRTM 계열 입력은 약 30m 간격입니다. 게임의 10m 격자는 이를 보간한 값이며 원 자료의 해상도가 높아지는 것은 아닙니다. 캠퍼스 체험의 지형은 실험 지도와 별개이며, 오르막과 주변 산지는 같은 고도 자료로 연결합니다.
 - 항공 시점의 지표는 [Copernicus Sentinel-2](https://sentinels.copernicus.eu/web/sentinel/missions/sentinel-2) 자료를 사용합니다. 2025년 6월 22일 장면 `S2A_52SCG_20250622_0_L2A`를 잘라 재투영하고 색을 조정했습니다. 같은 장면의 가시광 적색과 근적외선으로 식생 밀도를 계산해 숲을 배치했습니다. Contains modified Copernicus Sentinel data 2025. [공개 장면 메타데이터](https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/S2A_52SCG_20250622_0_L2A)
 - 구름 파노라마는 Greg Zaal의 [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky)를 WebP로 바꿔 사용합니다. [CC0](https://creativecommons.org/publicdomain/zero/1.0/)
-- 범정관, 퇴계기념중앙도서관, 혜당관, 인문관, 상징탑, 평화의광장, 폭포공원, 곰상과 들샘길의 외관은 2007–2010년 Wikimedia Commons 사진을 참고해 모델링했습니다. [범정관](https://commons.wikimedia.org/wiki/File:0_DankookU_2.jpg) · [도서관](https://commons.wikimedia.org/wiki/File:0_DankookU_4a.jpg) · [혜당관](https://commons.wikimedia.org/wiki/File:2_dankook_9.jpg) · [인문관](https://commons.wikimedia.org/wiki/File:0_DankookU_3.jpg) · [상징탑](https://commons.wikimedia.org/wiki/File:2_dankook_o.JPG) · [정문 광장](https://commons.wikimedia.org/wiki/File:1_dankook_06.jpg) · [평화의광장](https://commons.wikimedia.org/wiki/File:0_DankookUy_2.JPG) · [폭포공원](https://commons.wikimedia.org/wiki/File:1_DankookU_2.jpg) · [곰상](https://commons.wikimedia.org/wiki/File:2_dankook_8.jpg) · [들샘길](https://commons.wikimedia.org/wiki/File:2_dankook_4.JPG)
+- 범정관, 퇴계기념중앙도서관, 혜당관, 인문관·상경관·사범관, 상징탑, 평화의광장, 폭포공원, 곰상과 들샘길의 외관은 2007–2010년 Wikimedia Commons 사진을 참고해 모델링했습니다. [범정관](https://commons.wikimedia.org/wiki/File:0_DankookU_2.jpg) · [도서관](https://commons.wikimedia.org/wiki/File:0_DankookU_4a.jpg) · [혜당관](https://commons.wikimedia.org/wiki/File:2_dankook_9.jpg) · [인문관](https://commons.wikimedia.org/wiki/File:0_DankookU_3.jpg) · [상징탑](https://commons.wikimedia.org/wiki/File:2_dankook_o.JPG) · [정문 광장](https://commons.wikimedia.org/wiki/File:1_dankook_06.jpg) · [평화의광장](https://commons.wikimedia.org/wiki/File:0_DankookUy_2.JPG) · [폭포공원](https://commons.wikimedia.org/wiki/File:1_DankookU_2.jpg) · [곰상](https://commons.wikimedia.org/wiki/File:2_dankook_8.jpg) · [들샘길](https://commons.wikimedia.org/wiki/File:2_dankook_4.JPG)
 - 상징탑의 화강석 텍스처는 HanKooKin의 [상징탑 사진](https://commons.wikimedia.org/wiki/File:2_dankook_o.JPG)에서 해당 재질 부분을 잘라 타일로 가공했습니다. 원본은 Wikimedia Commons에서 퍼블릭 도메인으로 표시됩니다.
 - 범정관의 전면 회랑, 양 끝의 돌출부와 팔각 지붕, 쌍계단과 분수는 HanKooKin의 [범정관 정면](https://commons.wikimedia.org/wiki/File:2_dankook_0.jpg)과 [광장에서 본 범정관](https://commons.wikimedia.org/wiki/File:0_DankookU_2.jpg)을 대조해 모델링했습니다. 화강석 타일에는 두 번째 사진에서 채취한 석재 표면을 사용했습니다. 두 원본은 Wikimedia Commons에서 퍼블릭 도메인으로 표시됩니다.
 - 폴리헤이븐의 [Pine Tree 01](https://polyhaven.com/a/pine_tree_01)과 [Tree Small 02](https://polyhaven.com/a/tree_small_02)에서 나무껍질과 잎의 색상·투명도 이미지를 추출했습니다. 정문의 소나무와 관목용 가지와 줄기 메시는 별도로 제작했습니다. [Grass Ground](https://polyhaven.com/a/grass_ground)와 [Grey Roof Tiles 02](https://polyhaven.com/a/grey_roof_tiles_02)는 잔디와 범정관 지붕에 사용했습니다. 네 자료 모두 [CC0](https://creativecommons.org/publicdomain/zero/1.0/)입니다.
@@ -84,6 +84,21 @@ npx --yes --package=gltfpack@0.18.0 gltfpack -i /tmp/peace-monument-raw.glb -o p
 ```sh
 python3 scripts/bake-campus-materials.py
 npm run campus:models -- engineering
+```
+
+## 인문관·상경관·사범관
+
+- 주차장 도로 동쪽 언덕에 빗 모양으로 늘어선 세 강의동입니다. 동마다 6층 벽돌 날개동이 도로 쪽 다이아몬드 계단탑에서 끝나고, 흰 띠를 두른 유리 코어가 한 층 높은 동쪽 동(바닥 +4.0m)과 이어집니다. 동쪽 동은 언덕을 깎고 앉았고 마당 쪽에는 회랑과 옥상 테라스가 있는 낮은 동이 붙습니다. Esri 항공사진(z19, 약 0.24m/px)을 측량 격자에 맞춰 지붕 모서리로 평면을 쟀고, OSM 외곽선은 최대 7m 어긋나고 계단탑이 빠져 있어 실측 평면으로 바꿨습니다. [인문관](https://www.openstreetmap.org/way/825154288) · [상경관](https://www.openstreetmap.org/way/825154287) · [사범관](https://www.openstreetmap.org/way/825154286) · [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9)
+- 입면은 HanKooKin의 2007–2010년 사진을 대조했습니다. 칸마다 선 벽돌 기둥, 밝은 석재 테두리의 정사각 창과 짙은 녹색 유리, 두겁돌 얹은 파라펫, 화강석 기단, 회색 피라미드 지붕과 유리 랜턴을 얹은 계단탑이 사진에서 확인한 요소입니다. 유리 코어는 날개동 지붕보다 한 층 높이 솟고 맨 위 흰 띠가 동쪽 동 파라펫과 같은 높이이며, 인문관과 사범관 코어 위에는 옥탑이 있습니다. [0_DankookU_3](https://commons.wikimedia.org/wiki/File:0_DankookU_3.jpg) · [1_DankookU_4](https://commons.wikimedia.org/wiki/File:1_DankookU_4.jpg) · [2_dankook_x](https://commons.wikimedia.org/wiki/File:2_dankook_x.JPG) · [2_dankook_f](https://commons.wikimedia.org/wiki/File:2_dankook_f.jpg)
+- 인문관 광장(상경관 쪽에서 내려다본 사진 0_DankookU_3)은 회랑 바닥 높이(바닥 +4.0m)에 맞췄습니다. 밝은 화강석 정사각판(2.5m)을 45°로 놓고 붉은 벽돌 띠(0.45m)로 두른 포장, 계단에서 날개동까지 휘어 도는 흰 옹벽과 난간, 목조 정자 두 동을 사진에서 확인했습니다. 도로로 내려가는 계단은 [OSM 계단](https://www.openstreetmap.org/way/1448533216)(x 264–276.5)을 따라 25단(단높이 약 15cm)으로 만들었고, 광장 위 보행로(OSM 1448533214, 851449675)도 같은 높이를 지납니다. 광장은 상경관 1층 포디움 지붕으로 이어지며 그 서쪽은 화단입니다(항공사진). 계단 폭, 옹벽 곡선, 정자 위치는 사진과 항공사진에서 읽은 값이라 오차가 1m 안팎일 수 있습니다. 사진 시점의 카메라 정합은 수렴하지 않아 평면은 항공사진 기준입니다.
+- 지면은 동마다 바닥 높이(datum)를 두고 고릅니다. 출입구 앞 원형 패드, 잔디·마당·광장 패드(사각형 또는 다각형, 계단처럼 [서, 동] 높이 쌍을 주면 x를 따라 경사로)로 깎거나 메운 뒤 6m에 걸쳐 원래 지형으로 되돌리고, 낮은 지붕 아래는 캡으로 지면만 낮춥니다. [campusLayout.ts](../src/market/campusLayout.ts)와 모델 스크립트가 같은 수치를 쓰고, 땅에 묻히는 창은 모델에서 뺍니다. 모델이 직접 그리는 OSM 경로(광장 계단)는 절차적 길에서 빠집니다.
+- 벽돌은 공학관과 같은 절차적 타일에 세 동 사진에서 잰 더 옅은 황갈색을 입힌 `east-brick` 변형입니다. 사범관 남쪽 동 높이(3층)는 상경관이 그 지붕에 드리운 그림자로 정했고, 옥탑 위치와 서비스동 세부는 추정입니다.
+
+치수는 [동쪽 강의동 배치 데이터](../src/market/eastHallsSite.json)에 있고 Blender 모델, 보행 충돌, 지면 높이, 간판이 같은 값을 씁니다. GLB에는 `Inmun`, `Sanggyeong`, `Sabeom` 세 노드가 있으며, 노드 원점은 각 동 바운딩 박스의 바닥 중심입니다. 빌드는 원점이 배치 데이터의 `origin`에서 벗어나면 멈춥니다.
+
+```sh
+python3 scripts/bake-campus-materials.py east-brick
+npm run campus:models -- east-halls
 ```
 
 ## 모델이 없는 건물

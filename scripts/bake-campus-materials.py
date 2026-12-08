@@ -1,13 +1,18 @@
 """Bake the procedural campus surface textures that have no photographic source.
 
-    python3 scripts/bake-campus-materials.py
+    python3 scripts/bake-campus-materials.py [variant ...]
 
 Writes public/textures/campus/dku-brick.webp and dku-brick-normal.webp: the salmon facing brick of the
 engineering halls and the other 1990s brick buildings on the Jukjeon campus, in running bond with pale
 mortar. The colours were sampled from a daylight photograph of the 공학관 south-west elevations; the
 modules follow the Korean standard brick (190 x 57 mm with 10 mm joints), so one 1024 px tile covers
 2.0 m by 2.0 m: 10 bricks across and 30 courses. Needs numpy and Pillow. The output is deterministic.
+
+The east-brick variant is the paler tan brick of 인문관, 상경관 and 사범관, sampled from photographs that show
+it beside the engineering halls (it reads about 12 % greener and 20 % bluer than the salmon brick). It shares
+the joint layout, and so dku-brick-normal.webp. Name variants to bake only those; with none, all are baked.
 """
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +26,10 @@ COURSES, BRICKS = 30, 10  # 66.7 mm courses, 200 mm brick modules
 JOINT = .010              # mortar joint in metres
 BRICK = np.array([184, 118, 86], dtype=np.float32)    # sRGB face colour, measured from the reference photo
 MORTAR = np.array([205, 194, 178], dtype=np.float32)
+VARIANTS = {  # name: (face colour, mortar colour)
+    'dku-brick': (BRICK, MORTAR),
+    'east-brick': (np.array([192, 148, 116], dtype=np.float32), np.array([214, 204, 190], dtype=np.float32)),
+}
 
 
 def noise(rng, size, scale):
@@ -40,7 +49,8 @@ def noise(rng, size, scale):
     return (a * (1 - f) + b * f) * (1 - g) + (c * (1 - f) + d * f) * g
 
 
-def bake():
+def bake(name='dku-brick'):
+    brick, mortar_colour = VARIANTS[name]
     rng = np.random.default_rng(1993)
     n = SIZE * SUPER
     metres = TILE / n
@@ -66,17 +76,21 @@ def bake():
     cloud = noise(rng, n, 160) - .5
     grain = rng.normal(0, 1, (n, n)).astype(np.float32)
 
-    color = BRICK[None, None, :] * shade[..., None]
+    color = brick[None, None, :] * shade[..., None]
     color[..., 0] *= 1 + warmth
     color[..., 2] *= 1 - warmth * 1.4
     color *= (1 + .10 * speckle + .05 * cloud + .018 * grain)[..., None]
-    mortar = MORTAR[None, None, :] * (1 + .05 * cloud + .03 * grain)[..., None]
+    mortar = mortar_colour[None, None, :] * (1 + .05 * cloud + .03 * grain)[..., None]
     albedo = color * face[..., None] + mortar * (1 - face[..., None])
 
     height = face * .004 + (speckle * .0006 + grain * .00012) * face
     height -= (1 - face) * .0008
     image = Image.fromarray(np.clip(albedo, 0, 255).astype(np.uint8)).resize((SIZE, SIZE), Image.Resampling.LANCZOS)
-    image.save(OUT / 'dku-brick.webp', quality=88, method=6)
+    image.save(OUT / f'{name}.webp', quality=88, method=6)
+    mean = np.asarray(image, dtype=np.float32).reshape(-1, 3).mean(0)
+    print(f'{name}: {SIZE}px for {TILE} m, mean sRGB {mean.round(1)}')
+    if name != 'dku-brick':
+        return
 
     # OpenGL convention: green points along +v, which is up in the image as loaded by three.js and glTF.
     h = height.astype(np.float64)
@@ -86,9 +100,8 @@ def bake():
     normal /= np.linalg.norm(normal, axis=2, keepdims=True)
     rgb = (normal * 127.5 + 127.5).astype(np.uint8)
     Image.fromarray(rgb).resize((SIZE, SIZE), Image.Resampling.LANCZOS).save(OUT / 'dku-brick-normal.webp', quality=90, method=6)
-    mean = np.asarray(image, dtype=np.float32).reshape(-1, 3).mean(0)
-    print(f'dku-brick: {SIZE}px for {TILE} m, mean sRGB {mean.round(1)}')
 
 
 if __name__ == '__main__':
-    bake()
+    for variant in sys.argv[1:] or VARIANTS:
+        bake(variant)

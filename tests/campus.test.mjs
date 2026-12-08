@@ -9,7 +9,7 @@ import {
   onPeacePlaza, peaceColumns, peaceCourts, peaceGardens, peacePlaza, peaceWall, surveyElevation, tower, waterfallPool,
 } from '../src/market/campusLayout.ts';
 import { canStand, homePose, room, walk } from '../src/market/layout.ts';
-import { engineeringHalls, engineeringHeight } from '../src/market/campusLayout.ts';
+import { eastHallHeight, eastHalls, engineeringHalls, engineeringHeight, modelledRoutes } from '../src/market/campusLayout.ts';
 import { modelCampusBuildings } from '../src/market/campusArchitecture.ts';
 import { campusModels, modelledBuildings } from '../src/market/campusModels.ts';
 import engineeringSite from '../src/market/engineeringSite.json' with { type: 'json' };
@@ -190,6 +190,66 @@ test('the three engineering halls take the measured plan and open onto ground at
   }
 });
 
+test('인문관, 상경관 and 사범관 take their measured outlines, stay solid and open onto ground at their door levels', () => {
+  assert.deepEqual(eastHalls.map(hall => hall.label), ['인문관', '상경관', '사범관']);
+  assert.ok(Math.abs(eastHallHeight - 23.1) < 1e-9);
+  for (const hall of eastHalls) {
+    const building = campusBuildings.find(item => item.id === hall.id);
+    assert.equal(building.outline, hall.outline, `${hall.label} uses the remeasured outline`);
+    assert.equal(building.height, eastHallHeight);
+    assert.ok(modelledBuildings.has(hall.id));
+    for (const mass of hall.masses) {
+      const xs = mass.outline.map(([x]) => x), zs = mass.outline.map(([, z]) => z);
+      const x = (Math.min(...xs) + Math.max(...xs)) / 2, z = (Math.min(...zs) + Math.max(...zs)) / 2;
+      assert.ok(pointInPolygon(x, z, mass.outline), `${hall.label} ${mass.name} centre lies in it`);
+      assert.equal(canWalkCampus(x, z), false, `${hall.label} ${mass.name} is solid`);
+      const deck = mass.deck ?? mass.base + 4.0 + 3.6 * (mass.floors - 1);
+      if (mass.kind === 'glass' || deck > 16) continue;
+      // A plaza roof carries the paving on over the building, so the ground may come right up under its deck.
+      const roof = hall.datum + deck - (mass.roof === 'plaza' ? .05 : .5);
+      for (let px = Math.min(...xs) + .5; px < Math.max(...xs); px += 1.5) {
+        for (let pz = Math.min(...zs) + .5; pz < Math.max(...zs); pz += 1.5) {
+          if (pointInPolygon(px, pz, mass.outline)) assert.ok(campusHeight(px, pz) < roof, `the ground stays under the ${hall.label} ${mass.name} roof`);
+        }
+      }
+    }
+    for (const [name, { at: [x, z], out: [dx, dz], level }] of Object.entries(hall.entrances)) {
+      assert.equal(canWalkCampus(x + dx * 2, z + dz * 2), true, `${hall.label} ${name} door is reachable`);
+      assert.ok(Math.abs(campusHeight(x + dx * 2, z + dz * 2) - hall.datum - level) < .4, `${hall.label} ${name} door meets the ground`);
+    }
+  }
+});
+
+test('인문관 plaza lies level with its arcade and the OSM steps climb to it from the road', () => {
+  const hall = readJson('src/market/eastHallsSite.json').halls.find(item => item.label === '인문관');
+  const pad = name => hall.pads.find(item => item.name === name);
+  const plaza = pad(hall.plaza.pad), steps = pad(hall.plaza.steps);
+  const floor = hall.datum + plaza.level - .12;
+  for (const [x, z] of [[290, -200], [285, -203], [299, -212], [300, -195], ...hall.plaza.pavilions]) {
+    assert.ok(pointInPolygon(x, z, plaza.outline), `${x}, ${z} lies on the plaza`);
+    assert.equal(canWalkCampus(x, z), true, `the plaza is walkable at ${x}, ${z}`);
+    assert.ok(Math.abs(campusHeight(x, z) - floor) < .02, `the plaza is level at ${x}, ${z}`);
+  }
+  const [x0, x1, z0, z1] = steps.rect;
+  for (const z of [z0 + .5, (z0 + z1) / 2, z1 - .5]) {
+    let below = -Infinity;
+    for (let x = x0; x <= x1 + 1e-9; x += (x1 - x0) / 20) {
+      const height = campusHeight(x, z);
+      assert.equal(canWalkCampus(x, z), true, `the steps are walkable at ${x.toFixed(1)}, ${z}`);
+      assert.ok(height > below, `the steps climb east at ${x.toFixed(1)}, ${z}`);
+      below = height;
+    }
+    assert.ok(Math.abs(campusHeight(x0, z) - (hall.datum + steps.level[0] - .12)) < .06, 'the steps start at the road');
+    assert.ok(Math.abs(campusHeight(x1, z) - floor) < .06, 'the steps arrive at the plaza');
+  }
+  // The model draws the mapped steps, so the procedural paths must not lay a second flight over them.
+  for (const id of hall.plaza.routes) {
+    const route = campusRoutes.find(line => line.id === id);
+    assert.ok(route && modelledRoutes.has(id), `${id} is a mapped route the model draws`);
+    assert.ok(route.points.every(([x, z]) => x >= x0 - 1 && x <= x1 + 1 && z >= z0 && z <= z1), `${id} lies on the modelled steps`);
+  }
+});
+
 test('every registered campus model has a build entry and the named nodes it is placed by', () => {
   const manifest = readJson('scripts/campus-models.json');
   for (const model of manifest.models) assert.ok(readFileSync(new URL(`../${model.script}`, import.meta.url)).length, model.script);
@@ -236,6 +296,10 @@ test('the procedural halls are finite, detailed, and leave the modelled building
       const [u, v] = hall.frame.project(x, z);
       return u > 2 && u < 78 && v > 2 && v < 14.5;
     });
+    assert.equal(inside.length, 0, `${hall.label} is not generated procedurally`);
+  }
+  for (const hall of eastHalls) {
+    const inside = points.filter(([x, , z]) => pointInPolygon(x, z, hall.outline));
     assert.equal(inside.length, 0, `${hall.label} is not generated procedurally`);
   }
   const total = [...triangles.values()].reduce((sum, n) => sum + n, 0);

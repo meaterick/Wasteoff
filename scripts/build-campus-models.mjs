@@ -8,9 +8,9 @@
 // Blender: set BLENDER to the executable, or have `blender` on PATH (4.3 or newer). A Python that has the
 // `bpy` module (pip install bpy) also works: set CAMPUS_BPY_PYTHON to it. gltfpack runs through npx.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -31,6 +31,10 @@ if (unknown.length) {
   process.exit(1);
 }
 const selected = manifest.models.filter(model => names.includes(model.name) || names.includes('all') && !model.input);
+
+// npx is a .cmd script on Windows, which spawnSync cannot start without a shell: run npm's npx-cli.js with node.
+const npxCli = join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js');
+const npx = process.platform === 'win32' && existsSync(npxCli) ? [process.execPath, npxCli] : ['npx'];
 
 function run(command, list, label) {
   const result = spawnSync(command, list, { cwd: root, stdio: 'inherit' });
@@ -71,8 +75,8 @@ try {
     console.log(`\n▶ ${model.name}: ${model.script}`);
     run(tool.command, [...tool.prefix(model.script), ...(raw ? [raw] : []), ...(model.input ? [input] : [])], `${model.name} 모델링`);
     if (raw) {
-      run('npx', ['--yes', '--package=gltfpack@0.18.0', 'gltfpack', '-i', raw, '-o', model.output, ...manifest.gltfpack,
-        ...(model.keepNames ? ['-kn'] : [])], `${model.name} 압축`);
+      run(npx[0], [...npx.slice(1), '--yes', '--package=gltfpack@0.18.0', 'gltfpack', '-i', raw, '-o', model.output,
+        ...manifest.gltfpack, ...(model.keepNames ? ['-kn'] : [])], `${model.name} 압축`);
     }
     const { names: nodes, meshes } = glbNodes(join(root, model.output));
     const missing = (model.nodes ?? []).filter(name => !nodes.has(name));

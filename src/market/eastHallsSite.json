@@ -1,0 +1,135 @@
+{
+  "about": "인문관·상경관·사범관 (OSM ways 825154288, 825154287, 825154286): the comb of three academic halls on the hillside east of the parking road. Measured on the roofs in Esri World Imagery (z19, about 0.24 m/px) over a labelled survey grid and checked against public-domain photographs on Wikimedia Commons (HanKooKin 2007-2010: 0_DankookU_3, 1_DankookU_4, 2_dankook_x, 2_dankook_f). The OSM footprints are up to 7 m off and miss the turrets. The halls are square to the survey axes, so plans are given in survey metres (x east, z north); outlines are counter-clockwise seen from above. Heights are metres above the hall datum, the wing's ground floor at the turret door (campusHeight before the grading). Each hall steps up the slope: the six-storey brick wing with its diamond stair turret stands on the datum, a glazed core joins it to the east part one storey higher (base 4.0), which is cut into the hill, with low terrace blocks on the courtyards. The cores rise a storey above the wing roofs (photos 0_DankookU_3 and 2_dankook_x), with a penthouse on 인문관's and 사범관's. 인문관's courtyard is a plaza level with its arcade (plaza: photo 0_DankookU_3, OSM steps 1448533216 and footways 851449674-851449676): diagonal paving, a white wall curving from the steps to the wing, the steps down to the road and two pavilions. The paving runs on over 상경관's one-storey podium, whose roof is a plaza at the same level (deck), open to the south and planted on the west. plaza.routes are the OSM ways the model draws itself, which the procedural paths leave out. origin is the node origin in the GLB: the bounding-box centre of the hall at the foot of its walls (scripts/model-east-halls.py checks it). outline is the union of the masses and the turret, the hall's footprint on the map and for collisions. The hillside is graded only where the halls meet it (campusLayout.ts and the model share these numbers): a pad levels the ground to its level (metres above the hall datum; a [west, east] pair ramps it along x) inside its rect or outline and blends back over grading.blend metres, cutting fully and filling at most grading.fill; every entrance gets a round pad grading.door.radius wide, grading.door.reach in front of it; a cap only lowers the ground, under a low roof. Elsewhere the halls sit in the hillside as it falls, and the model leaves out the windows that would be under the ground.",
+  "axis": [1, 0],
+  "storeys": { "ground": 4.0, "upper": 3.6, "count": 6, "parapet": 1.1, "foot": -3.2 },
+  "grading": { "blend": 6.0, "fill": 2.5, "capBlend": 3.0, "door": { "reach": 2.0, "radius": 2.2 } },
+  "halls": [
+    {
+      "id": 825154288, "label": "인문관", "node": "Inmun", "datum": 50.3, "origin": [299.40, -212.63],
+      "masses": [
+        { "name": "wing", "kind": "brick", "base": 0, "floors": 6, "outline": [[265.6, -234.0], [296.5, -234.0], [296.5, -215.5], [265.6, -215.5]] },
+        { "name": "core", "kind": "glass", "base": 0, "top": 27.2, "outline": [[296.5, -234.0], [304.5, -234.0], [304.5, -216.5], [296.5, -216.5]] },
+        { "name": "east", "kind": "brick", "base": 4.0, "floors": 6, "outline": [[304.5, -235.9], [334.0, -235.9], [334.0, -215.4], [304.5, -218.3]] },
+        { "name": "arcade", "kind": "brick", "base": 4.0, "floors": 1, "roof": "terrace", "arcade": "west", "outline": [[300.7, -216.5], [304.5, -216.5], [304.5, -218.3], [305.0, -218.25], [305.0, -189.2], [300.7, -189.2]] },
+        { "name": "terrace", "kind": "brick", "base": 4.0, "floors": 2, "roof": "terrace", "outline": [[305.0, -218.25], [310.3, -217.73], [310.3, -189.2], [305.0, -189.2]] },
+        { "name": "annex", "kind": "brick", "base": 4.0, "floors": 3, "roof": "terrace", "outline": [[310.3, -217.73], [332.2, -215.61], [332.2, -189.2], [310.3, -189.2]] },
+        { "name": "service", "kind": "service", "base": 4.0, "floors": 2, "outline": [[336.6, -235.9], [341.1, -235.9], [341.1, -215.4], [336.6, -215.4]] }
+      ],
+      "turret": { "centre": [263.8, -226.6], "side": 7.3, "eaves": 25.6, "rise": 3.4 },
+      "penthouse": { "rect": [299.4, 305.9, -229.4, -223.8], "base": 27.2, "top": 30.8 },
+      "plant": [{ "rect": [279.0, 296.0, -232.6, -230.6], "on": "wing" }, { "rect": [325.0, 333.0, -230.5, -226.5], "on": "east" }],
+      "entrances": {
+        "turret": { "at": [261.22, -224.02], "out": [-0.7071, 0.7071], "level": 0 },
+        "plaza": { "at": [298.6, -216.5], "out": [0, 1], "level": 4.0 },
+        "south": { "at": [300.5, -234.0], "out": [0, -1], "level": 4.0 }
+      },
+      "outline": [
+        [265.6, -234.0], [304.5, -234.0], [304.5, -235.9], [341.1, -235.9], [341.1, -215.4], [334.0, -215.4], [332.2, -215.58],
+        [332.2, -189.2], [300.7, -189.2], [300.7, -216.5], [296.5, -216.5], [296.5, -215.5], [265.6, -215.5], [265.6, -223.24],
+        [263.8, -221.44], [258.64, -226.6], [263.8, -231.76], [265.6, -229.96]
+      ],
+      "pads": [
+        { "name": "lawn north", "rect": [265.6, 283.0, -215.5, -213.0], "level": 0 },
+        { "name": "lawn south", "rect": [265.6, 288.0, -236.5, -234.0], "level": 0 },
+        {
+          "name": "plaza", "level": 4.0,
+          "outline": [
+            [300.7, -216.5], [300.7, -189.05], [277.5, -189.05], [277.5, -197.5], [279.1, -201.0], [281.3, -204.8], [284.0, -208.3],
+            [287.3, -211.4], [291.0, -213.8], [295.0, -215.5], [296.5, -215.5], [296.5, -216.5]
+          ]
+        },
+        { "name": "steps", "rect": [264.0, 277.5, -197.5, -189.05], "level": [0.2, 4.0] }
+      ],
+      "caps": [
+        { "name": "service", "rect": [333.0, 342.1, -236.9, -214.4], "level": 11.0 }
+      ],
+      "plaza": {
+        "pad": "plaza", "steps": "steps", "routes": [1448533216],
+        "wall": [[277.5, -197.5], [279.1, -201.0], [281.3, -204.8], [284.0, -208.3], [287.3, -211.4], [291.0, -213.8], [295.0, -215.5]],
+        "pavilions": [[289.6, -208.0], [295.2, -194.0]]
+      }
+    },
+    {
+      "id": 825154287, "label": "상경관", "node": "Sanggyeong", "datum": 49.7, "origin": [298.60, -161.78],
+      "masses": [
+        { "name": "wing", "kind": "brick", "base": 0, "floors": 6, "outline": [[265.7, -172.3], [296.0, -172.3], [296.0, -154.8], [265.7, -154.8]] },
+        { "name": "core", "kind": "glass", "base": 0, "top": 27.2, "outline": [[296.0, -171.3], [301.0, -171.3], [301.0, -155.8], [296.0, -155.8]] },
+        { "name": "south", "kind": "brick", "base": 4.0, "floors": 6, "outline": [[301.0, -189.2], [332.8, -189.2], [332.8, -168.8], [301.0, -168.8]] },
+        { "name": "west", "kind": "brick", "base": 4.0, "floors": 6, "outline": [[301.0, -168.8], [305.2, -168.8], [305.2, -152.8], [301.0, -152.8]] },
+        { "name": "north", "kind": "brick", "base": 4.0, "floors": 6, "outline": [[301.0, -152.8], [332.8, -152.8], [332.8, -134.4], [305.0, -134.4], [305.0, -140.9], [301.0, -140.9]] },
+        { "name": "lift", "kind": "glass", "base": 4.0, "top": 28.0, "outline": [[305.2, -167.3], [309.9, -167.3], [309.9, -160.2], [305.2, -160.2]] },
+        { "name": "podium", "kind": "brick", "base": 0, "floors": 1, "roof": "plaza", "deck": 4.48, "open": "south", "planting": [279.6, 288.0, -182.0, -173.1], "outline": [[278.8, -189.0], [301.0, -189.0], [301.0, -171.3], [296.0, -171.3], [296.0, -172.3], [278.8, -172.3]] },
+        { "name": "service south", "kind": "service", "base": 4.0, "floors": 2, "outline": [[332.8, -189.2], [339.4, -189.2], [339.4, -172.3], [332.8, -172.3]] },
+        { "name": "service north", "kind": "service", "base": 4.0, "floors": 2, "outline": [[332.8, -152.2], [339.4, -152.2], [339.4, -134.4], [332.8, -134.4]] }
+      ],
+      "turret": { "centre": [263.9, -162.8], "side": 7.3, "eaves": 25.6, "rise": 3.4 },
+      "plant": [{ "rect": [281.0, 294.0, -159.2, -156.0], "on": "wing" }, { "rect": [323.5, 333.0, -137.5, -135.0], "on": "north" }, { "rect": [325.0, 333.0, -186.5, -183.0], "on": "south" }],
+      "entrances": {
+        "turret": { "at": [261.32, -160.22], "out": [-0.7071, 0.7071], "level": 0 },
+        "court": { "at": [298.5, -155.8], "out": [0, 1], "level": 4.0 },
+        "south": { "at": [271.0, -172.3], "out": [0, -1], "level": 0 },
+        "notch": { "at": [302.6, -140.9], "out": [0, 1], "level": 4.0, "width": 1.8 }
+      },
+      "outline": [
+        [265.7, -172.3], [278.8, -172.3], [278.8, -189.0], [301.0, -189.0], [301.0, -189.2], [339.4, -189.2], [339.4, -172.3],
+        [332.8, -172.3], [332.8, -168.8], [305.2, -168.8], [305.2, -167.3], [309.9, -167.3], [309.9, -160.2], [305.2, -160.2],
+        [305.2, -152.8], [332.8, -152.8], [332.8, -152.2], [339.4, -152.2], [339.4, -134.4], [305.0, -134.4], [305.0, -140.9],
+        [301.0, -140.9], [301.0, -155.8], [296.0, -155.8], [296.0, -154.8], [265.7, -154.8], [265.7, -159.44], [263.9, -157.64],
+        [258.74, -162.8], [263.9, -167.96], [265.7, -166.16]
+      ],
+      "pads": [
+        { "name": "lawn north", "rect": [265.7, 286.0, -154.8, -152.3], "level": 0 },
+        { "name": "lawn south", "rect": [265.7, 278.8, -174.8, -172.3], "level": 0 },
+        { "name": "court", "rect": [290.0, 301.0, -155.8, -143.0], "level": 4.0 },
+        { "name": "light well", "rect": [305.2, 326.0, -168.8, -152.8], "level": 4.0 }
+      ],
+      "caps": [
+        { "name": "podium", "rect": [278.8, 301.0, -189.0, -171.3], "level": 4.4 },
+        { "name": "service south", "rect": [331.8, 340.4, -190.2, -171.3], "level": 11.0 },
+        { "name": "service north", "rect": [331.8, 340.4, -153.2, -133.4], "level": 11.0 }
+      ]
+    },
+    {
+      "id": 825154286, "label": "사범관", "node": "Sabeom", "datum": 47.6, "origin": [299.60, -110.40],
+      "masses": [
+        { "name": "wing", "kind": "brick", "base": 0, "floors": 6, "outline": [[265.7, -111.9], [297.0, -111.9], [297.0, -93.5], [265.7, -93.5]] },
+        { "name": "core", "kind": "glass", "base": 0, "top": 27.2, "outline": [[297.0, -110.9], [301.3, -110.9], [301.3, -94.5], [297.0, -94.5]] },
+        { "name": "east", "kind": "brick", "base": 4.0, "floors": 6, "outline": [[301.3, -105.7], [335.7, -105.7], [335.7, -90.8], [301.3, -90.8]] },
+        { "name": "south", "kind": "brick", "base": 4.0, "floors": 3, "outline": [[310.8, -125.8], [332.2, -125.8], [332.2, -105.7], [310.8, -105.7]] },
+        { "name": "garden", "kind": "brick", "base": 0, "floors": 1, "roof": "garden", "outline": [[266.0, -130.0], [294.2, -130.0], [294.2, -111.9], [266.0, -111.9]] },
+        { "name": "service", "kind": "service", "base": 4.0, "floors": 2, "outline": [[335.7, -107.0], [340.5, -107.0], [340.5, -90.8], [335.7, -90.8]] }
+      ],
+      "turret": { "centre": [264.8, -104.5], "side": 7.3, "eaves": 25.6, "rise": 3.4 },
+      "penthouse": { "rect": [299.0, 305.0, -100.5, -94.8], "base": 27.2, "top": 30.8 },
+      "plant": [{ "rect": [284.8, 296.0, -95.0, -93.0], "on": "wing" }, { "rect": [324.0, 333.0, -93.0, -91.2], "on": "east" }],
+      "entrances": {
+        "turret": { "at": [262.22, -101.92], "out": [-0.7071, 0.7071], "level": 0 },
+        "north": { "at": [299.15, -94.5], "out": [0, 1], "level": 4.0 },
+        "yard": { "at": [304.0, -105.7], "out": [0, -1], "level": 4.0 }
+      },
+      "outline": [
+        [265.7, -111.9], [266.0, -111.9], [266.0, -130.0], [294.2, -130.0], [294.2, -111.9], [297.0, -111.9], [297.0, -110.9],
+        [301.3, -110.9], [301.3, -105.7], [310.8, -105.7], [310.8, -125.8], [332.2, -125.8], [332.2, -105.7], [335.7, -105.7],
+        [335.7, -107.0], [340.5, -107.0], [340.5, -90.8], [301.3, -90.8], [301.3, -94.5], [297.0, -94.5], [297.0, -93.5],
+        [265.7, -93.5], [265.7, -100.24], [264.8, -99.34], [259.64, -104.5], [264.8, -109.66], [265.7, -108.76]
+      ],
+      "pads": [
+        { "name": "lawn north", "rect": [265.7, 287.0, -93.5, -91.0], "level": 0 },
+        { "name": "north court", "rect": [291.0, 301.3, -94.5, -87.0], "level": 4.0 },
+        { "name": "yard", "rect": [294.2, 310.8, -128.0, -105.7], "level": 4.0 }
+      ],
+      "caps": [
+        { "name": "garden", "rect": [266.0, 294.2, -130.0, -111.9], "level": 3.4 },
+        { "name": "service", "rect": [334.7, 341.5, -108.0, -89.8], "level": 11.0 }
+      ]
+    }
+  ],
+  "verify": [
+    "Overlay every outline on the AerialEast plane in Blender before modelling; the plan above is from roof edges.",
+    "사범관 south block height (3 floors) follows the shadow 상경관 casts on its roof; its penthouse position is an estimate.",
+    "The survey elevation grid is 10 m: the lawns along the wings, the courts and the doors on the courts one storey up are graded from photo 0_DankookU_3 (인문관's plaza) and the OSM footways; the 상경관 south and notch doors and the 사범관 yard door follow footways that end at the walls.",
+    "The service blocks line a cutting whose ground is near their roofs (the survey grid puts the hillside 10-13 m above the datum there); their caps keep the ground below the roofs.",
+    "The plaza steps follow OSM way 1448533216 (x 264-276.5 at z -193); their width, the curve of the wall, the pavilions and the planted part of 상경관's podium are read from photo 0_DankookU_3 and the aerial. A camera fit to that photo did not converge, so check the plaza plan against the aerial first.",
+    "origin values are bounding-box centres from the build output; scripts/model-east-halls.py stops when they drift."
+  ]
+}
