@@ -54,3 +54,20 @@ npx --yes --package=gltfpack@0.18.0 gltfpack -i /tmp/hyedang-raw.glb -o public/m
 blender --background --factory-startup --python-exit-code 1 --python scripts/model-library.py -- /tmp/library-raw.glb
 npx --yes --package=gltfpack@0.18.0 gltfpack -i /tmp/library-raw.glb -o public/models/campus/library.glb -cc -vp 16 -vt 15
 ```
+
+## 평화의광장
+
+- 들샘길 쪽 교차로와 동쪽 교차로 사이의 OSM 도로 중심선은 약 **118.3m**입니다. 항공사진에서 광장 양쪽의 동심원 중심, 곰상 받침, 중앙 원형 포장과 곡면 벽을 확인했습니다. 양쪽 동심원 중심 사이 거리는 약 **68.2m**이고 중앙 원형 석재 포장의 지름은 약 **29.2m**입니다. 포장 치수와 개별 시설물의 높이는 사진에서 추정했습니다. [항공사진](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) · [도로 중심선](https://www.openstreetmap.org/way/280575868)
+- 두 횡단보도와 곰상 받침을 기준점으로 찍어 사진을 정합했습니다. 이 절단 이미지의 기준점 맞춤 오차는 RMS 약 **0.62m**였습니다. 이 값은 사용한 세 기준점과 사진 간의 편차입니다. [들샘길 쪽 횡단보도](https://www.openstreetmap.org/node/10981795914) · [동쪽 횡단보도](https://www.openstreetmap.org/node/10981795924) · [곰상 지도 위치](https://www.openstreetmap.org/node/7702016451)
+- 지상 사진을 바탕으로 청동 곰의 전진 자세, 층을 이룬 화강석 받침, 홈이 파인 네 개 기둥, 곡면 벽과 낮은 화단을 만들었습니다. 뒤쪽 농구장과 운동 공간의 경계는 OSM을, 바닥 색과 통로 배치는 항공사진을 따릅니다. [평화의광장 전경](https://commons.wikimedia.org/wiki/File:0_DankookUy_2.JPG) · [곰상과 석주](https://commons.wikimedia.org/wiki/File:2_dankook_8.jpg)
+- [평화의광장 배치 데이터](../src/market/peacePlazaSite.json)의 미터 좌표로 포장 색상과 노멀 맵을 생성합니다. 동일한 외곽선과 높이 데이터를 지면 메시, 보행과 충돌에 사용합니다. 곰상 받침의 명판은 HanKooKin의 퍼블릭 도메인 사진에서 잘라 원근을 보정했습니다. [명판 원본 사진](https://commons.wikimedia.org/wiki/File:2_dankook_8.jpg)
+
+Pillow와 NumPy가 설치된 환경에서 아래 명령으로 에셋을 다시 생성할 수 있습니다.
+
+```sh
+python scripts/bake-peace-paving.py
+blender --background --factory-startup --python-exit-code 1 --python scripts/model-peace-monument.py -- /tmp/peace-monument-raw.glb
+npx --yes --package=gltfpack@0.18.0 gltfpack -i /tmp/peace-monument-raw.glb -o public/models/campus/peace-monument.glb -cc -vp 16 -vt 15 -kn
+```
+
+곰상 명판 재질도 다시 만들려면 포장 생성 명령에 `--plaque-reference /path/to/bear-original.jpg`를 추가합니다. GLB에서 곰상과 재사용 기둥을 배치할 때 `PeaceBear`, `PeaceColumn` 노드 이름을 사용합니다. 사진 정합 도구의 실행법과 입력 형식은 [작업 매뉴얼](jukjeon-map-workflow.md#사진을-좌표에-맞추는-방법)에 있습니다.

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   campusBounds, campusBuildings, campusHeight, dellsam, extents, horizonBounds, hyedangCourt, hyedangForecourt,
-  hyedangPodium, hyedangStairs, libraryCourt, libraryForecourt, librarySteps, type MapPoint,
+  hyedangPodium, hyedangStairs, libraryCourt, libraryForecourt, librarySteps, peaceOutline, type MapPoint,
 } from './campusLayout';
 
 export type Keep = <T extends { dispose(): void }>(resource: T) => T;
@@ -59,6 +59,8 @@ function coveredTerrain() {
     rectangle(librarySteps.left, librarySteps.right, librarySteps.outer - .11, librarySteps.landing + .13),
     rectangle(libraryCourt.left, librarySteps.right, librarySteps.landing - .07, libraryCourt.back),
   ];
+  const peace = extents(peaceOutline);
+  areas.push(peaceOutline.map(([x, z]) => [peace.x + (x - peace.x) * .996, peace.z + (z - peace.z) * .996]));
   const bounds = extents(areas.flat());
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 2048;

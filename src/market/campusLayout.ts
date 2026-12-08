@@ -1,6 +1,7 @@
 import rawSurvey from './campusSurvey.json' with { type: 'json' };
 import hyedangSite from './hyedangSite.json' with { type: 'json' };
 import librarySite from './librarySite.json' with { type: 'json' };
+import peaceSite from './peacePlazaSite.json' with { type: 'json' };
 import { dellsamApproachId, dellsamRouteId, gradeDellsam, surveyDellsam } from './dellsamSurvey.ts';
 export { dellsamApproachId, dellsamRouteId, dellsamMiddle } from './dellsamSurvey.ts';
 
@@ -62,6 +63,34 @@ export const libraryForecourt = surveyBasis(librarySite.origin[0], librarySite.o
 export const { entry: librarySteps, porch: libraryPorch, court: libraryCourt } = librarySite;
 export const hyedangForecourt = surveyBasis(hyedangSite.origin[0], hyedangSite.origin[1], hyedangSite.axis[0], hyedangSite.axis[1]);
 export const { court: hyedangCourt, podium: hyedangPodium, stairs: hyedangStairs } = hyedangSite;
+export const peacePlaza = surveyBasis(peaceSite.origin[0], peaceSite.origin[1], peaceSite.axis[0], peaceSite.axis[1]);
+export const peaceOutline = peaceSite.paving.outline.map(([u, v]) => peacePlaza.point(u, v));
+const peaceBounds = extents(peaceOutline);
+export const peaceGardens = peaceSite.gardens.map(({ outline, height, plants }) => {
+  // Round the surveyed turning points once for both the stone edging and its collision outline.
+  const rounded = outline.flatMap(([u, v], i) => {
+    const [x, z] = outline[(i + 1) % outline.length];
+    return [.18, .82].map(t => peacePlaza.point(u + (x - u) * t, v + (z - v) * t));
+  });
+  return { outline: rounded, height, plants };
+});
+export const peaceCourts = peaceSite.courts.map(court => {
+  const { outline } = campusAreas.find(area => area.id === court.id)!;
+  return { ...court, outline, ...extents(outline) };
+});
+export function onPeacePlaza(x: number, z: number) {
+  return x >= peaceBounds.left && x <= peaceBounds.right && z >= peaceBounds.back && z <= peaceBounds.front
+    && pointInPolygon(x, z, peaceOutline);
+}
+const { center: [peaceU, peaceV] } = peaceSite.paving.court;
+const wall = peaceSite.wall;
+const wallSegments = 72;
+export const peaceWall = Array.from({ length: wallSegments + 1 }, (_, i) => {
+  const angle = (wall.start + (wall.end - wall.start) * i / wallSegments) * Math.PI / 180;
+  const at = (radius: number) => peacePlaza.point(peaceU + radius * Math.cos(angle), peaceV + radius * Math.sin(angle));
+  return { inner: at(wall.radius - wall.thickness / 2), outer: at(wall.radius + wall.thickness / 2) };
+});
+export const peaceColumns = peaceSite.columns.map(([u, v]) => peacePlaza.point(u, v));
 const approachWay = survey.routes.find(route => route.id === dellsamApproachId)!.points;
 const stairWay = survey.routes.find(route => route.id === dellsamRouteId)!.points;
 export const dellsam = surveyDellsam(approachWay, [...stairWay].reverse());
@@ -86,8 +115,7 @@ const timberBenches: [MapPoint, number][] = [
   [dellsam.point(dellsam.junction + 115, -4.37), dellsam.yaw],
 ];
 const stoneBenches: [MapPoint, number][] = [
-  [[244.9, -441.9], .68], [[251.1, -449.1], .76], [[259.1, -455.4], .66],
-  [[268.5, -456.4], -.08], [[273.7, -450.5], -.47], [[276.2, -442.0], -1.25],
+  ...peaceSite.seats.map(([u, v]): [MapPoint, number] => [peacePlaza.point(u, v), peacePlaza.yaw]),
   [historyForecourt.point(6.4, -8.4), historyForecourt.yaw], [historyForecourt.point(31.9, -8.4), historyForecourt.yaw],
 ];
 
@@ -210,6 +238,8 @@ const fountainGrade = surveyElevation(administrationFountain.x, administrationFo
 const stadium = extents(stadiumArea.outline);
 const trackGrade = surveyElevation(stadium.x, stadium.z);
 const historyGrade = surveyElevation(...historyForecourt.point(18, -13.0));
+const peaceGrade = peaceSite.paving.gradeStations.map(u => ({ u, altitude: surveyElevation(...peacePlaza.point(u, peaceSite.paving.gradeDatum)) }));
+const courtGrades = peaceCourts.map(court => ({ ...court, altitude: surveyElevation(court.x, court.z) }));
 const { sections: measuredStairs, deck: elevationAtDellsam } = gradeDellsam(dellsam, (x, z) =>
   surveyElevation(x, z) - survey.elevation.originAltitude);
 export const dellsamSections = measuredStairs;
@@ -236,6 +266,13 @@ const hyedangBarriers = [
     hyedangForecourt.point(right, front), hyedangForecourt.point(left, front)];
   return { ...extents(outline), outline, height: hyedangStairs.rise };
 });
+
+function terraceBlend(x: number, z: number, outline: MapPoint[], fringe: number) {
+  if (pointInPolygon(x, z, outline)) return 1;
+  const edge = Math.min(...outline.map((p, i) => distanceToSegment(x, z, outline[(i + outline.length - 1) % outline.length], p)));
+  const t = Math.max(0, 1 - edge / fringe);
+  return t * t * (3 - 2 * t);
+}
 
 export function campusHeight(x: number, z: number) {
   let altitude = surveyElevation(x, z);
@@ -311,9 +348,28 @@ export function campusHeight(x: number, z: number) {
       altitude = deck + (altitude - deck) * blend * blend * (3 - 2 * blend);
     }
   }
+  if (x >= peaceBounds.left - 2.2 && x <= peaceBounds.right + 2.2 && z >= peaceBounds.back - 2.2 && z <= peaceBounds.front + 2.2) {
+    const [u, v] = peacePlaza.project(x, z);
+    const next = peaceGrade.findIndex(s => s.u > u);
+    const right = next < 0 ? peaceGrade.length - 1 : next;
+    const a = peaceGrade[Math.max(0, right - 1)], b = peaceGrade[right];
+    const t = a === b ? 0 : Math.min(1, Math.max(0, (u - a.u) / (b.u - a.u)));
+    const deck = a.altitude + (b.altitude - a.altitude) * t +
+      (peaceSite.paving.gradeDatum - v) * peaceSite.paving.crossSlope;
+    altitude += (deck - altitude) * terraceBlend(x, z, peaceOutline, 2.2);
+  }
+  for (const court of courtGrades) {
+    if (x < court.left - 2.2 || x > court.right + 2.2 || z < court.back - 2.2 || z > court.front + 2.2) continue;
+    altitude += (court.altitude - altitude) * terraceBlend(x, z, court.outline, 2.2);
+  }
   return altitude - survey.elevation.originAltitude;
 }
 
+const { width: bearWidth, depth: bearDepth } = peaceSite.bearBase;
+const [bearU, bearV] = peacePlaza.project(bear.x, bear.z);
+const bearOutline = [[-1,-1],[1,-1],[1,1],[-1,1]].map(([u, v]) =>
+  peacePlaza.point(bearU + u * bearWidth / 2, bearV + v * bearDepth / 2));
+const wallOutline = [...peaceWall.map(ring => ring.outer), ...peaceWall.map(ring => ring.inner).reverse()];
 export const outdoorColliders: CampusShape[] = [
   ...campusBuildings,
   ...campusBenches,
@@ -323,7 +379,10 @@ export const outdoorColliders: CampusShape[] = [
   { ...tower, width: 11.9, depth: 11.9, height: .9, outline: Array.from({ length: 20 }, (_, i) =>
     [tower.x + 5.93 * Math.cos(i * Math.PI / 10), tower.z + 5.93 * Math.sin(i * Math.PI / 10)]) },
   { ...administrationFountain, width: administrationFountain.radius * 2, depth: administrationFountain.radius * 2, height: .6 },
-  { ...bear, width: 3.7, depth: 3.7, height: 4 },
+  { ...extents(bearOutline), outline: bearOutline, height: peaceSite.bearBase.height },
+  { ...extents(wallOutline), outline: wallOutline, height: wall.height },
+  ...peaceGardens.map(({ outline, height }) => ({ ...extents(outline), outline, height })),
+  ...peaceColumns.map(([x, z]) => ({ x, z, width: .90, depth: .90, height: 3.9 })),
 ];
 
 export function canWalkCampus(x: number, z: number) {

@@ -7,11 +7,13 @@ import { addCampusTerrain, type Keep } from './campusTerrain';
 import { modelCampusGrounds } from './campusGrounds';
 import { addForestCanopy } from './campusForest';
 import { modelCampusCloseups, plantCampusCloseups } from './campusCloseups';
+import { modelPeacePlaza, plantPeacePlaza } from './campusPeacePlaza';
+import { campusSurface } from './campusSurface';
 import {
   administrationFountain as fountain, bear, campusAreas, campusBenches, campusBounds, campusHeight, campusMarkers, campusOutline, campusRoutes, gate,
   dellsam, dellsamApproachId, dellsamDeck, dellsamRouteId, onDellsamDeck, historyBase, historyForecourt, hyedangBase, hyedangCourt, hyedangForecourt,
   libraryBase, libraryForecourt,
-  intersectsFootprint, outdoorColliders, park, plaza, pointInPolygon, stadiumArea, tower, waterfallPool, distanceToSegment, extents, type MapPoint,
+  intersectsFootprint, onPeacePlaza, outdoorColliders, park, peaceColumns, peaceCourts, peacePlaza, pointInPolygon, stadiumArea, tower, waterfallPool, distanceToSegment, extents, type MapPoint,
 } from './campusLayout';
 import { canvasMap } from './textures';
 
@@ -47,15 +49,16 @@ const facadeMaterials: Record<string, { color: string; roughness?: number; envMa
   'library-pavers': { color: '#f6d1bc', roughness: .92 },
   'hyedang-pavers': { color: '#f1d6c4', roughness: .92 },
   'hyedang-band': { color: '#c5ad90', roughness: .92 },
-  'plaza-sand': { color: '#e4d4c5', roughness: .94 },
-  'plaza-rose': { color: '#c49887', roughness: .92 },
+  'peace-paving': { color: '#ffffff', roughness: .86 },
+  'peace-wall': { color: '#dfddd5', roughness: .86 },
+  'peace-lawn': { color: '#858e70', roughness: .97 },
   'stone-kerb': { color: '#c9c9c2', roughness: .87 },
   'road-iron': { color: '#54544b', roughness: .70, envMapIntensity: .30, metalness: .59 },
   'fountain-water': { color: '#304e4b', roughness: .19, envMapIntensity: .55 },
 };
 const campusAvenues = new Set([829478720, 1158568774, 280575868, 280575866, 280575867, 280575870, 280575872, 280575873, 280575874, 782814513]);
 const roadWidth = (line: typeof campusRoutes[number]) => line.id === 1158568774 ? 15 :
-  line.id === 280575866 ? 10.9 : line.id === 280575868 ? 8.8 : line.width;
+  line.id === 280575866 || line.id === 280575872 ? 10.9 : line.id === 280575868 ? 8.8 : line.width;
 const streetRoutes = new Set(['secondary', 'tertiary', 'residential', 'service', 'primary', 'living_street', 'unclassified']);
 const surveyedAreas = campusAreas.map(area => ({ ...area, ...extents(area.outline) }));
 const woods = surveyedAreas.filter(area => area.kind === 'wood');
@@ -125,8 +128,9 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     ['library-pavers', 'campus/gate-pavers', false], ['library-pavers', 'campus/sidewalk-normal', true],
     ['hyedang-pavers', 'campus/gate-pavers', false], ['hyedang-pavers', 'campus/sidewalk-normal', true],
     ['hyedang-band', 'campus/plaza-granite', false],
-    ['plaza-sand', 'campus/plaza-granite', false], ['plaza-sand', 'campus/sidewalk-normal', true],
-    ['plaza-rose', 'campus/plaza-granite', false], ['plaza-rose', 'campus/sidewalk-normal', true],
+    ['peace-paving', 'campus/peace-paving', false], ['peace-paving', 'campus/peace-paving-normal', true],
+    ['peace-wall', 'campus/history-stone', false], ['peace-wall', 'campus/history-stone-normal', true],
+    ['peace-lawn', 'campus/lawn-grass', false],
     ['fountain-water', 'asphalt_02_nor_gl', true],
     [asphalt, 'asphalt_02_nor_gl', true], [pavement, 'concrete_tiles_nor_gl', true],
   ] as const) {
@@ -145,7 +149,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
       redraw();
     };
     const tex = keep(loader.load(`/textures/${file}.webp`, apply, undefined, redraw));
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    if (key !== 'peace-paving') tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.anisotropy = 4;
   }
 
@@ -344,28 +348,10 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
   }
 
   function cover(outline: MapPoint[], off: number, color: string, clearDellsam = false) {
-    const vertices: number[] = [];
-    const indices: number[] = [];
-    const uv: number[] = [];
-    const middle = (a: MapPoint, b: MapPoint): MapPoint => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    function tile(a: MapPoint, b: MapPoint, c: MapPoint, depth: number) {
-      if (depth) {
-        const ab = middle(a, b), bc = middle(b, c), ca = middle(c, a);
-        tile(a, ab, ca, depth - 1); tile(ab, b, bc, depth - 1); tile(ca, bc, c, depth - 1); tile(ab, bc, ca, depth - 1);
-        return;
-      }
-      if (clearDellsam && onDellsamDeck((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, .42)) return;
-      const i = vertices.length / 3;
-      for (const [x, z] of [a, c, b]) {
-        vertices.push(x, campusHeight(x, z) + off, z);
-        const [u, v] = color === 'hyedang-pavers' ? hyedangForecourt.project(x, z) : [x, z];
-        uv.push(u / 2.8, v / 2.8);
-      }
-      indices.push(i, i + 1, i + 2);
-    }
-    const bounds = extents(outline);
-    const subdivisions = Math.max(0, Math.min(clearDellsam ? 6 : 4, Math.ceil(Math.log2(Math.max(bounds.width, bounds.depth) / (clearDellsam ? 1.65 : 5)))));
-    for (const [a, b, c] of triangulate(outline)) tile(outline[a], outline[b], outline[c], subdivisions);
+    const { vertices, indices, uv } = campusSurface(outline, (x, z) => [x, campusHeight(x, z) + off, z], (x, z) => {
+      const [u, v] = color === 'hyedang-pavers' ? hyedangForecourt.project(x, z) : [x, z];
+      return [u / 2.8, v / 2.8];
+    }, clearDellsam ? 1.65 : 5, clearDellsam ? 6 : 4, clearDellsam ? (x, z) => onDellsamDeck(x, z, .42) : undefined);
     addMesh(vertices, indices, color, uv);
   }
   const dellsamCourts = new Set([851449667, 851449726, 851449728]);
@@ -373,7 +359,9 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     const trailCourt = dellsamCourts.has(area.id);
     if (area.kind === 'paved') cover(area.outline, -.086, trailCourt ? 'dellsam-granite' : area.id === 837268905 ? 'gate-pavers' : brick, trailCourt);
     if (area.kind === 'water') cover(area.outline, -.12, 'fountain-water');
-    if (area.kind === 'pitch' && area.id !== stadiumArea.id && area.use !== 'tennis') cover(area.outline, -.09, '#63836a');
+    if (area.kind === 'pitch' && area.id !== stadiumArea.id && area.use !== 'tennis' && !peaceCourts.some(court => court.id === area.id)) {
+      cover(area.outline, -.09, '#63836a');
+    }
   }
 
   const routes = campusRoutes.filter(line => line.id !== dellsamRouteId);
@@ -712,37 +700,24 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
   });
   modelCampusCloseups({ part, sign, cover, ribbon, mesh: addMesh });
 
-  cover(circle(plaza.x, plaza.z, 24.9, 96), -.058, 'plaza-sand');
-  for (const [radius, width] of [[2.1, .18], [5.3, .68], [8.9, 1.37], [13.1, .88], [17.2, 1.5], [21.6, .58], [24.55, .69]]) {
-    const ring = circle(plaza.x, plaza.z, radius, 96);
-    ribbon([...ring, ring[0]], width, -.037, 'plaza-rose');
-  }
-  for (let i = 0; i < 36; i++) {
-    const angle = Math.PI * i / 18;
-    function mosaicPoint(radius: number, spread = 0): MapPoint {
-      return [plaza.x + Math.cos(angle + spread) * radius, plaza.z + Math.sin(angle + spread) * radius];
+  modelPeacePlaza({ part, cover, ribbon, mesh: addMesh });
+  loadCampusModel('campus/peace-monument', asset => {
+    const figure = asset.getObjectByName('PeaceBear');
+    const column = asset.getObjectByName('PeaceColumn');
+    if (!figure || !column) {
+      console.error('평화의광장의 곰상 또는 기둥 모델을 찾을 수 없어요.');
+      return;
     }
-    cover([mosaicPoint(3.2), mosaicPoint(4.87, -.062), mosaicPoint(4.87, .062)], -.035, 'plaza-rose');
-    cover([mosaicPoint(19.3), mosaicPoint(21.31, -.043), mosaicPoint(21.31, .043)], -.035, 'plaza-rose');
-  }
-  const bearY = campusHeight(bear.x, bear.z);
-  for (const [i, width] of [4.65, 3.6, 3.33, 2.98].entries()) {
-    box(bear.x, bearY + .15 + i * .30, bear.z, width, .31, width * .86, i % 2 ? '#c6c7be' : '#d7d5c6', -.48);
-  }
-  const bearAt = (along: number, up: number, side: number): Vector =>
-    [bear.x + along * .89 + side * .46, bearY + up, bear.z + along * .46 - side * .89];
-  part('tree', bearAt(0, 2.54, 0), [1.29, .66, .57], '#69604e', -.48);
-  part('tree', bearAt(1.04, 2.61, 0), [.63, .58, .46], '#756650', -.48);
-  part('tree', bearAt(1.60, 2.58, 0), [.41, .34, .34], '#685848', -.48);
-  part('tree', bearAt(1.91, 2.49, 0), [.27, .17, .23], '#4d473a', -.48);
-  for (const side of [-1, 1]) {
-    part('tree', bearAt(1.53, 2.88, side * .20), [.14, .17, .12], '#6b5e48', -.48);
-    for (const end of [-1, 1]) {
-      part('tree', bearAt(end * .82, 1.83, side * .44), [.22, .64, .2], '#5b5445', -.48);
-      part('tree', bearAt(end * .82 + .15, 1.28, side * .44), [.29, .135, .22], '#5b5445', -.48);
+    figure.position.set(bear.x, campusHeight(bear.x, bear.z) - .049, bear.z);
+    figure.rotation.y = peacePlaza.yaw;
+    district.add(figure);
+    for (const [x, z] of peaceColumns) {
+      const instance = column.clone();
+      instance.position.set(x, campusHeight(x, z) - .049, z);
+      instance.rotation.y = peacePlaza.yaw;
+      district.add(instance);
     }
-  }
-  sign('평화의광장', [plaza.x + 3, campusHeight(plaza.x + 3, plaza.z + 15) + 1.17, plaza.z + 15], 3.5, .57, .6);
+  });
 
   const pond = extents(waterfallPool.outline);
   const cliffX = pond.x + 2;
@@ -823,7 +798,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   }
-  const plants: CampusPlant[] = plantCampusCloseups().filter(({ x, z, base }) =>
+  const plants: CampusPlant[] = [...plantPeacePlaza(), ...plantCampusCloseups()].filter(({ x, z, base }) =>
     base !== undefined || !outdoorColliders.some(shape => intersectsFootprint(x, z, .75, shape)));
   const frontPines: [number, number, number][] = [
     [36, -65, 1.42], [54, -89, 1.19], [70, -102, 1.12], [74, -117, 1.03], [67, -143, 1.19],
@@ -872,7 +847,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     const onHistorySteps = u > 1.1 && u < 35.6 && v > -14.4 && v < -.05;
     const [along, across] = hyedangForecourt.project(x, z);
     const onHyedangCourt = along > hyedangCourt.left - 2 && along < hyedangCourt.right + 2 && across > -.2 && across < hyedangCourt.front;
-    return onHistorySteps || onHyedangCourt || onDellsamDeck(x, z, -.7) || outdoorColliders.some(shape => intersectsFootprint(x, z, clearance, shape)) ||
+    return onHistorySteps || onHyedangCourt || onPeacePlaza(x, z) || onDellsamDeck(x, z, -.7) || outdoorColliders.some(shape => intersectsFootprint(x, z, clearance, shape)) ||
       noTrees.some(area => inBounds(x, z, area) && pointInPolygon(x, z, area.outline));
   }
   function nearRoute(x: number, z: number, clearance = 0) {
@@ -908,7 +883,7 @@ export function buildCampus(scene: THREE.Scene, keep: Keep, redraw: () => void, 
     const inWood = woods.some(area => inBounds(x, z, area) && pointInPolygon(x, z, area.outline));
     if (!inWood && rand() < .74) continue;
     if (Math.hypot(x - tower.x, z - tower.z) < 12 ||
-      Math.hypot(x - fountain.x, z - fountain.z) < fountain.radius + 3 || Math.hypot(x - plaza.x, z - plaza.z) < 33) continue;
+      Math.hypot(x - fountain.x, z - fountain.z) < fountain.radius + 3) continue;
     if (nearRoute(x, z) || blocksPlant(x, z, 3.0) || plants.some(plant => Math.hypot(x - plant.x, z - plant.z) < 4.8)) continue;
     tree(x, z, .61 + rand() * .76, inWood ? i % 6 !== 5 : i % 6 === 2, i);
   }
