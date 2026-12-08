@@ -46,6 +46,7 @@
   border: 1px solid #ffffff3d;
 }
 .campus-tour-icon:hover, .campus-tour-pad button:hover, .campus-tour-pad button:active { background: #38505b; }
+.campus-tour-icon[aria-pressed='true'] { background: #edf6f8; color: #193240; }
 .campus-tour-caption {
   position: absolute;
   left: 15px;

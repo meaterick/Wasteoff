@@ -36,7 +36,8 @@ export const park = facility(904);
 export const dorm = facility(1642);
 export const stadiumArea = campusAreas.find(area => area.id === 280575855)!;
 export const waterfallPool = campusAreas.find(area => area.id === 1300392936)!;
-export const administrationFountain = { x: 27.2, z: -163.6 };
+// The basin rim follows the arc in the mapped Beomjeong plaza outline.
+export const administrationFountain = { x: 26, z: -157.6, radius: 14 };
 
 export const campusLandmarks = [
   { label: '정문', ...gate }, { label: '상징탑', ...tower },
@@ -140,9 +141,17 @@ const waterTerraces = campusAreas.filter(area => area.kind === 'water').map(area
   ...extents(area.outline), outline: area.outline,
   level: Math.min(...area.outline.map(([x, z]) => surveyElevation(x, z))) + .8,
 }));
+const fountainGrade = surveyElevation(administrationFountain.x, administrationFountain.z);
 
 export function campusHeight(x: number, z: number) {
   let altitude = surveyElevation(x, z);
+  const pool = administrationFountain;
+  const poolDistance = Math.hypot(x - pool.x, z - pool.z);
+  if (poolDistance < pool.radius + 7) {
+    const blend = Math.max(0, (poolDistance - pool.radius - 1.1) / 5.9);
+    const bed = .63 * Math.max(0, Math.min(1, (pool.radius - poolDistance) / 2.1));
+    altitude = fountainGrade - bed + (altitude - fountainGrade) * blend * blend * (3 - 2 * blend);
+  }
   for (const pond of waterTerraces) {
     if (x < pond.left - 10 || x > pond.right + 10 || z < pond.back - 10 || z > pond.front + 10) continue;
     if (pointInPolygon(x, z, pond.outline)) {
@@ -162,8 +171,7 @@ export const outdoorColliders: CampusShape[] = [
   ...campusAreas.filter(area => area.kind === 'water').map(area => ({ ...extents(area.outline), outline: area.outline, height: .5 })),
   { ...tower, width: 11.9, depth: 11.9, height: .9, outline: Array.from({ length: 20 }, (_, i) =>
     [tower.x + 5.93 * Math.cos(i * Math.PI / 10), tower.z + 5.93 * Math.sin(i * Math.PI / 10)]) },
-  { ...administrationFountain, width: 16, depth: 16, height: .6, outline: Array.from({ length: 20 }, (_, i) =>
-    [administrationFountain.x + 8 * Math.cos(i * Math.PI / 10), administrationFountain.z + 8 * Math.sin(i * Math.PI / 10)]) },
+  { ...administrationFountain, width: administrationFountain.radius * 2, depth: administrationFountain.radius * 2, height: .6 },
   { ...bear, width: 3.7, depth: 3.7, height: 4 },
 ];
 
