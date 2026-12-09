@@ -5,6 +5,7 @@ import peaceSite from './peacePlazaSite.json' with { type: 'json' };
 import engineeringSite from './engineeringSite.json' with { type: 'json' };
 import eastHallsSite from './eastHallsSite.json' with { type: 'json' };
 import { dellsamApproachId, dellsamRouteId, gradeDellsam, surveyDellsam } from './dellsamSurvey.ts';
+import { gradeNetworks, gradePlatforms, platform, type Banks, type GradedGround, type GradedWay } from './campusGrading.ts';
 export { dellsamApproachId, dellsamRouteId, dellsamMiddle } from './dellsamSurvey.ts';
 
 export type MapPoint = [x: number, z: number];
@@ -44,7 +45,7 @@ export const dorm = facility(1642);
 export const stadiumArea = campusAreas.find(area => area.id === 280575855)!;
 export const waterfallPool = campusAreas.find(area => area.id === 1300392936)!;
 // The basin rim follows the arc in the mapped Beomjeong plaza outline.
-export const administrationFountain = { x: 26, z: -157.6, radius: 14 };
+export const administrationFountain = { x: 26, z: -157.6, radius: 14, rim: 15.25 };
 export const historyHallId = 824829165;
 export const concertHallId = 757042594;
 export const hyedangHallId = 455428875;
@@ -199,9 +200,9 @@ export function extents(outline: MapPoint[]) {
 export function pointInPolygon(x: number, z: number, outline: MapPoint[]) {
   let inside = false;
   for (let i = 0, previous = outline.length - 1; i < outline.length; previous = i++) {
-    const [ax, az] = outline[previous];
-    const [bx, bz] = outline[i];
-    if ((az > z) !== (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) inside = !inside;
+    const a = outline[previous], b = outline[i];
+    const az = a[1], bz = b[1];
+    if ((az > z) !== (bz > z) && x < (b[0] - a[0]) * (z - az) / (bz - az) + a[0]) inside = !inside;
   }
   return inside;
 }
@@ -211,7 +212,17 @@ export function distanceToSegment(x: number, z: number, [ax, az]: MapPoint, [bx,
   const dz = bz - az;
   const length = dx * dx + dz * dz;
   const t = length ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / length)) : 0;
-  return Math.hypot(x - ax - t * dx, z - az - t * dz);
+  const ex = x - ax - t * dx, ez = z - az - t * dz;
+  return Math.sqrt(ex * ex + ez * ez);
+}
+
+/** The distance from a point to the nearest edge of a closed outline. */
+export function distanceToOutline(x: number, z: number, outline: MapPoint[]) {
+  let nearest = Infinity;
+  for (let i = 0, previous = outline.length - 1; i < outline.length; previous = i++) {
+    nearest = Math.min(nearest, distanceToSegment(x, z, outline[previous], outline[i]));
+  }
+  return nearest;
 }
 
 export function intersectsFootprint(x: number, z: number, radius: number, shape: CampusShape) {
@@ -261,6 +272,11 @@ export const campusRoutes: CampusRoute[] = [
     return route;
   }),
 ];
+// The campus avenues are kerbed, with a sidewalk either side; a few carriageways are wider than their OSM class.
+export const campusAvenues = new Set([829478720, 1158568774, 280575868, 280575866, 280575867, 280575870, 280575872, 280575873, 280575874, 782814513]);
+export const roadWidth = (line: CampusRoute) => line.id === 1158568774 ? 15 :
+  line.id === 280575866 || line.id === 280575872 ? 10.9 : line.id === 280575868 ? 8.8 : line.width;
+export const streetRoutes = new Set(['secondary', 'tertiary', 'residential', 'service', 'primary', 'living_street', 'unclassified']);
 
 function sampleGrid(grid: ElevationGrid, x: number, z: number) {
   const { step, cols, samples } = grid;
@@ -287,10 +303,28 @@ export function surveyElevation(x: number, z: number) {
   return coarse + (sampleGrid(campus, atX, atZ) - sampleGrid(horizon, atX, atZ)) * blend;
 }
 
-const waterTerraces = campusAreas.filter(area => area.kind === 'water').map(area => ({
-  ...extents(area.outline), outline: area.outline,
-  level: Math.min(...area.outline.map(([x, z]) => surveyElevation(x, z))) + .8,
-}));
+// A pond lies level, .8 m above its lowest bank. The stream along 죽현로 at the south-west corner falls 25 m over its
+// 440 m, so each stretch of it takes the lowest bank within 40 m, blended along its course.
+const waterTerraces = campusAreas.filter(area => area.kind === 'water').map(area => {
+  const shape = extents(area.outline), outline = area.outline;
+  const banks = outline.map(([x, z]) => surveyElevation(x, z) + .8);
+  if (Math.max(shape.width, shape.depth) < 80) {
+    const level = Math.min(...banks);
+    return { ...shape, outline, level: () => level };
+  }
+  const stretch = outline.map(([x, z]) => Math.min(...banks.filter((_, j) => Math.hypot(outline[j][0] - x, outline[j][1] - z) < 40)));
+  return {
+    ...shape, outline, level(x: number, z: number) {
+      let weight = 0, sum = 0;
+      outline.forEach(([px, pz], j) => {
+        const share = Math.exp(-((px - x) ** 2 + (pz - z) ** 2) / 900);
+        weight += share;
+        sum += share * stretch[j];
+      });
+      return weight > 1e-12 ? sum / weight : Math.min(...stretch);
+    },
+  };
+});
 const fountainGrade = surveyElevation(administrationFountain.x, administrationFountain.z);
 const stadium = extents(stadiumArea.outline);
 const trackGrade = surveyElevation(stadium.x, stadium.z);
@@ -331,36 +365,110 @@ function terraceBlend(x: number, z: number, outline: MapPoint[], fringe: number)
   return t * t * (3 - 2 * t);
 }
 
-export function campusHeight(x: number, z: number) {
-  let altitude = surveyElevation(x, z);
-  // Level the surveyed athletics oval, blending into the existing embankment.
-  if (x > stadium.left - 12 && x < stadium.right + 12 && z > stadium.back - 12 && z < stadium.front + 12) {
-    if (pointInPolygon(x, z, stadiumArea.outline)) altitude = trackGrade;
-    else {
-      const distance = Math.min(...stadiumArea.outline.map((b, i, ring) =>
-        distanceToSegment(x, z, ring[(i + ring.length - 1) % ring.length], b)));
-      const fringe = Math.min(1, distance / 12);
-      altitude = trackGrade + (altitude - trackGrade) * fringe * fringe * (3 - 2 * fringe);
-    }
+// The athletics oval, the car parks and the pitches lie on platforms cut into the hill (campusGrading.ts): the oval at
+// the surveyed level of its centre with banks out to its ring road, a car park falling at most 6% and a pitch level;
+// the tennis courts step down the hill on two benches. A car park or pitch meets the hillside on a 1:1 earthwork,
+// cut or filled, which on the steep east slope behind the tennis courts climbs some 25 m.
+const flatBanks: Banks = { ratio: 1.9, min: 6, max: 60, slope: 1 };
+const flatGrounds = gradePlatforms([
+  { outline: stadiumArea.outline, ...stadium, banks: { ratio: 1.9, min: 6, max: 40 }, level: () => trackGrade },
+  ...campusAreas.filter(area => area.kind === 'parking').map(area => platform(area.outline, surveyElevation, .06, flatBanks, pointInPolygon)),
+  ...campusAreas.filter(area => area.kind === 'pitch' && area.id !== stadiumArea.id && !peaceCourts.some(court => court.id === area.id))
+    .map(area => platform(area.outline, surveyElevation, 0, flatBanks, pointInPolygon, area.use === 'tennis' ? 2 : 1)),
+], pointInPolygon);
+
+/** The survey with the flat grounds cut into it: the hillside the ways are graded into. */
+function surveyGround(x: number, z: number) {
+  return flatGrounds.apply(x, z, surveyElevation(x, z));
+}
+
+/**
+ * How far beyond the fountain's rim, in the direction of a point, a carriageway's levelled width (with its
+ * sidewalk) begins, give or take the half metre its firmness takes to fade: Infinity past 7 m. Stepped out from the
+ * rim and read between the steps, so it changes smoothly around the rim.
+ */
+function fountainRoad(x: number, z: number, ways: Pick<GradedGround, 'probe'>) {
+  const pool = administrationFountain;
+  const dx = x - pool.x, dz = z - pool.z, distance = Math.hypot(dx, dz);
+  if (distance < 1) return Infinity;
+  let before = 0;
+  for (let reach = 0; reach <= 7; reach += .5) {
+    const out = pool.rim + reach;
+    const [, firm] = ways.probe(pool.x + dx / distance * out, pool.z + dz / distance * out);
+    if (firm >= .5) return reach ? reach - .5 * (firm - .5) / (firm - before) : 0;
+    before = firm;
   }
+  return Infinity;
+}
+
+/**
+ * How far the fountain's rim stands on a wall in the direction of a point: 1 where a carriageway's levelled width
+ * (with its sidewalk) crosses the fountain's bank that way, which the bank must not tilt. campus.ts draws the wall.
+ * A road further out holds less of the bank, so the wall tapers off at its ends.
+ */
+export function fountainWall(x: number, z: number, ways: Pick<GradedGround, 'probe'> = wayGrades) {
+  const road = fountainRoad(x, z, ways);
+  return road <= 1.4 ? 1 : road >= 6.3 ? 0 : smooth(1 - (road - 1.4) / 4.9);
+}
+
+/**
+ * The features laid over the graded ways, of two kinds. The water (the fountain and the ponds) keeps off the
+ * carriageways (`ways.firm`), so a road beside it stays level across. The platforms (forecourts, stairs, building
+ * pads, the Dellsam deck, the plaza and its courts) set their own level, and a carriageway that runs onto one is
+ * graded to arrive at it (`platformHold`).
+ */
+function finishGround(x: number, z: number, altitude: number, ways: GradedGround) {
+  return finishPlatforms(x, z, finishWater(x, z, altitude, ways));
+}
+
+/**
+ * How firmly the platforms hold the ground at a point, 1 where they set its level outright, and the level they
+ * hold it towards. Their blends are linear in the ground they are given, so either follows from two trials.
+ */
+function platformHold(x: number, z: number, altitude: number): [hold: number, level: number] {
+  const laid = finishPlatforms(x, z, altitude, true), raised = finishPlatforms(x, z, altitude + .1, true);
+  const hold = Math.max(0, Math.min(1, 1 - (raised - laid) / .1));
+  return [hold, hold > .01 ? altitude + (laid - altitude) / hold : altitude];
+}
+
+function finishWater(x: number, z: number, altitude: number, ways: GradedGround) {
   const pool = administrationFountain;
   const poolDistance = Math.hypot(x - pool.x, z - pool.z);
   if (poolDistance < pool.radius + 7) {
     const blend = Math.max(0, (poolDistance - pool.radius - 1.1) / 5.9);
     const bed = .63 * Math.max(0, Math.min(1, (pool.radius - poolDistance) / 2.1));
-    altitude = fountainGrade - bed + (altitude - fountainGrade) * blend * blend * (3 - 2 * blend);
+    let level = fountainGrade - bed + (altitude - fountainGrade) * smooth(blend);
+    // Toward a carriageway the rim stands on a wall: outside it the ground is the road's, and under the water and
+    // the terraces it falls to the wall's foot, out of sight. Where the wall tapers off, the bank still comes down to
+    // a road over the last few metres before it, as a road's own bank would, instead of breaking off at its edge.
+    const road = fountainRoad(x, z, ways);
+    const wall = road <= 1.4 ? 1 : road >= 6.3 ? 0 : smooth(1 - (road - 1.4) / 4.9);
+    if (poolDistance >= pool.rim) {
+      const ahead = road - (poolDistance - pool.rim);
+      level += (altitude - level) * Math.max(wall, ways.firm, smooth(Math.max(0, Math.min(1, 1 - ahead / 4.5))));
+    } else if (wall > 0) {
+      const out = pool.rim + .3;
+      const [foot] = ways.probe(pool.x + (x - pool.x) / poolDistance * out, pool.z + (z - pool.z) / poolDistance * out);
+      if (foot < level) level += (foot - level) * wall * smooth(Math.min(1, Math.max(0, (poolDistance - 11.6) / 2)));
+    }
+    altitude = level;
   }
   for (const pond of waterTerraces) {
     if (x < pond.left - 10 || x > pond.right + 10 || z < pond.back - 10 || z > pond.front + 10) continue;
+    const level = pond.level(x, z);
     if (pointInPolygon(x, z, pond.outline)) {
-      altitude = pond.level;
+      altitude = level;
     } else {
-      const distance = Math.min(...pond.outline.map((b, i) =>
-        distanceToSegment(x, z, pond.outline[(i + pond.outline.length - 1) % pond.outline.length], b)));
-      const bank = Math.min(1, distance / 10);
-      altitude = pond.level + (altitude - pond.level) * bank * bank * (3 - 2 * bank);
+      // The bank keeps off a road beside the water but for the last two metres, where it comes down to the water.
+      const distance = distanceToOutline(x, z, pond.outline);
+      const banked = level + (altitude - level) * smooth(Math.min(1, distance / 10));
+      altitude = banked + (altitude - banked) * ways.firm * smooth(Math.min(1, distance / 2));
     }
   }
+  return altitude;
+}
+
+function finishPlatforms(x: number, z: number, altitude: number, reading = false) {
   if (x > 343 && x < 402 && z > -474 && z < -421) {
     const [u, v] = historyForecourt.project(x, z);
     if (u > 3.2 && u < 34.05 && v > -13.2 && v < .57) {
@@ -403,7 +511,7 @@ export function campusHeight(x: number, z: number) {
     const bar = rectDistance(u, v, engineeringBar), head = rectDistance(u, v, engineeringHead);
     const share = bar + head > 0 ? head * head / (bar * bar + head * head) : 1;
     const floor = hall.headDatum + (hall.datum - hall.headDatum) * share + survey.elevation.originAltitude - .12;
-    const goal = altitude > floor ? floor : Math.min(floor, altitude + 2);
+    const goal = altitude > floor || reading ? floor : Math.min(floor, altitude + 2);
     const t = Math.max(0, Math.min(1, 1 - (Math.min(bar, head) - 2.5) / 7));
     altitude += (goal - altitude) * t * t * (3 - 2 * t);
   }
@@ -423,7 +531,7 @@ export function campusHeight(x: number, z: number) {
     }
     if (!weight) continue;
     const floor = hall.datum + sum / weight + survey.elevation.originAltitude - .12;
-    const goal = altitude > floor ? floor : Math.min(floor, altitude + eastGrading.fill);
+    const goal = altitude > floor || reading ? floor : Math.min(floor, altitude + eastGrading.fill);
     altitude += (goal - altitude) * reach;
   }
   for (const hall of eastHalls) {
@@ -431,7 +539,7 @@ export function campusHeight(x: number, z: number) {
     for (const cap of hall.caps) {
       const distance = cap.distance(x, z);
       const limit = hall.datum + cap.level(x) + survey.elevation.originAltitude;
-      if (distance < eastGrading.capBlend && altitude > limit) altitude += (limit - altitude) * smooth(1 - distance / eastGrading.capBlend);
+      if (!reading && distance < eastGrading.capBlend && altitude > limit) altitude += (limit - altitude) * smooth(1 - distance / eastGrading.capBlend);
     }
   }
   if (nearDellsam(x, z)) {
@@ -458,8 +566,91 @@ export function campusHeight(x: number, z: number) {
     if (x < court.left - 2.2 || x > court.right + 2.2 || z < court.back - 2.2 || z > court.front + 2.2) continue;
     altitude += (court.altitude - altitude) * terraceBlend(x, z, court.outline, 2.2);
   }
-  return altitude - survey.elevation.originAltitude;
+  return altitude;
 }
+
+// Every mapped way is graded into the hillside (campusGrading.ts) in three networks, most important first: the
+// public roads and campus avenues, the other carriageways, then the footways, paths and steps. The levelled width
+// takes in the kerbs, sidewalks and verges campus.ts draws. Ways the features grade themselves are left out: the
+// Dellsam stairs, the steps a model draws, and the two road bridges at the western edge of the map.
+const majorRoads = new Set(['primary', 'secondary', 'tertiary']);
+const verge = (line: CampusRoute) => campusAvenues.has(line.id) ? 3 : line.width > 6 ? 1.65 : .7;
+// The avenue from the main gate climbs about 12% on average, so the limits sit above that: they only spread a cliff
+// in the survey or at the edge of a platform. A roundabout lies nearly flat.
+const gradedWay = (line: CampusRoute, points = line.points): GradedWay => {
+  if (line.kind === 'steps') return { id: line.id, points, half: line.width / 2 + .3, wavelength: 0, grade: 10, steps: true };
+  if (!streetRoutes.has(line.kind)) {
+    const path = line.kind === 'path';
+    return { id: line.id, points, half: line.width / 2 + .45, wavelength: path ? 16 : 22, grade: path ? .4 : .3 };
+  }
+  const major = majorRoads.has(line.kind) || campusAvenues.has(line.id);
+  const [first, last] = [points[0], points[points.length - 1]];
+  const length = points.slice(1).reduce((sum, [x, z], i) => sum + Math.hypot(x - points[i][0], z - points[i][1]), 0);
+  const roundabout = first[0] === last[0] && first[1] === last[1] && length < 120;
+  return {
+    id: line.id, points, half: roadWidth(line) / 2 + verge(line), wavelength: major ? 70 : 45,
+    grade: roundabout ? .04 : major ? .16 : .2,
+  };
+};
+const gradedWays = (line: CampusRoute) => {
+  if (line.id !== dellsamApproachId) return [gradedWay(line)];
+  // The Dellsam approach widens below the stairs into a carriageway with a sidewalk (campus.ts).
+  const rest = line.points.slice(dellsam.lower.length);
+  return [{ ...gradedWay(line, [...dellsam.lower, rest[0]]), half: 9.3 }, gradedWay(line, rest)];
+};
+const gradable = campusRoutes.filter(line => line.id !== dellsamRouteId && !modelledRoutes.has(line.id) && !line.bridge);
+// A paved plaza is one surface: the footways and steps mapped across it follow its ground instead of cutting their
+// own levels into it, and take its level where they enter. 1 inside a plaza, falling to 0 two metres out.
+const plazas = campusAreas.filter(area => area.kind === 'paved').map(area => ({ outline: area.outline, ...extents(area.outline) }));
+function onPlaza(x: number, z: number) {
+  let most = 0;
+  for (const plaza of plazas) {
+    if (x < plaza.left - 2 || x > plaza.right + 2 || z < plaza.back - 2 || z > plaza.front + 2) continue;
+    if (pointInPolygon(x, z, plaza.outline)) return 1;
+    const distance = distanceToOutline(x, z, plaza.outline);
+    if (distance < 2) most = Math.max(most, smooth(1 - distance / 2));
+  }
+  return most;
+}
+const wayGrades = gradeNetworks([
+  { ways: gradable.filter(line => majorRoads.has(line.kind) || campusAvenues.has(line.id)).flatMap(gradedWays), banks: { ratio: 1.9, min: 6, max: 30, slope: 1 }, firm: true, liesOn: platformHold },
+  { ways: gradable.filter(line => streetRoutes.has(line.kind) && !majorRoads.has(line.kind) && !campusAvenues.has(line.id)).flatMap(gradedWays), banks: { ratio: 1.9, min: 6, max: 28, slope: 1 }, firm: true, liesOn: platformHold },
+  { ways: gradable.filter(line => !streetRoutes.has(line.kind)).flatMap(gradedWays), banks: { ratio: 1.9, min: 4, max: 16, slope: 1 }, yieldTo: onPlaza },
+], surveyGround, finishGround);
+/** Each graded way's stations (metres along it) and the heights above the survey datum it is laid at. */
+export const campusWayProfiles = wayGrades.profiles.map(({ way, stations, heights, targets, ground }) => ({
+  id: way.id, points: way.points, half: way.half, grade: way.grade, steps: !!way.steps, stations,
+  heights: heights.map(height => height - survey.elevation.originAltitude),
+  targets: targets.map(height => height - survey.elevation.originAltitude),
+  ground: ground.map(height => height - survey.elevation.originAltitude),
+}));
+
+export function campusHeight(x: number, z: number) {
+  return wayGrades.finished(x, z) - survey.elevation.originAltitude;
+}
+/** How far a point lies inside a carriageway's levelled width, with its sidewalks: 1 inside, 0 a metre beyond. */
+export const campusCarriageway = (x: number, z: number) => wayGrades.probe(x, z)[1];
+// The boxes within which finishGround shapes the ground for a feature, as it tests them.
+const shapedBoxes = [
+  ...waterTerraces.map(pond => [pond.left - 10, pond.right + 10, pond.back - 10, pond.front + 10]),
+  [administrationFountain.x - administrationFountain.radius - 7, administrationFountain.x + administrationFountain.radius + 7,
+    administrationFountain.z - administrationFountain.radius - 7, administrationFountain.z + administrationFountain.radius + 7],
+  [343, 402, -474, -421], [141, 202, -335, -278], [143, 256, -384, -281],
+  ...engineeringHalls.map(hall => [hall.left - 10, hall.right + 10, hall.back - 10, hall.front + 10]),
+  ...eastHalls.map(hall => [hall.left - 12, hall.right + 12, hall.back - 12, hall.front + 12]),
+  [dellsamBounds.left - 13, dellsamBounds.right + 13, dellsamBounds.back - 13, dellsamBounds.front + 13],
+  [peaceBounds.left - 2.2, peaceBounds.right + 2.2, peaceBounds.back - 2.2, peaceBounds.front + 2.2],
+  ...courtGrades.map(court => [court.left - 2.2, court.right + 2.2, court.back - 2.2, court.front + 2.2]),
+];
+const shapedBins = new Set<number>();
+for (const [left, right, back, front] of shapedBoxes) {
+  for (let i = Math.floor(left / 8); i <= Math.floor(right / 8); i++) {
+    for (let j = Math.floor(back / 8); j <= Math.floor(front / 8); j++) shapedBins.add(i * 100003 + j);
+  }
+}
+/** Whether the ground near a point may have been regraded: by a way, a flat ground or a feature such as a pond. */
+export const campusRegraded = (x: number, z: number) => wayGrades.near(x, z) || flatGrounds.near(x, z) ||
+  shapedBins.has(Math.floor(x / 8) * 100003 + Math.floor(z / 8));
 
 const { width: bearWidth, depth: bearDepth } = peaceSite.bearBase;
 const [bearU, bearV] = peacePlaza.project(bear.x, bear.z);

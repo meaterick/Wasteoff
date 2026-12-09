@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import {
-  campusBounds, campusBuildings, campusHeight, dellsam, extents, horizonBounds, hyedangCourt, hyedangForecourt,
+  campusBounds, campusBuildings, campusHeight, campusRegraded, dellsam, extents, horizonBounds, hyedangCourt, hyedangForecourt,
   hyedangPodium, hyedangStairs, libraryCourt, libraryForecourt, librarySteps, peaceOutline, type MapPoint,
 } from './campusLayout';
+import { adaptiveGrid } from './campusMesh';
 
 export type Keep = <T extends { dispose(): void }>(resource: T) => T;
 
@@ -175,6 +176,19 @@ export function addCampusTerrain(
     `);
   };
 
+  function lay(mesh: THREE.BufferGeometry) {
+    const positions = mesh.attributes.position;
+    const uv = new Float32Array(positions.count * 2);
+    for (let i = 0; i < positions.count; i++) {
+      uv[i * 2] = positions.getX(i) / 3.4;
+      uv[i * 2 + 1] = positions.getZ(i) / 3.4;
+    }
+    mesh.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    mesh.computeVertexNormals();
+    const earth = new THREE.Mesh(mesh, terrain);
+    earth.receiveShadow = true;
+    district.add(earth);
+  }
   function patch(left: number, right: number, back: number, front: number, spacing: number, drop: number) {
     const width = right - left;
     const length = front - back;
@@ -182,20 +196,19 @@ export function addCampusTerrain(
     mesh.rotateX(-Math.PI / 2);
     mesh.translate((right + left) / 2, 0, (back + front) / 2);
     const positions = mesh.attributes.position;
-    const uv = mesh.attributes.uv;
-    for (let i = 0; i < positions.count; i++) {
-      const x = positions.getX(i), z = positions.getZ(i);
-      positions.setY(i, campusHeight(x, z) - drop);
-      uv.setXY(i, x / 3.4, z / 3.4);
-    }
-    mesh.computeVertexNormals();
-    const earth = new THREE.Mesh(mesh, terrain);
-    earth.receiveShadow = true;
-    district.add(earth);
+    for (let i = 0; i < positions.count; i++) positions.setY(i, campusHeight(positions.getX(i), positions.getZ(i)) - drop);
+    lay(mesh);
   }
   const { left, right, back, front } = campusBounds;
   const rim = 3;
-  patch(left - rim, right + rim, back - rim, front + rim, 5.4, .37);
+  // The campus at 5.4 m, its cells split to 2.7 and 1.35 m where the graded ways and grounds bend the ground: within
+  // 14 cm above or 30 cm below it, so the slopes of a cutting don't stand up through the road laid in it.
+  const field = adaptiveGrid(left - rim, right + rim, back - rim, front + rim, 5.4, 2,
+    (x, z) => campusHeight(x, z) - .37, .14, .3, campusRegraded);
+  const campus = keep(new THREE.BufferGeometry());
+  campus.setAttribute('position', new THREE.BufferAttribute(field.positions, 3));
+  campus.setIndex(new THREE.BufferAttribute(field.indices, 1));
+  lay(campus);
   patch(horizonBounds.left, left, horizonBounds.back, horizonBounds.front, 34, .58);
   patch(right, horizonBounds.right, horizonBounds.back, horizonBounds.front, 34, .58);
   patch(left, right, horizonBounds.back, back, 34, .58);

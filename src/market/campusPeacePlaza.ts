@@ -141,7 +141,7 @@ export function modelPeacePlaza(scene: Scene) {
   const surface = campusSurface(peaceOutline, (x, z) => ground([x, z], -.048), (x, z) => {
     const [u, v] = project(x, z);
     return [(u - left) / (right - left), (v - back) / (front - back)];
-  }, 2.7, 5);
+  }, 2.7);
   scene.mesh(surface.vertices, surface.indices, 'peace-paving', surface.uv);
   monumentWall(scene);
   gardenBeds(scene);

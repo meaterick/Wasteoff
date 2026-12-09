@@ -10,6 +10,7 @@ import {
 } from '../src/market/campusLayout.ts';
 import { canStand, homePose, room, walk } from '../src/market/layout.ts';
 import { eastHallHeight, eastHalls, engineeringHalls, engineeringHeight, modelledRoutes } from '../src/market/campusLayout.ts';
+import { administrationFountain as fountain, campusWayProfiles, fountainWall, streetRoutes } from '../src/market/campusLayout.ts';
 import { modelCampusBuildings } from '../src/market/campusArchitecture.ts';
 import { campusModels, modelledBuildings } from '../src/market/campusModels.ts';
 import engineeringSite from '../src/market/engineeringSite.json' with { type: 'json' };
@@ -247,6 +248,68 @@ test('인문관 plaza lies level with its arcade and the OSM steps climb to it f
     const route = campusRoutes.find(line => line.id === id);
     assert.ok(route && modelledRoutes.has(id), `${id} is a mapped route the model draws`);
     assert.ok(route.points.every(([x, z]) => x >= x0 - 1 && x <= x1 + 1 && z >= z0 && z <= z1), `${id} lies on the modelled steps`);
+  }
+});
+
+test('the graded ways share their nodes, climb within reason and arrive at the grounds laid over them', () => {
+  // Ways that meet at a mapped node are laid at one height there.
+  const nodes = new Map();
+  for (const profile of campusWayProfiles) {
+    if (profile.steps) continue;
+    let run = 0;
+    profile.points.forEach(([x, z], i) => {
+      if (i) run += Math.hypot(x - profile.points[i - 1][0], z - profile.points[i - 1][1]);
+      const k = profile.stations.findIndex(station => Math.abs(station - run) < 1e-3);
+      if (k < 0) return;
+      const key = `${Math.round(x * 100)},${Math.round(z * 100)}`;
+      nodes.set(key, [...nodes.get(key) ?? [], { id: profile.id, height: profile.heights[k] }]);
+    });
+  }
+  const shared = [...nodes.values()].filter(list => new Set(list.map(entry => entry.id)).size > 1);
+  assert.ok(shared.length > 100);
+  for (const list of shared) {
+    const heights = list.map(entry => entry.height);
+    assert.ok(Math.max(...heights) - Math.min(...heights) < .01, `ways ${list.map(entry => entry.id)} meet at one height`);
+  }
+  // No carriageway as drawn climbs more steeply than a short ramp over 2 m, even where it joins a wider way or runs
+  // onto a forecourt, a deck or a building's pad.
+  for (const route of campusRoutes) {
+    if (!streetRoutes.has(route.kind) || route.bridge || modelledRoutes.has(route.id)) continue;
+    for (let i = 1; i < route.points.length; i++) {
+      const [ax, az] = route.points[i - 1], [bx, bz] = route.points[i], length = Math.hypot(bx - ax, bz - az);
+      let before = NaN;
+      for (let t = 0; t <= length; t += 2) {
+        const x = ax + (bx - ax) * t / length, z = az + (bz - az) * t / length;
+        if (x < campusBounds.left || x > campusBounds.right || z < campusBounds.back || z > campusBounds.front) {
+          before = NaN;
+          continue;
+        }
+        const height = campusHeight(x, z);
+        assert.ok(!(Math.abs(height - before) / 2 > .35), `${route.id} climbs within 35% at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+        before = height;
+      }
+    }
+  }
+  // The turning loop at 사범관's west door is raised to the door instead of the door's pad bulging it.
+  const hall = eastHalls.find(item => item.label === '사범관');
+  const loop = campusRoutes.find(route => route.id === 1448530753).points.map(([x, z]) => campusHeight(x, z));
+  const door = hall.datum + hall.entrances.turret.level;
+  assert.ok(Math.max(...loop) > door - .2 && Math.min(...loop) > door - 1, 'the loop lies at the door');
+  // The fountain stands on a wall toward the avenue, which runs past it level across, and slopes to the plaza.
+  assert.equal(fountainWall(fountain.x - 10, fountain.z + 10), 1);
+  assert.equal(fountainWall(fountain.x + 10, fountain.z - 10), 0);
+  const avenue = campusWayProfiles.find(profile => profile.id === 280575868);
+  for (let i = 1; i < avenue.points.length; i++) {
+    const [ax, az] = avenue.points[i - 1], [bx, bz] = avenue.points[i], length = Math.hypot(bx - ax, bz - az);
+    const nx = -(bz - az) / length, nz = (bx - ax) / length, reach = avenue.half - .3;
+    for (let t = 0; t <= length; t += 1) {
+      const x = ax + (bx - ax) * t / length, z = az + (bz - az) * t / length;
+      if (Math.hypot(x - fountain.x, z - fountain.z) > 35) continue;
+      const centre = campusHeight(x, z);
+      for (const side of [-1, 1]) {
+        assert.ok(Math.abs(campusHeight(x + nx * reach * side, z + nz * reach * side) - centre) < .15, `the avenue is level across at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+      }
+    }
   }
 });
 
