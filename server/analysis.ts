@@ -1,5 +1,6 @@
 // 정책 비교 분석과 CSV 내보내기
 import { evaluateMissions } from '../shared/missions.ts';
+import type { LotPlan } from '../shared/pointsModel.ts';
 import { postQuestions, preQuestions } from '../shared/survey.ts';
 import { completionCode } from './survey.ts';
 import { designSequence, policyFor, policyName, type Policy } from '../shared/pricing.ts';
@@ -408,6 +409,31 @@ function limitations(experiment: ExperimentRow, marts: MartRow[], cells: CellMet
   }
   if (experiment.kind === 'pilot') notes.push('예비 실험 결과입니다. 본 실험 결과와 섞어 해석하지 마세요.');
   return notes;
+}
+
+export function latestPointForecast(store: Store, experimentId: number) {
+  const snapshot = store.get<{ mart: string; period: number; day: number; detail: string }>(
+    `SELECT m.code AS mart, p.period, p.day, p.detail
+     FROM point_plans p JOIN marts m ON m.id = p.mart_id
+     WHERE m.experiment_id = ? AND m.id NOT IN (
+       SELECT mart_id FROM personal_marts WHERE participant_id IN (SELECT participant_id FROM test_participants)
+     )
+     ORDER BY p.created_at DESC, p.id DESC LIMIT 1`, experimentId,
+  );
+  if (!snapshot) return null;
+  const { plans } = JSON.parse(snapshot.detail) as { plans: LotPlan[] };
+  const forecast = { lots: 0, profitChange: 0, disposalSavings: 0, wasteUnitsAvoided: 0, pointCost: 0 };
+  for (const lot of plans) {
+    const baseline = lot.candidates.find(candidate => candidate.rate === 0);
+    const selected = lot.candidates.find(candidate => candidate.rate === lot.chosenRate);
+    if (!baseline || !selected) continue;
+    forecast.lots++;
+    forecast.profitChange += selected.profit - baseline.profit;
+    forecast.disposalSavings += baseline.disposal - selected.disposal;
+    forecast.wasteUnitsAvoided += selected.sales - baseline.sales;
+    forecast.pointCost += selected.pointCost;
+  }
+  return { mart: snapshot.mart, period: snapshot.period, day: snapshot.day, ...forecast };
 }
 
 export function analyze(store: Store, experimentId: number) {

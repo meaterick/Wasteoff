@@ -7,6 +7,14 @@ export const pts = (value: number | null | undefined) => value === null || value
 export const pct = (value: number | null | undefined, digits = 1) => value === null || value === undefined || !Number.isFinite(value) ? '—' : (value * 100).toFixed(digits) + '%';
 export const num = (value: number | null | undefined, digits = 1) => value === null || value === undefined || !Number.isFinite(value) ? '—' : Number(value.toFixed(digits)).toLocaleString('ko-KR');
 
+export function formatProfit(value: number | null | undefined, difference = false) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  const amount = Math.round(Math.abs(value));
+  if (!amount) return difference ? '차이 없음' : '0원';
+  if (difference) return `${won(amount)} ${value < 0 ? '감소' : '증가'}`;
+  return `${value < 0 ? '손실' : '이익'} ${won(amount)}`;
+}
+
 export function formatUnit(value: number | null | undefined, unit: string, signed = false) {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
   const sign = signed && value > 0 ? '+' : '';

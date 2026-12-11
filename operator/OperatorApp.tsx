@@ -36,7 +36,7 @@ const sections: { label: string; items: { id: Tab; label: string; Icon: LucideIc
   {
     label: '분석',
     items: [
-      { id: 'results', label: '결과 비교', Icon: BarChart3, description: '정책별 결과, 교차설계 추정, CSV 내보내기.' },
+      { id: 'results', label: '결과 비교', Icon: BarChart3, description: '점주 손익 발표 요약, 정책별 결과, CSV 내보내기.' },
       { id: 'logs', label: '실험 기록', Icon: ListTree, description: '모든 변경과 거래를 해시로 이은 기록입니다.' },
     ],
   },
@@ -532,9 +532,14 @@ export default function OperatorApp() {
               <h1>{current.label}</h1>
               <p>{current.description}</p>
             </div>
-            {tab === 'dashboard' && <button className="btn btn-outline" type="button" onClick={() => navigateTab('campus')}>
-              <Map size={17} aria-hidden="true" /> 죽전캠퍼스 체험
-            </button>}
+            {tab === 'dashboard' && <div className="button-row">
+              {detail && <button className="btn btn-outline" type="button" onClick={() => navigateTab('results')}>
+                <BarChart3 size={17} aria-hidden="true" /> 점주 손익·발표
+              </button>}
+              <button className="btn btn-outline" type="button" onClick={() => navigateTab('campus')}>
+                <Map size={17} aria-hidden="true" /> 죽전캠퍼스 체험
+              </button>
+            </div>}
           </div>
           {!detail && tab !== 'sources' && tab !== 'campus' && <p className="loading" role="status">{experiments.length ? '불러오는 중…' : '실험이 없어요. 앱 바의 실험 선택에서 새 실험을 만들어 주세요.'}</p>}
           {detail && selected && <>

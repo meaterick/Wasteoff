@@ -141,6 +141,44 @@
 .crossover { padding: 16px; display: grid; gap: 12px; }
 .crossover-note { display: flex; gap: 8px; align-items: flex-start; line-height: 1.5; }
 
+.owner-impact .card-body { gap: 14px; }
+.impact-overview, .impact-policies { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 10px; }
+.impact-lead, .impact-kpis, .impact-policy, .impact-forecast { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+.impact-lead { background: var(--surface-2); border-inline-start: 4px solid var(--brand); }
+.impact-lead > span, .impact-driver > span, .impact-forecast h3 { font-weight: 650; }
+.impact-lead > strong { display: block; font-size: clamp(1.5rem, 4vw, 2.5rem); line-height: 1.25; margin: 3px 0 6px; overflow-wrap: anywhere; }
+.impact--gain { color: var(--success); }
+.impact--loss { color: var(--error); }
+.impact-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: center; }
+.impact-lead p, .impact-kpis dt, .impact-kpis p, .impact-policy small, .impact-policy p, .impact-note, .impact-forecast p, .impact-forecast dt { color: var(--text-2); font-size: .8125rem; }
+.impact-kpis dd, .impact-policy strong, .impact-forecast dd { display: block; font-size: 1.125rem; font-weight: 750; overflow-wrap: anywhere; }
+.impact-policy > span { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-weight: 650; }
+.impact-policy small { font-weight: 400; }
+.impact-drivers { display: grid; grid-template-columns: minmax(6rem, auto) minmax(2.5rem, 1fr) minmax(4.5rem, auto); gap: 5px 10px; padding: 6px 0; }
+.impact-drivers figcaption, .impact-drivers p { grid-column: 1 / -1; }
+.impact-drivers figcaption { font-weight: 700; }
+.impact-drivers p { font-size: .8125rem; }
+.impact-driver-axis { grid-column: 2; display: flex; justify-content: space-between; gap: 4px; color: var(--text-2); font-size: .6875rem; }
+.impact-driver { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
+.impact-driver strong { text-align: right; }
+.impact-driver-track { position: relative; height: 16px; border-radius: var(--radius-sm); background: var(--surface-3); }
+.impact-driver-track::before { content: ""; position: absolute; width: 1px; inset: 0 auto 0 50%; background: var(--chart-zero); }
+.impact-driver-bar { position: absolute; height: 100%; border-radius: 2px; background: currentColor; }
+.impact-forecast { display: grid; gap: 8px; background: var(--surface-2); }
+.impact-forecast-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 10px; }
+
+@media print {
+  .console:has(.owner-impact) { --surface: #fff; --surface-2: #f8f9fa; --surface-3: #eef0f3; --text: #1f2328; --text-2: #444b55; --border: #d4d8dd; --success: #1a7f37; --error: #b41c25; color: var(--text); color-scheme: light; min-height: 0; }
+  .console:has(.owner-impact) .console-body, .console:has(.owner-impact) .console-main, .results-panel { display: block; }
+  .console:has(.owner-impact) .console-main { padding: 0; max-width: none; }
+  .console:has(.owner-impact) > :not(.console-body),
+  .console:has(.owner-impact) .console-body > :not(.console-main),
+  .console:has(.owner-impact) .console-main > :not(.results-panel),
+  .results-panel > :not(.owner-impact), .owner-impact .card-actions { display: none; }
+  .owner-impact { print-color-adjust: exact; }
+  .impact-overview, .impact-forecast, .impact-policy, .impact-drivers { break-inside: avoid; }
+}
+
 /* ---------- 기록·출처 ---------- */
 .log-table { max-height: 70dvh; overflow-y: auto; }
 .log-table thead th { position: sticky; top: 0; z-index: 1; }
