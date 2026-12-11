@@ -212,6 +212,28 @@ test('profit adds up without counting discounts or points twice', async () => {
   }
 });
 
+test('the results forecast compares selected rates against zero within one saved plan', async () => {
+  const server = await startServer();
+  try {
+    assert.equal((await server.results()).pointForecast, null);
+    await server.begin();
+    await server.advance();
+    const { pointForecast } = await server.results();
+    assert.equal(pointForecast.day, 2);
+    const [plan] = await server.ok('operator', 'GET', `/api/operator/experiments/${server.id}/point-plans`);
+    const candidates = plan.detail.plans.filter(lot => lot.atRisk).map(lot => ({
+      zero: lot.candidates[0], chosen: lot.candidates.find(candidate => candidate.rate === lot.chosenRate),
+    }));
+    assert.ok(candidates.length > 0);
+    assert.equal(pointForecast.lots, candidates.length);
+    assert.equal(pointForecast.profitChange, candidates.reduce((sum, { chosen, zero }) => sum + (chosen.profit - zero.profit), 0));
+    assert.equal(pointForecast.disposalSavings, candidates.reduce((sum, { chosen, zero }) => sum + (zero.disposal - chosen.disposal), 0));
+    assert.equal(pointForecast.pointCost, candidates.reduce((sum, { chosen }) => sum + chosen.pointCost, 0));
+  } finally {
+    server.close();
+  }
+});
+
 test('the event log is hash-chained and detects edits', async () => {
   const server = await startServer();
   try {

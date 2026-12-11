@@ -1,7 +1,7 @@
 // HTTP API와 실시간 재고 스트림(SSE). 표준 Request/Response만 써서 Node 서버와 Cloudflare Durable Object가 함께 씁니다.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { assumptions, checkedOn, sources } from '../shared/sources.ts';
-import { analyze, exportCsv, exportNames, type ExportName } from './analysis.ts';
+import { analyze, exportCsv, exportNames, latestPointForecast, type ExportName } from './analysis.ts';
 import { calibrate, listCalibrations } from './calibration.ts';
 import type { Store } from './store.ts';
 import { appendEvent, verifyEvents } from './events.ts';
@@ -612,7 +612,8 @@ export function createCore(options: CoreOptions) {
   });
   router.add('GET', '/api/operator/experiments/:id/results', request => {
     operator(request);
-    return analyze(store, numberParam(request.params.id));
+    const id = numberParam(request.params.id);
+    return { ...analyze(store, id), pointForecast: latestPointForecast(store, id) };
   });
   router.add('GET', '/api/operator/experiments/:id/export/:name', request => {
     operator(request);

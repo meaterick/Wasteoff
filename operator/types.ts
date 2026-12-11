@@ -74,12 +74,17 @@ export type PointPlan = {
 };
 
 export type Cell = Record<string, number | string | boolean | null> & { mart: string; group: string; sequence: string; period: number; policy: Policy; complete: boolean; participants: number };
+export type PolicyTotals = Record<string, number | string | null> & {
+  policy: Policy; name: string; cells: number; orders: number; participants: number; receivedCost: number;
+  perishableReceived: number; wasteUnits: number; cashSales: number; cogsSold: number; wasteCost: number; disposalFees: number;
+  profitExcludingRemaining: number; profitFullRedemption: number;
+};
 export type Crossover = { key: string; label: string; unit: string; effect: number | null; periodEffect: number | null; se?: number | null; ci?: [number, number] | null; nA?: number; nB?: number; complete?: boolean };
 export type Results = {
   experiment: { id: number; name: string; kind: string; status: Status; period: number; day: number; settingsHash: string | null };
   definitions: Record<string, string>;
   cells: Cell[];
-  byPolicy: (Record<string, number | string | null> & { policy: Policy; name: string; cells: number })[];
+  byPolicy: PolicyTotals[];
   groups: (Record<string, number | string | null> & { group: string; period: number; sequence: string; policy: Policy })[];
   crossover: { participant: Crossover[]; mart: Crossover[] };
   design: 'crossover' | 'parallel' | 'discount' | 'points';
@@ -87,6 +92,10 @@ export type Results = {
   parallel: { key: string; label: string; unit: string; nDiscount: number; nPoints: number; discount: number | null; points: number | null; effect: number | null; se: number | null; ci: [number, number] | null }[] | null;
   participants: Record<string, number | string | null>[];
   limitations: string[];
+  pointForecast?: {
+    mart: string; period: number; day: number; lots: number;
+    profitChange: number; disposalSavings: number; wasteUnitsAvoided: number; pointCost: number;
+  } | null;
 };
 
 export type EventRow = { seq: number; experiment_id: number; mart_id: number | null; period: number | null; day: number | null; at: string; actor: string; type: string; payload: string; hash: string };

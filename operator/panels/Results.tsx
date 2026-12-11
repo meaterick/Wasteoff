@@ -3,7 +3,8 @@ import { BarChart3, Download, Scale, Table2, TriangleAlert } from 'lucide-react'
 import { sequenceLabel, type Policy } from '../../shared/pricing.ts';
 import { api } from '../../src/api';
 import type { Results } from '../types';
-import { Banner, Card, formatUnit, policyLabel, StatTile, Tabs } from '../ui';
+import { Banner, Card, formatProfit, formatUnit, policyLabel, Tabs } from '../ui';
+import { OwnerImpact } from './OwnerImpact';
 
 const exportsList = [
   { name: 'summary', label: '요약(마트·그룹·정책·교차설계)' },
@@ -21,6 +22,9 @@ const value = (row: Row | undefined, key: string) => {
   const raw = row?.[key];
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
 };
+
+const metricValue = (amount: number | null, key: string, unit: string, difference = false) =>
+  key.startsWith('profit') ? formatProfit(amount, difference) : formatUnit(amount, unit, difference);
 
 const chartMetrics: { key: string; label: string; unit: string }[] = [
   { key: 'wasteUnits', label: '폐기량', unit: 'units' },
@@ -58,7 +62,7 @@ const tableMetrics = [
 ];
 
 /** 정책 두 개를 한 지표씩 따로 비교하는 가로 막대(작은 다중 그래프). 축은 지표마다 하나입니다. */
-function PolicyBars({ label, unit, values }: { label: string; unit: string; values: Record<Policy, number | null> }) {
+function PolicyBars({ metric, values }: { metric: { key: string; label: string; unit: string }; values: Record<Policy, number | null> }) {
   const [hover, setHover] = useState<Policy>();
   const numbers = Object.values(values).filter((item): item is number => item !== null);
   const min = Math.min(0, ...numbers);
@@ -67,22 +71,22 @@ function PolicyBars({ label, unit, values }: { label: string; unit: string; valu
   const zero = ((0 - min) / span) * 100;
   return (
     <figure className="bars">
-      <figcaption>{label}</figcaption>
+      <figcaption>{metric.label}</figcaption>
       {(['discount', 'points'] as Policy[]).map(policy => {
         const amount = values[policy];
         const left = amount === null ? zero : (Math.min(0, amount) - min) / span * 100;
         const width = amount === null ? 0 : Math.abs(amount) / span * 100;
-        const text = formatUnit(amount, unit);
+        const text = metricValue(amount, metric.key, metric.unit);
         return (
           <div className="bar-row" key={policy}>
             <span className="bar-name">{policyLabel[policy]}</span>
             <div className="bar-track" onPointerLeave={() => setHover(undefined)}>
               <span className="bar-zero" style={{ left: zero + '%' }} aria-hidden="true" />
-              {amount !== null && amount !== 0 && <span tabIndex={0} role="img" aria-label={`${policyLabel[policy]} ${label} ${text}`}
+              {amount !== null && amount !== 0 && <span tabIndex={0} role="img" aria-label={`${policyLabel[policy]} ${metric.label} ${text}`}
                 className={`bar bar--${policy}${amount < 0 ? ' bar--negative' : ''}`}
                 style={{ left: left + '%', width: `max(${width}%, 2px)` }}
                 onPointerEnter={() => setHover(policy)} onFocus={() => setHover(policy)} onBlur={() => setHover(undefined)} />}
-              {hover === policy && <span className="bar-tip" role="tooltip"><strong>{text}</strong><span>{policyLabel[policy]} · {label}</span></span>}
+              {hover === policy && <span className="bar-tip" role="tooltip"><strong>{text}</strong><span>{policyLabel[policy]} · {metric.label}</span></span>}
             </div>
             <span className="bar-value tabular">{text}</span>
           </div>
@@ -110,7 +114,7 @@ export function ResultsPanel({ id, tick }: { id: number; tick: number }) {
   if (!data) return <p className="loading" role="status">불러오는 중…</p>;
   if (!data.cells.length) return <Banner><p>실험을 시작하면 구매·재고·폐기 결과가 표시돼요.</p></Banner>;
 
-  const byPolicy: Partial<Record<Policy, Row>> = Object.fromEntries(data.byPolicy.map(row => [row.policy, { ...row, incentiveCost: (value(row, 'discountCost') ?? 0) + (value(row, 'pointsUsed') ?? 0) } as Row]));
+  const byPolicy: Partial<Record<Policy, Row>> = Object.fromEntries(data.byPolicy.filter(row => row.cells > 0).map(row => [row.policy, { ...row, incentiveCost: (value(row, 'discountCost') ?? 0) + (value(row, 'pointsUsed') ?? 0) } as Row]));
   const projectedDays = data.cells.reduce((sum, cell) => sum + (value(cell, 'projectedDays') ?? 0), 0);
   const virtual = data.cells.some(cell => (value(cell, 'virtualUnits') ?? 0) > 0);
   const metrics = [...tableMetrics,
@@ -127,24 +131,11 @@ export function ResultsPanel({ id, tick }: { id: number; tick: number }) {
     ] : []),
   ];
   const complete = data.cells.every(cell => cell.complete);
-  const difference = (key: string, unit: string) => {
-    const discount = value(byPolicy.discount, key);
-    const points = value(byPolicy.points, key);
-    return {
-      value: discount === null || points === null ? '—' : formatUnit(points - discount, unit, true),
-      sub: `할인 ${formatUnit(discount, unit)} · 포인트 ${formatUnit(points, unit)}`,
-    };
-  };
-  const headline = [
-    { key: 'wasteUnits', label: '폐기량 차이', unit: 'units' },
-    { key: 'profitExcludingRemaining', label: '손익 차이(잔여 포인트 제외)', unit: 'won' },
-    { key: 'profitFullRedemption', label: '손익 차이(전액 사용 가정)', unit: 'won' },
-    { key: 'revisitRate', label: '재방문율 차이', unit: 'rate' },
-  ];
   const martsPerGroup = Math.round(new Set(data.cells.map(cell => cell.mart)).size / Math.max(1, new Set(data.cells.map(cell => cell.group)).size));
 
   return (
-    <div className="stack">
+    <div className="stack results-panel">
+      <OwnerImpact data={data} projectedDays={projectedDays} virtual={virtual} />
       <Banner tone={complete ? 'info' : 'warning'}>
         <p>{complete ? '모든 기간이 끝난 결과예요.' : '진행 중 집계예요. 끝나지 않은 기간의 값은 바뀔 수 있어요.'} {{
           crossover: '모든 참가자가 두 방식을 한 번씩 겪으므로 정책 합계끼리 비교할 수 있어요.',
@@ -154,18 +145,11 @@ export function ResultsPanel({ id, tick }: { id: number; tick: number }) {
         }[data.design]} 차이는 포인트 − 할인이며, 좋고 나쁨은 연구 질문에 따라 해석하세요.</p>
       </Banner>
       {projectedDays > 0 && <Banner><p>자동·강제 완료 후 계산한 {projectedDays}일의 재고와 폐기가 합계에 반영됐어요. 이 기간의 예상 구매는 가상 판매에 집계돼요.</p></Banner>}
-      <div className="tile-grid">
-        {headline.map(item => {
-          const diff = difference(item.key, item.unit);
-          return <StatTile key={item.key} label={item.label} value={diff.value} sub={diff.sub} />;
-        })}
-      </div>
-
       <Card title="정책별 비교" icon={BarChart3} sub="모든 마트·기간 합계. 막대는 지표마다 축이 따로예요."
         actions={<span className="legend"><span><i className="swatch swatch--discount" aria-hidden="true" /> 할인(고정 할인표)</span><span><i className="swatch swatch--points" aria-hidden="true" /> 포인트(적립률 최적화)</span></span>}>
         <div className="bars-grid">
           {chartMetrics.map(metric => (
-            <PolicyBars key={metric.key} label={metric.label} unit={metric.unit}
+            <PolicyBars key={metric.key} metric={metric}
               values={{ discount: value(byPolicy.discount, metric.key), points: value(byPolicy.points, metric.key) }} />
           ))}
         </div>
@@ -183,8 +167,8 @@ export function ResultsPanel({ id, tick }: { id: number; tick: number }) {
               {metrics.map(metric => {
                 const discount = value(byPolicy.discount, metric.key);
                 const points = value(byPolicy.points, metric.key);
-                return <tr key={metric.key}><th scope="row">{metric.label}</th><td className="num">{formatUnit(discount, metric.unit)}</td><td className="num">{formatUnit(points, metric.unit)}</td>
-                  <td className="num">{discount === null || points === null ? '—' : formatUnit(points - discount, metric.unit, true)}</td></tr>;
+                return <tr key={metric.key}><th scope="row">{metric.label}</th><td className="num">{metricValue(discount, metric.key, metric.unit)}</td><td className="num">{metricValue(points, metric.key, metric.unit)}</td>
+                  <td className="num">{discount === null || points === null ? '—' : metricValue(points - discount, metric.key, metric.unit, true)}</td></tr>;
               })}
             </tbody>
           </table>
@@ -192,13 +176,13 @@ export function ResultsPanel({ id, tick }: { id: number; tick: number }) {
         {view === 'cells' && <div className="table-wrap">
           <table className="table table--dense">
             <thead><tr><th scope="col">지표</th>{data.cells.map(cell => <th scope="col" className="num" key={`${cell.mart}${cell.period}`}>{cell.mart} · {cell.period}기간<small>{policyLabel[cell.policy]} · {cell.participants}명{cell.complete ? '' : ' · 진행 중'}</small></th>)}</tr></thead>
-            <tbody>{metrics.map(metric => <tr key={metric.key}><th scope="row">{metric.label}</th>{data.cells.map(cell => <td className="num" key={`${cell.mart}${cell.period}`}>{formatUnit(value(cell, metric.key), metric.unit)}</td>)}</tr>)}</tbody>
+            <tbody>{metrics.map(metric => <tr key={metric.key}><th scope="row">{metric.label}</th>{data.cells.map(cell => <td className="num" key={`${cell.mart}${cell.period}`}>{metricValue(value(cell, metric.key), metric.key, metric.unit)}</td>)}</tr>)}</tbody>
           </table>
         </div>}
         {view === 'groups' && <div className="table-wrap">
           <table className="table table--dense">
             <thead><tr><th scope="col">지표</th>{data.groups.map(group => <th scope="col" className="num" key={`${group.group}${group.period}`}>그룹 {group.group} · {group.period}기간<small>{sequenceLabel(group.sequence, data.periods)} · {policyLabel[group.policy]}</small></th>)}</tr></thead>
-            <tbody>{metrics.map(metric => <tr key={metric.key}><th scope="row">{metric.label}</th>{data.groups.map(group => <td className="num" key={`${group.group}${group.period}`}>{formatUnit(value(group, metric.key), metric.unit)}</td>)}</tr>)}</tbody>
+            <tbody>{metrics.map(metric => <tr key={metric.key}><th scope="row">{metric.label}</th>{data.groups.map(group => <td className="num" key={`${group.group}${group.period}`}>{metricValue(value(group, metric.key), metric.key, metric.unit)}</td>)}</tr>)}</tbody>
           </table>
         </div>}
         {view === 'parallel' && data.parallel && <div className="crossover">
@@ -221,7 +205,7 @@ export function ResultsPanel({ id, tick }: { id: number; tick: number }) {
               <table className="table table--compact">
                 <caption>마트 단위 점추정(그룹당 마트 {martsPerGroup}개)</caption>
                 <thead><tr><th scope="col">지표</th><th scope="col" className="num">정책 효과</th><th scope="col" className="num">기간 효과</th></tr></thead>
-                <tbody>{data.crossover.mart.map(row => <tr key={row.key}><th scope="row">{row.label}</th><td className="num">{formatUnit(row.effect, row.unit, true)}</td><td className="num">{formatUnit(row.periodEffect, row.unit, true)}</td></tr>)}</tbody>
+                <tbody>{data.crossover.mart.map(row => <tr key={row.key}><th scope="row">{row.label}</th><td className="num">{metricValue(row.effect, row.key, row.unit, true)}</td><td className="num">{metricValue(row.periodEffect, row.key, row.unit, true)}</td></tr>)}</tbody>
               </table>
             </div>
             <div className="table-wrap">
